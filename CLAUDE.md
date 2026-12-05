@@ -27,22 +27,27 @@ the patterns those studies are made of, and the model games showing them played.
    one from it in a press — carrying over anything written on the line before studies
    existed.
 4. `/studies` — what you know, written up once and pointed at from everywhere else. A
-   study is a name, a **kind** — opening, structure, endgame or theme — a side and a line
-   saying what it is for; inside it, an overview, the **boards** it is read against, the
-   plans for both sides ranked main or alternative, and then five sets of links, none of
-   which is stored twice. A board is a line pasted in as a PGN or a position pasted in as
-   a FEN, played on the same board every other line here uses — branches, a comment on any
-   move, and as many boards as the study needs, so an endgame study is the position itself
-   and an opening study is its main line. The **patterns**
-   that apply here, each a press from the board and the drill behind it. The **studies it
-   runs into**, with a note saying which line gets there — so the Panov says "after 5…e6
-   6.Nf3 Be7 7.cxd5" and the isolated-queen's-pawn study is one press away instead of being
-   written out inside every opening that reaches it; that study lists what reaches it with
-   nothing stored at its end. The **model games** showing it played, each opened on the move
-   it is cited for. The **saved lines** it covers, which is what lets the page read how your
-   own games there have gone, off the dashboard's own slice rule. Then the lichess studies
-   and the references. Writing is behind an Edit switch, saved by a button, and what is
-   unsaved is kept on the device.
+   study is created **blank**: a name and a line saying what it is for. What it is about
+   is **tags** you type — any word, offered back from every tag already in use — and what
+   it holds is the **sections** you add to it, so an endgame study carries no empty
+   Openings panel and a study that wants two overviews has two.
+   A section is its own document, set up at `/studies/templates` (top right of the
+   studies list): its name, its prompt and the knobs its kind offers, shared by every
+   study using it — so rewording one rewords it everywhere, and improving the studies is
+   improving a section rather than editing each of them. What a section is *made of* is
+   the part that is code: a list of lines, a paragraph, **boards**, saved **openings**,
+   **your games** there, **patterns**, other **studies**, **model games**, or **links**.
+   A board is a line pasted in as a PGN or a position pasted in as a FEN, played on the
+   same board every other line here uses — branches, a comment on any move, and as many
+   boards as the section needs. A studies section carries a note saying which line gets
+   there — so the Panov says "after 5…e6 6.Nf3 Be7 7.cxd5" and the isolated-queen's-pawn
+   study is one press away instead of being written out inside every opening that reaches
+   it. A model game is opened on the move it is cited for. An openings section is what
+   lets a your-games section read how those games have gone, off the dashboard's own
+   slice rule. Writing is behind an Edit switch, saved by a button, and what is unsaved is
+   kept on the device.
+   The studies written against the **fixed ten panels** are kept rather than migrated, in
+   a Legacy tab of the same list and on the page they were written for.
 5. `/models` — games somebody else played, kept to study: paste a PGN and the players, the
    event, the year and the result are read off its headers. Each one is a board with
    variations, a **comment on any move** written as you step through it, and a line saying
@@ -175,8 +180,9 @@ src/
 │   ├── dashboard/page.tsx      # Stats + opening filter + game list
 │   ├── mistakes/page.tsx       # Every marked move, the heatmap, the tag table
 │   ├── games/[id]/page.tsx     # One game: board, moves, your own review
-│   ├── studies/page.tsx        # Studies: the finder, and a new one
-│   ├── studies/[id]/page.tsx   # One study: the prose, and everything it points at
+│   ├── studies/page.tsx        # Studies: the finder, the legacy tab, and a blank one
+│   ├── studies/[id]/page.tsx   # One study: composed of sections, or the fixed panels
+│   ├── studies/templates/page.tsx # The sections a study can be made of
 │   ├── models/page.tsx         # Model games: the list, and a pasted PGN
 │   ├── models/[id]/page.tsx    # One model game: the board and the commentary
 │   ├── patterns/page.tsx       # Thematic patterns: list + create
@@ -204,6 +210,7 @@ src/
 │                               # PatternStudy, ExerciseCard, FilterPanel, MistakeHeatmap,
 │                               # EnginePanel, EngineMode, PatternForm, TagGroupsPanel,
 │                               # StudyIdeaList, StudyIdeaRow, StudyLinks, LinkPicker,
+│                               # StudyComposer, StudySectionCard,
 │                               # LineEditor, LineBoards,
 │                               # UploadPanel, AccuracyPanel, StatusTag, Section,
 │                               # PlanDayCard, PlanWeekCard, PlanTemplateCard,
@@ -242,7 +249,8 @@ src/
 │   ├── sync.ts                 # client calls to the provider routes
 │   ├── opening.ts              # position keys, opening parsing, matching
 │   ├── study.ts                # a write-up's body: the ideas, the links, the sections
-│   ├── studies.ts              # the study document: kinds, the links, the panels
+│   ├── studies.ts              # the study document: tags, the links, the panels
+│   ├── study-sections.ts       # the section kinds, and the section you set up
 │   ├── model-game.ts           # a game somebody else played: headers, commentary, plies
 │   ├── movetree.ts             # the branch model: one tree behind every board
 │   ├── game-tree.ts            # a game's played moves, variations and proposals as one tree
@@ -1450,6 +1458,92 @@ src/
   Studies and openings are both read `{ fresh: true }`. It is the plans lesson: a document
   you write on a phone and open on a laptop must not come from the laptop's cache. The
   dashboard's hot path keeps the cache-first default.
+
+- **A study is the sections you gave it, and a section is a document.** The study page
+  was ten panels in one order on every study, which is the right answer exactly once —
+  for the study it was designed against. An endgame study carried an empty Openings
+  panel, a repertoire study had nowhere to put the thing it actually wanted to say, and
+  improving any of it meant changing the page for all of them at once.
+
+  So `studySections` is a collection: a section's **title, prompt and options are a
+  document**, read at the point of display and stored nowhere else, so rewording one
+  rewords it on every study already carrying it with nothing rewritten — the tag
+  vocabulary's bargain, for the same reason. A study holds `sections`, each naming a
+  template and carrying **its own content**. That is what makes two prose sections
+  possible, which is the thing the fixed page could not do however many fields it grew.
+
+  **What a section is made of stays in code**, and `SECTION_KINDS` is short because each
+  entry is a different editor and a different thing to read: a list of lines, a
+  paragraph, boards, openings, your games there, patterns, studies, model games, links.
+  A section you cannot file under one of them is usually two sections. Everything above
+  that — how many there are, what they are called, what they ask for, what order they
+  come in — is yours.
+
+  The content shapes are the ones the app already had: a `StudyIdea` for a line, a
+  `PatternLine` for a board, a `StudyRef` for another study, a `ModelGameRef` for a cited
+  game. So the boards, the branches, the per-move commentary, the link pickers and the
+  embeds all arrived working — the fourth time `PatternLine` has paid for itself.
+
+  **`prose` is one kind rather than three.** The difference between an overview and the
+  plans was never the editor: it is two columns and a pair of headings, so `sides` and
+  `ranks` are the section's own options and the study that wants both gets two sections.
+  Same for links, where `embed` is the whole of what separated Line studies from
+  References — a reference is something you go away and read, which an iframe would only
+  take over the page to show you.
+
+  **A `results` section points at the study rather than holding a list.** There is one
+  answer to which saved lines a study is about — the union of its openings sections,
+  deduplicated — and asking for it twice is how two panels come to disagree. The slice is
+  computed once by the page for the same reason, since it is a replay of a thousand
+  documents.
+
+  **A kind cannot be changed on a section in use, and a template in use cannot be
+  deleted.** Both are the same fact: the kind decides which content field is stored, and
+  the content is not convertible, so a rename that changed it would drop every study's
+  prose quietly. A different kind is a different section. The ✕ beside a template says how
+  many studies still carry it, counted off a fresh read — the tag maintainer's rule, for
+  what is at stake.
+
+  A section whose template has been deleted anyway is **kept and drawn as such**, with a
+  control to take it off: what is in it is prose somebody wrote, and a definition deleted
+  elsewhere must not take it with it.
+
+- **`kind` and `color` became tags, and the tags are derived.** Four values and three,
+  chosen before anything had been written: a study is an opening *and* a structure often
+  enough that picking one was picking wrong, and the fifth thing you want to say had
+  nowhere to go. `tags` is free text, canonicalised on the way in — trimmed, lower-cased,
+  deduplicated — because there is no vocabulary document to hold one spelling, and
+  `Opening` and `opening` typed a month apart would be two rows describing one thing with
+  neither count true about either. That is the review form's free-text lesson answered by
+  making the string canonical rather than by fixing the list.
+
+  `studyTagsIn` reads the vocabulary **off the studies themselves**, the rule
+  `timeControlsIn` already follows: there is no list to add a tag to, so writing one on a
+  study is the whole of adding it and it is in the finder at once. The cost is the one a
+  free vocabulary always has — a tag taken off the last study carrying it stops being
+  offered — and that is the honest outcome. The Tags row narrows by **all** of them rather
+  than any, because two tags is how a list gets shorter.
+
+  `kind` and `color` are **left on the document, inert**, like `ignored` and `study` on an
+  opening before them: the legacy studies are still filed under them and still drawn by
+  them.
+
+- **The fixed studies are a tab, not a migration.** `format` says which page a study
+  opens on, absent meaning `fixed` — which is every study written before sections existed.
+  Those keep the page they were written for, because their prose, boards, citations and
+  links already sit in its panels and a conversion would be guessing which section each
+  belongs in. The tab only appears once there is something in it, so a new account never
+  sees it.
+
+  The two bodies **share one read of the collection**: both need all of it — the composer
+  for the studies a section links to and the tags it offers, the fixed page for the other
+  end of `related` — so the route reads it and hands it down rather than each billing for
+  it on every study you open.
+
+  **New study from an opening is the one place the two meet.** A write-up carried over
+  from the saved line was written against the fixed panels and lives in `body`, which the
+  composed page has no section for — so a study receiving one is `fixed`, and an opening
+  with nothing written starts composed, which is every one of them from now on.
 
 - **`lib/study.ts` is the body and `lib/studies.ts` is the document.** The sections, the
   ideas, the links, `studyBody`, `normalizeStudy` — all of that was written for the

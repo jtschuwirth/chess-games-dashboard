@@ -1,0 +1,630 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import BackLink from '@/components/BackLink'
+import Chip from '@/components/Chip'
+import { FilterGrid, FilterRow } from '@/components/FilterPanel'
+import { LoadError, Spinner, errorText } from '@/components/PageShell'
+import StudySectionCard, { type SectionData } from '@/components/StudySectionCard'
+import { DEFAULT_FILTERS } from '@/lib/dashboard-filters'
+import { formatMoment } from '@/lib/days'
+import { clearDraft, draftSuperseded, readDraft, writeDraft } from '@/lib/draft'
+import {
+  deleteStudyRecord,
+  getGames,
+  getModelGames,
+  getOpenings,
+  getPatterns,
+  getSectionTemplates,
+  updateStudyRecord,
+} from '@/lib/firestore'
+import { buildOpeningTree, openingRoute, routeSteps, type RouteStep } from '@/lib/opening'
+import { positionKeyMap, scopeGames } from '@/lib/scope'
+import { computeSplit } from '@/lib/stats'
+import {
+  SECTION_KIND_BADGE,
+  SECTION_KIND_LABEL,
+  emptySection,
+  moveSection,
+  sectionCount,
+} from '@/lib/study-sections'
+import { studyRecordBody, studyRecordChanged, studyTagsIn, toggleTag } from '@/lib/studies'
+import type {
+  GameRecord,
+  ModelGame,
+  NewStudyRecord,
+  OpeningLine,
+  PatternRecord,
+  StudyRecord,
+  StudySection,
+  StudySectionTemplate,
+} from '@/types/chess'
+
+const INPUT =
+  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
+
+/** A shape that is not a study is not worth restoring, and must not throw later. */
+function isStudy(body: unknown): boolean {
+  const study = body as NewStudyRecord
+  return Boolean(study) && typeof study.name === 'string' && Array.isArray(study.sections)
+}
+
+/**
+ * A study you composed: a name, what it is for, its tags, and the sections you gave it.
+ *
+ * The page is the study's own, which is the whole of this: the fixed page drew ten panels
+ * on every study whether or not it had anything for them, and improving one of them meant
+ * changing the page for all of them. Here the sections come off `studySections` — your
+ * own documents, renamed and reworded on one screen and read at the point of display — so
+ * a section improved there is improved on every study carrying it, and a study carries
+ * only what it is about.
+ *
+ * Everything else is the fixed page's own bargain, kept: the document renders as soon as
+ * the handful of documents it points at are read, the thousand games fill in behind it,
+ * a draft on this device outranks the server until the server moves past it, and nothing
+ * reaches Firestore until Save.
+ */
+export default function StudyComposer({
+  userId,
+  studyId,
+  studies,
+  onReload,
+}: {
+  userId: string
+  studyId: string
+  /** Every study, read once by the page so this and the legacy body share one read. */
+  studies: StudyRecord[]
+  /** Read the studies again — what Discard and a delete need. */
+  onReload: () => void
+}) {
+  /** What is on screen, edited or not. */
+  const [study, setStudy] = useState<NewStudyRecord | null>(null)
+  /** The study as Firestore last confirmed it, which is what "unsaved" is measured against. */
+  const [stored, setStored] = useState<NewStudyRecord | null>(null)
+  const [templates, setTemplates] = useState<StudySectionTemplate[] | null>(null)
+  const [patterns, setPatterns] = useState<PatternRecord[]>([])
+  const [openings, setOpenings] = useState<OpeningLine[]>([])
+  const [models, setModels] = useState<ModelGame[]>([])
+  /** null while the thousand game documents are still being read. */
+  const [games, setGames] = useState<GameRecord[] | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [tagDraft, setTagDraft] = useState('')
+  const [restored, setRestored] = useState<number | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [reload, setReload] = useState(0)
+
+  const found = useMemo(
+    () => studies.find(entry => entry.id === studyId) ?? null,
+    [studies, studyId],
+  )
+
+  useEffect(() => {
+    if (!found) return
+    let live = true
+
+    Promise.all([
+      getSectionTemplates(userId),
+      getPatterns(userId),
+      getOpenings(userId, { fresh: true }),
+      getModelGames(userId),
+    ])
+      .then(([loadedTemplates, loadedPatterns, loadedOpenings, loadedModels]) => {
+        if (!live) return
+
+        const body = studyRecordBody(found)
+
+        /*
+          A draft on this device usually outranks what Firestore has, because it exists
+          only where edits were made and not saved. It is restored rather than offered —
+          being asked a question before you can see your own study is worse — unless
+          another device has saved since, in which case it is work already moved past.
+
+          Seeded here rather than in the effect's own body: a synchronous `setState` in an
+          effect cascades renders, which is what the purity rule forbids, and the sections
+          cannot be drawn before their templates are read anyway.
+        */
+        const draft = readDraft<NewStudyRecord>('studydoc', userId, studyId, isStudy)
+        const superseded = draft !== null && draftSuperseded(draft.editedAt, found.updatedAt)
+
+        if (draft && !superseded && studyRecordChanged(draft.body, body)) {
+          setStudy(draft.body)
+          setRestored(draft.editedAt)
+        } else {
+          if (draft) clearDraft('studydoc', userId, studyId)
+          setStudy(body)
+          setRestored(null)
+        }
+        setStored(body)
+
+        setTemplates(loadedTemplates)
+        setPatterns(loadedPatterns)
+        setOpenings(loadedOpenings)
+        setModels(loadedModels)
+        setLoadError(null)
+      })
+      .catch(caught => {
+        if (!live) return
+        setLoadError(errorText(caught, 'Could not load this study.'))
+      })
+
+    getGames(userId)
+      .then(loaded => {
+        if (live) setGames(loaded)
+      })
+      // a failed game read costs the sections that count games, not the study
+      .catch(() => setGames([]))
+
+    return () => {
+      live = false
+    }
+  }, [userId, studyId, found, reload])
+
+  /**
+   * An edit changes the screen; an effect puts it on the device; a button writes it.
+   *
+   * The updater form rather than a finished value, for the reason the plan page learned
+   * it: handlers in one React batch all read from the same rendered snapshot, so two
+   * edits dispatched together would leave only the last.
+   */
+  const edit = useCallback((update: (current: NewStudyRecord) => NewStudyRecord) => {
+    setStudy(current => (current ? update(current) : current))
+  }, [])
+
+  /** One section changed, found by id rather than by the index a render captured. */
+  const editSection = useCallback(
+    (id: string, update: (current: StudySection) => StudySection) =>
+      edit(current => ({
+        ...current,
+        sections: current.sections.map(section =>
+          section.id === id ? update(section) : section,
+        ),
+      })),
+    [edit],
+  )
+
+  const unsaved = study !== null && stored !== null && studyRecordChanged(study, stored)
+
+  useEffect(() => {
+    if (study && unsaved) writeDraft('studydoc', userId, studyId, studyRecordBody(study))
+  }, [study, unsaved, userId, studyId])
+
+  /** The browser's own warning, for the one exit the draft cannot cover. */
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [unsaved])
+
+  const tree = useMemo(() => buildOpeningTree(openings), [openings])
+  const positionKeys = useMemo(() => positionKeyMap(games ?? []), [games])
+
+  /**
+   * Every opening id this study points at, from every openings section it has.
+   *
+   * One answer to which lines this study is about, however many sections name them, so a
+   * results section cannot disagree with its neighbour — and deduplicated, because two
+   * sections naming one line still mean one line.
+   */
+  const openingIds = useMemo(
+    () => [...new Set((study?.sections ?? []).flatMap(section => section.openingIds ?? []))],
+    [study],
+  )
+
+  /**
+   * Every game that reached any of those lines.
+   *
+   * The union rather than one line's slice, because a study is allowed to cover several
+   * ways of reaching the same thing — and deduplicated by id, because a game reaching two
+   * of them is one game. Each line's own slice is the dashboard's, so what is counted here
+   * and what the dashboard shows for that line can never disagree.
+   */
+  const slice = useMemo(() => {
+    if (openingIds.length === 0 || games === null) return []
+
+    const seen = new Set<string>()
+    const out: GameRecord[] = []
+    for (const openingId of openingIds) {
+      for (const game of scopeGames(games, tree, positionKeys, {
+        ...DEFAULT_FILTERS,
+        opening: openingId,
+      })) {
+        if (seen.has(game.id)) continue
+        seen.add(game.id)
+        out.push(game)
+      }
+    }
+    return out.sort((a, b) => b.playedAt - a.playedAt)
+  }, [openingIds, games, tree, positionKeys])
+
+  const split = useMemo(() => computeSplit(slice), [slice])
+
+  const routes = useMemo(() => {
+    const map = new Map<string, RouteStep[]>()
+    for (const game of slice.slice(0, 8)) {
+      const steps = routeSteps(openingRoute(tree, game, positionKeys.get(game.id) ?? new Map()))
+      if (steps.length > 0) map.set(game.id, steps)
+    }
+    return map
+  }, [slice, tree, positionKeys])
+
+  const here = `/studies/${studyId}`
+
+  const data: SectionData = useMemo(
+    () => ({
+      userId,
+      here,
+      studyId,
+      studies,
+      patterns,
+      openings,
+      models,
+      games,
+      slice,
+      split,
+      routes,
+      tree,
+      openingIds,
+    }),
+    [
+      userId,
+      here,
+      studyId,
+      studies,
+      patterns,
+      openings,
+      models,
+      games,
+      slice,
+      split,
+      routes,
+      tree,
+      openingIds,
+    ],
+  )
+
+  const templateById = useMemo(
+    () => new Map((templates ?? []).map(template => [template.id, template])),
+    [templates],
+  )
+
+  /** Every tag already in use, which is what the picker offers. */
+  const known = useMemo(() => studyTagsIn(studies), [studies])
+
+  async function commit() {
+    if (!study) return
+
+    setSaving(true)
+    setError(null)
+    const body = studyRecordBody(study)
+    try {
+      await updateStudyRecord(userId, studyId, study)
+      setStored(body)
+      clearDraft('studydoc', userId, studyId)
+      setRestored(null)
+      // so the studies this page points at — and the tags it offers — are what is stored
+      onReload()
+    } catch (caught) {
+      setError(errorText(caught, 'Could not save this study — your changes are still here.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  /** Throw the draft away and take what Firestore has. */
+  function discard() {
+    clearDraft('studydoc', userId, studyId)
+    setRestored(null)
+    setReload(count => count + 1)
+    onReload()
+  }
+
+  async function remove() {
+    setSaving(true)
+    try {
+      await deleteStudyRecord(userId, studyId)
+      clearDraft('studydoc', userId, studyId)
+      window.location.href = '/studies'
+    } catch (caught) {
+      setError(errorText(caught, 'Could not delete this study.'))
+      setSaving(false)
+    }
+  }
+
+  if (loadError) return <LoadError message={loadError} onRetry={() => setReload(n => n + 1)} />
+
+  if (!study) {
+    return (
+      <div className="py-16 flex justify-center">
+        <Spinner size="w-6 h-6" />
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <BackLink fallback={{ href: '/studies', label: 'All studies' }} />
+
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="min-w-0 flex flex-col gap-1.5">
+          {editing ? (
+            <input
+              value={study.name}
+              onChange={event => edit(current => ({ ...current, name: event.target.value }))}
+              className={`${INPUT} text-lg`}
+            />
+          ) : (
+            <h2 className="text-xl font-semibold text-zinc-100">{study.name}</h2>
+          )}
+
+          {editing ? (
+            <textarea
+              value={study.description}
+              onChange={event =>
+                edit(current => ({ ...current, description: event.target.value }))
+              }
+              rows={2}
+              placeholder="What this study is for, in one line"
+              className={`${INPUT} resize-y`}
+            />
+          ) : (
+            study.description.length > 0 && (
+              <p className="text-sm text-zinc-400 max-w-2xl">{study.description}</p>
+            )
+          )}
+        </div>
+
+        <div className="flex items-center gap-x-3 gap-y-2 flex-wrap justify-end">
+          {editing && (
+            <button
+              onClick={() => (confirming ? remove() : setConfirming(true))}
+              className={`text-xs transition-colors ${
+                confirming ? 'text-red-400' : 'text-zinc-600 hover:text-red-400'
+              }`}
+            >
+              {confirming ? 'Really delete?' : 'Delete'}
+            </button>
+          )}
+
+          <button
+            onClick={() => setEditing(current => !current)}
+            title={editing ? 'Stop editing and read it back' : 'Write on this study'}
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+              editing
+                ? 'bg-zinc-800 text-zinc-100 border-zinc-600'
+                : 'bg-transparent text-zinc-400 border-zinc-800 hover:text-zinc-100 hover:border-zinc-600'
+            }`}
+          >
+            {editing ? 'Done editing' : 'Edit'}
+          </button>
+
+          {unsaved && (
+            <button
+              onClick={discard}
+              title="Throw away everything since the last save and reload the stored study"
+              className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
+            >
+              Discard
+            </button>
+          )}
+
+          <button
+            onClick={commit}
+            disabled={!unsaved || saving}
+            title={
+              unsaved
+                ? 'Write every change since the last save, in one go'
+                : 'Everything here is saved'
+            }
+            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:hover:bg-zinc-100"
+          >
+            {saving ? 'Saving…' : unsaved ? 'Save changes' : 'Saved'}
+          </button>
+        </div>
+      </div>
+
+      {/*
+        The tags: what this study is about, in your own words. Free text rather than a
+        kind, because a study is an opening *and* a structure often enough that picking
+        one was picking wrong. The chips are every tag already in use, so a vocabulary
+        grows by being used rather than by being declared.
+      */}
+      {editing ? (
+        <FilterGrid>
+          <FilterRow label="Tags" title="What this study is about. Any word you like.">
+            {study.tags.map(tag => (
+              <Chip
+                key={tag}
+                active
+                onClick={() => edit(current => toggleTag(current, tag))}
+                title="Take this tag off"
+              >
+                {tag}
+              </Chip>
+            ))}
+            {known
+              .filter(tag => !study.tags.includes(tag))
+              .map(tag => (
+                <Chip key={tag} active={false} onClick={() => edit(current => toggleTag(current, tag))}>
+                  {tag}
+                </Chip>
+              ))}
+            <input
+              value={tagDraft}
+              onChange={event => setTagDraft(event.target.value)}
+              onKeyDown={event => {
+                if (event.key !== 'Enter') return
+                event.preventDefault()
+                const tag = tagDraft
+                setTagDraft('')
+                edit(current => toggleTag(current, tag))
+              }}
+              placeholder="new tag, then Enter"
+              className="bg-zinc-950 border border-zinc-800 rounded-full px-3 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600 w-40"
+            />
+          </FilterRow>
+        </FilterGrid>
+      ) : (
+        study.tags.length > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {study.tags.map(tag => (
+              <Link
+                key={tag}
+                href={`/studies?tag=${encodeURIComponent(tag)}`}
+                title={`Every study tagged ${tag}`}
+                className="text-[11px] uppercase tracking-wide px-2 py-0.5 rounded-full border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
+              >
+                {tag}
+              </Link>
+            ))}
+          </div>
+        )
+      )}
+
+      {restored !== null && (
+        <p className="text-xs text-amber-400">
+          Unsaved changes from {formatMoment(restored)} were picked up from this device. Save
+          them, or discard to go back to the stored study.
+        </p>
+      )}
+
+      {error && <p className="text-xs text-red-400">{error}</p>}
+
+      {templates === null ? (
+        <div className="py-16 flex justify-center">
+          <Spinner size="w-6 h-6" />
+        </div>
+      ) : (
+        <>
+          {study.sections.map((section, index) => (
+            <StudySectionCard
+              key={section.id}
+              section={section}
+              template={templateById.get(section.templateId) ?? null}
+              editing={editing}
+              data={data}
+              onChange={update => editSection(section.id, update)}
+              onRemove={() =>
+                edit(current => ({
+                  ...current,
+                  sections: current.sections.filter(entry => entry.id !== section.id),
+                }))
+              }
+              onMove={delta =>
+                edit(current => ({
+                  ...current,
+                  sections: moveSection(current.sections, section.id, delta),
+                }))
+              }
+              first={index === 0}
+              last={index === study.sections.length - 1}
+            />
+          ))}
+
+          {study.sections.length === 0 && !editing && (
+            <p className="py-10 text-center text-sm text-zinc-500">
+              Nothing in this study yet. Press Edit and add the sections it needs.
+            </p>
+          )}
+
+          {editing && (
+            /*
+              Adding a section is picking one of yours, not inventing one here: a section
+              is a document shared by every study using it, so the place it is created is
+              the templates screen and the place it is used is this list.
+            */
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <button
+                  onClick={() => setAdding(current => !current)}
+                  className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
+                >
+                  {adding ? '− Done adding' : '+ Add a section'}
+                </button>
+                <Link
+                  href="/studies/templates"
+                  className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
+                >
+                  Section templates →
+                </Link>
+              </div>
+
+              {adding &&
+                (templates.length === 0 ? (
+                  <p className="text-sm text-zinc-600">
+                    No sections set up yet. The{' '}
+                    <Link href="/studies/templates" className="text-zinc-300 underline">
+                      templates screen
+                    </Link>{' '}
+                    is where one is made — or where the starter set is added in one press.
+                  </p>
+                ) : (
+                  <div className="flex flex-col divide-y divide-zinc-800 border border-zinc-800 rounded-xl overflow-hidden">
+                    {templates.map(template => {
+                      const used = study.sections.filter(
+                        section => section.templateId === template.id,
+                      ).length
+
+                      return (
+                        <button
+                          key={template.id}
+                          onClick={() =>
+                            edit(current => ({
+                              ...current,
+                              sections: [...current.sections, emptySection(template)],
+                            }))
+                          }
+                          className="flex items-center gap-3 px-4 py-3 bg-zinc-950 hover:bg-zinc-900 text-left transition-colors"
+                        >
+                          <span
+                            className={`shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${
+                              SECTION_KIND_BADGE[template.kind]
+                            }`}
+                          >
+                            {SECTION_KIND_LABEL[template.kind]}
+                          </span>
+                          <span className="min-w-0 flex-1 flex flex-col">
+                            <span className="text-sm text-zinc-200 truncate">
+                              {template.title}
+                            </span>
+                            {template.hint.length > 0 && (
+                              <span className="text-xs text-zinc-600 truncate">
+                                {template.hint}
+                              </span>
+                            )}
+                          </span>
+                          {/*
+                            A section can be added twice — two prose sections is the whole
+                            point of a section being a template — so this says how many are
+                            on the study rather than disabling the row.
+                          */}
+                          {used > 0 && (
+                            <span className="shrink-0 text-xs text-zinc-600">
+                              {used} on this study
+                            </span>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                ))}
+            </div>
+          )}
+
+          {study.sections.length > 0 && (
+            <p className="text-xs text-zinc-600">
+              {study.sections.length} section{study.sections.length === 1 ? '' : 's'} ·{' '}
+              {study.sections.filter(section => sectionCount(section) > 0).length} with
+              something in
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

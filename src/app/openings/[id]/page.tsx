@@ -102,17 +102,26 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
     setError(null)
     const body = newStudy({
       name: opening.name,
-      kind: 'opening',
-      color: opening.color,
       description: '',
+      // what the kind used to say, in the words the tags now say it in
+      tags: ['opening', ...(opening.color === 'any' ? [] : [opening.color])],
       openingId,
       // stamped on the press rather than in a render, which the purity rule forbids
       createdAt: Date.now(),
     })
     const carried = opening.study ? studyBody(opening.study) : emptyStudy()
 
+    /*
+      A write-up carried over from the line was written against the fixed panels, so the
+      study that receives it is one: those sentences sit in `body`, which the composed
+      page has no section for, and starting a composed study here would hide them while
+      claiming to have carried them. An opening with nothing written starts composed,
+      which is every one of them from now on.
+    */
+    const format = studyHasContent(carried) ? ('fixed' as const) : body.format
+
     try {
-      const id = await saveStudyRecord(userId, { ...body, body: carried })
+      const id = await saveStudyRecord(userId, { ...body, body: carried, format })
       window.location.href = `/studies/${id}`
     } catch (caught) {
       setError(errorText(caught, 'Could not start that study.'))

@@ -1159,9 +1159,133 @@ export interface StudyRecord {
   createdAt: number
   /** When any device last saved it, for the draft comparison a plan makes. */
   updatedAt?: number
+  /**
+   * Which shape this study is: the fixed panels, or the sections you composed it from.
+   *
+   * Absent means `fixed`, which is every study written before sections existed — the
+   * habit every stored shape here follows. The two are not two kinds of study so much as
+   * two generations of one, and they are kept apart rather than migrated because the
+   * fixed page is what those studies were written against: its panels are where their
+   * prose, their boards and their links already sit.
+   */
+  format: StudyFormat
+  /**
+   * What this study is about, in your own words.
+   *
+   * Free text rather than `kind`, which was four values chosen before anything had been
+   * written: a study is an opening *and* a structure often enough that picking one was
+   * picking wrong, and the fifth thing you want to say has nowhere to go. There is no
+   * vocabulary document — the tags are read off the studies themselves, the way the
+   * Control row is read off the games, so adding one is typing it and the picker offers
+   * every tag already in use.
+   */
+  tags: string[]
+  /**
+   * The sections this study is made of, in the order they read.
+   *
+   * Each one names a template — the section as you set it up, shared by every study
+   * using it — and carries its own content. So a second prose section is a second
+   * section rather than a second field, renaming one renames it everywhere, and a study
+   * starts with none: you add what this one needs.
+   */
+  sections: StudySection[]
 }
 
 export type NewStudyRecord = Omit<StudyRecord, 'id'>
+
+/* ------------------------------------------------------- composed studies */
+
+/**
+ * Whether a study is the fixed set of panels or the sections you composed it from.
+ *
+ * `fixed` is what the studies section started as: ten panels in one order, the same ten
+ * on every study, so an endgame study carried an empty Openings panel and a repertoire
+ * study had nowhere to put the thing it actually wanted to say. Those studies keep that
+ * page. A `sections` study is a name, a description, some tags and a list of sections.
+ */
+export type StudyFormat = 'fixed' | 'sections'
+
+/**
+ * What a section holds, which is the one part of it that is code.
+ *
+ * A section's name, its prompt and how it behaves are yours — saved, editable, and shared
+ * by every study using it. What it is *made of* cannot be, because each of these is a
+ * different editor and a different thing to read: prose is a list of lines, a board is a
+ * PGN played on a board, a link to a pattern is a row that opens the drill behind it.
+ * So the kinds are a short list here and everything above them is data.
+ */
+export type StudySectionKind =
+  /** A list of lines: an overview, the plans, what to watch for. */
+  | 'prose'
+  /** One paragraph, for a section whose answer is a sentence rather than a list. */
+  | 'text'
+  /** Boards: a PGN or a FEN with moves played on top of it. */
+  | 'boards'
+  /** Saved opening lines this section points at. */
+  | 'openings'
+  /** How your own games in this study's openings have gone. Reads; stores nothing. */
+  | 'results'
+  /** Patterns written up on the patterns page. */
+  | 'patterns'
+  /** Other studies, each with a note saying which line gets there. */
+  | 'studies'
+  /** Model games, each opened on the move it is cited for. */
+  | 'models'
+  /** Links out — an article, a video, or a lichess chapter put on a board. */
+  | 'links'
+
+/**
+ * A section as you set it up: its name, its prompt, and the knobs its kind offers.
+ *
+ * Its own document, shared by every study that uses it, which is the whole point: the
+ * title and the hint are read at the point of display and stored nowhere else, so
+ * renaming a section renames it on every study already carrying it with nothing
+ * rewritten — the tag vocabulary's bargain, for the same reason.
+ */
+export interface StudySectionTemplate {
+  id: string
+  kind: StudySectionKind
+  /** What the panel is called. */
+  title: string
+  /** What belongs in it, shown where it is empty. Its own prompt. */
+  hint: string
+  /** `prose`: two columns, one per side. */
+  sides?: boolean
+  /** `prose`: each line ranked main or alternative. */
+  ranks?: boolean
+  /** `links`: a lichess chapter is put on a board rather than listed as a card. */
+  embed?: boolean
+  /** `prose` / `text`: what the first empty box says. */
+  placeholder?: string
+  createdAt: number
+  updatedAt?: number
+}
+
+export type NewStudySectionTemplate = Omit<StudySectionTemplate, 'id'>
+
+/**
+ * One section of one study: which section it is, and what this study put in it.
+ *
+ * Exactly one of the content fields is used, decided by the template's kind, and the
+ * rest are absent rather than empty — an optional field is set or left out and never
+ * assigned `undefined`, since an undefined value rejects the whole document. The shapes
+ * are the ones the app already has: a `StudyIdea` for a line of prose, a `PatternLine`
+ * for a board, a `StudyRef` for another study, a `ModelGameRef` for a cited game.
+ */
+export interface StudySection {
+  /** This section's own id on this study, so a record can point at it. */
+  id: string
+  /** The `StudySectionTemplate` it is. */
+  templateId: string
+  ideas?: StudyIdea[]
+  boards?: PatternLine[]
+  studies?: StudyRef[]
+  games?: ModelGameRef[]
+  patternIds?: string[]
+  openingIds?: string[]
+  links?: StudyLink[]
+  note?: string
+}
 
 /* --------------------------------------------------------------- model games */
 

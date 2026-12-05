@@ -34,6 +34,7 @@ import { normalizePlan } from './plan'
 import { normalizeGuide } from './exercise'
 import { normalizeDailyGame } from './daily'
 import { normalizeStudyRecord, studyRecordBody } from './studies'
+import { normalizeSectionTemplate, sectionTemplateBody } from './study-sections'
 import { modelGameBody, normalizeModelGame } from './model-game'
 import {
   closingRatings,
@@ -58,6 +59,7 @@ import type {
   NewModelGame,
   NewStudyPlan,
   NewStudyRecord,
+  NewStudySectionTemplate,
   OpeningLine,
   PatternDrillStat,
   PatternRecord,
@@ -65,6 +67,7 @@ import type {
   StoredAnalysis,
   StudyPlan,
   StudyRecord,
+  StudySectionTemplate,
   SyncedGame,
   TimeClass,
   UserProfile,
@@ -977,6 +980,69 @@ export async function updateStudyRecord(
 
 export async function deleteStudyRecord(userId: string, studyId: string): Promise<void> {
   await deleteDoc(doc(db, 'users', userId, STUDIES, studyId))
+}
+
+/* --------------------------------------------------- study section templates */
+
+/**
+ * The sections a study can be composed of, as documents.
+ *
+ * Their own collection rather than a field on the account, for the reason the saved
+ * openings are their own collection: there is one per section rather than one list, each
+ * is edited on its own, and two devices writing two different sections must not overwrite
+ * each other's. A section's title and hint are read at the point of display, so renaming
+ * one renames it on every study already carrying it with nothing rewritten.
+ */
+const SECTION_TEMPLATES = 'studySections'
+
+/**
+ * From the server, the studies reason: a handful of documents, written on a laptop and
+ * opened on a phone, where a cache-first read shows whatever that device last saw.
+ */
+export async function getSectionTemplates(
+  userId: string,
+  options?: ReadOptions,
+): Promise<StudySectionTemplate[]> {
+  const ref = collection(db, 'users', userId, SECTION_TEMPLATES)
+  const snapshot = await readDocs(query(ref, orderBy('createdAt')), { fresh: true, ...options })
+  return snapshot.docs
+    .map(d => normalizeSectionTemplate({ ...d.data(), id: d.id }))
+    .filter((template): template is StudySectionTemplate => template !== null)
+}
+
+export async function saveSectionTemplate(
+  userId: string,
+  template: NewStudySectionTemplate,
+): Promise<string> {
+  const ref = collection(db, 'users', userId, SECTION_TEMPLATES)
+  const docRef = await addDoc(ref, { ...sectionTemplateBody(template), updatedAt: Date.now() })
+  return docRef.id
+}
+
+/**
+ * The whole document goes back, like a study and a plan: it is a few hundred bytes, a
+ * write is a write whatever its size, and rewriting it removes every question about two
+ * edits racing. Which also means an option a kind no longer offers goes away rather than
+ * sitting in the document to be read back — the trap a merge leaves.
+ */
+export async function updateSectionTemplate(
+  userId: string,
+  templateId: string,
+  template: NewStudySectionTemplate,
+): Promise<number> {
+  const updatedAt = Date.now()
+  await setDoc(doc(db, 'users', userId, SECTION_TEMPLATES, templateId), {
+    ...sectionTemplateBody(template),
+    updatedAt,
+  })
+  return updatedAt
+}
+
+export async function deleteSectionTemplate(
+  userId: string,
+  templateId: string,
+): Promise<void> {
+  await deleteDoc(doc(db, 'users', userId, SECTION_TEMPLATES, templateId))
 }
 
 /* --------------------------------------------------------------- model games */

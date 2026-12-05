@@ -13,6 +13,7 @@ import LinkPicker from '@/components/LinkPicker'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
 import StatBlockCard from '@/components/StatBlockCard'
+import StudyComposer from '@/components/StudyComposer'
 import StudyIdeaList from '@/components/StudyIdeaList'
 import StudyLinks from '@/components/StudyLinks'
 import { DEFAULT_FILTERS } from '@/lib/dashboard-filters'
@@ -109,12 +110,34 @@ function linkMeta(count: number, one: string, many: string): string | undefined 
   return count === 0 ? undefined : `${count} ${count === 1 ? one : many}`
 }
 
-function StudyDocBody({ userId, studyId }: { userId: string; studyId: string }) {
+/**
+ * A study written against the fixed panels, kept as it was.
+ *
+ * These are not migrated: this page is what they were written for, and their prose,
+ * boards, citations and links already sit in its panels. A study composed of sections
+ * opens on `StudyComposer` instead, and which one a study is is `format` on the document
+ * — absent, which is every study written before sections existed, means this one.
+ *
+ * The studies are handed in rather than read here, so the router's one read serves both
+ * pages: a second `getStudies` would be a second billed read of the collection on every
+ * study you open.
+ */
+function StudyDocBody({
+  userId,
+  studyId,
+  studies: preloaded,
+  onReload,
+}: {
+  userId: string
+  studyId: string
+  studies: StudyRecord[]
+  onReload: () => void
+}) {
   /** What is on screen, edited or not. */
   const [study, setStudy] = useState<NewStudyRecord | null>(null)
   /** The study as Firestore last confirmed it, which is what "unsaved" is measured against. */
   const [stored, setStored] = useState<NewStudyRecord | null>(null)
-  const [studies, setStudies] = useState<StudyRecord[]>([])
+  const [studies, setStudies] = useState<StudyRecord[]>(preloaded)
   const [patterns, setPatterns] = useState<PatternRecord[]>([])
   const [openings, setOpenings] = useState<OpeningLine[]>([])
   const [models, setModels] = useState<ModelGame[]>([])
@@ -143,14 +166,14 @@ function StudyDocBody({ userId, studyId }: { userId: string; studyId: string }) 
       are: these are documents written on a laptop and opened on a phone.
     */
     Promise.all([
-      getStudies(userId),
       getPatterns(userId),
       getOpenings(userId, { fresh: true }),
       getModelGames(userId),
     ])
-      .then(([loadedStudies, loadedPatterns, loadedOpenings, loadedModels]) => {
+      .then(([loadedPatterns, loadedOpenings, loadedModels]) => {
         if (!live) return
 
+        const loadedStudies = preloaded
         const found = loadedStudies.find(entry => entry.id === studyId) ?? null
         if (!found) {
           setMissing(true)
@@ -199,7 +222,7 @@ function StudyDocBody({ userId, studyId }: { userId: string; studyId: string }) 
     return () => {
       live = false
     }
-  }, [userId, studyId, reload])
+  }, [userId, studyId, preloaded, reload])
 
   /**
    * An edit changes the screen; an effect puts it on the device; a button writes it.
@@ -337,6 +360,7 @@ function StudyDocBody({ userId, studyId }: { userId: string; studyId: string }) 
     clearDraft('studydoc', userId, studyId)
     setRestored(null)
     setReload(count => count + 1)
+    onReload()
   }
 
   async function remove() {
@@ -1194,6 +1218,74 @@ function StudyDocBody({ userId, studyId }: { userId: string; studyId: string }) 
   )
 }
 
+/**
+ * Which page a study opens on, and the one read both of them share.
+ *
+ * `format` decides it: a study composed of sections is drawn by `StudyComposer`, and a
+ * study written against the fixed panels keeps the page it was written for. The studies
+ * are read here rather than in either body, because both need the whole collection — the
+ * composer for the studies a section links to and the tags it offers, the fixed page for
+ * the other end of `related` — and reading it twice would be a second billed read of it
+ * on every study you open.
+ */
+function StudyRouter({ userId, studyId }: { userId: string; studyId: string }) {
+  const [studies, setStudies] = useState<StudyRecord[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [reload, setReload] = useState(0)
+
+  useEffect(() => {
+    let live = true
+
+    getStudies(userId)
+      .then(loaded => {
+        if (!live) return
+        setStudies(loaded)
+        setError(null)
+      })
+      .catch(caught => {
+        if (!live) return
+        setError(errorText(caught, 'Could not load this study.'))
+      })
+
+    return () => {
+      live = false
+    }
+  }, [userId, reload])
+
+  const onReload = useCallback(() => setReload(count => count + 1), [])
+
+  if (error && studies === null) {
+    return <LoadError message={error} onRetry={onReload} />
+  }
+
+  if (studies === null) {
+    return (
+      <div className="py-16 flex justify-center">
+        <Spinner size="w-6 h-6" />
+      </div>
+    )
+  }
+
+  const found = studies.find(entry => entry.id === studyId) ?? null
+
+  if (!found) {
+    return (
+      <div className="py-16 flex flex-col items-center gap-3">
+        <p className="text-sm text-zinc-500">That study is not there any more.</p>
+        <Link href="/studies" className="text-sm text-zinc-300 underline">
+          Back to studies
+        </Link>
+      </div>
+    )
+  }
+
+  return found.format === 'sections' ? (
+    <StudyComposer userId={userId} studyId={studyId} studies={studies} onReload={onReload} />
+  ) : (
+    <StudyDocBody userId={userId} studyId={studyId} studies={studies} onReload={onReload} />
+  )
+}
+
 export default function StudyPage() {
   const params = useParams<{ id: string }>()
 
@@ -1207,7 +1299,7 @@ export default function StudyPage() {
             </div>
           }
         >
-          <StudyDocBody key={params.id} userId={user.uid} studyId={params.id} />
+          <StudyRouter key={params.id} userId={user.uid} studyId={params.id} />
         </Suspense>
       )}
     </PageShell>

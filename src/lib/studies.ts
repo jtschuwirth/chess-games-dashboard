@@ -16,6 +16,7 @@
  */
 import { emptyStudy, normalizeStudy, studyBody } from './study'
 import { lineBody, lineHasContent, normalizeLine } from './pattern'
+import { normalizeStudySection, studySectionBody } from './study-sections'
 import type {
   ModelGameRef,
   PatternLine,
@@ -24,6 +25,7 @@ import type {
   StudyKind,
   StudyRecord,
   StudyRef,
+  StudySection,
 } from '@/types/chess'
 
 export const STUDY_KINDS: StudyKind[] = ['opening', 'structure', 'endgame', 'theme']
@@ -72,20 +74,27 @@ export function readStudyKind(raw: string | null | undefined): StudyKind | null 
   return raw && (STUDY_KINDS as string[]).includes(raw) ? (raw as StudyKind) : null
 }
 
-/** A study with nothing written in it yet. A function, so no two callers share an array. */
+/**
+ * A study with nothing written in it yet. A function, so no two callers share an array.
+ *
+ * `format` decides which page it opens on, and a new one is always `sections`: it is a
+ * name, a line saying what it is for and nothing else, and the sections you add are what
+ * it turns out to be. `kind` and `color` are left at the values that claim least, because
+ * a sections study does not read them — they are what a fixed study was filed under, and
+ * what the tags replaced.
+ */
 export function newStudy(fields: {
   name: string
-  kind: StudyKind
-  color: OpeningColor
   description: string
+  tags?: string[]
   /** The saved line it is about, where it was started from one. */
   openingId?: string
   createdAt: number
 }): NewStudyRecord {
   return {
     name: fields.name.trim(),
-    kind: fields.kind,
-    color: fields.color,
+    kind: 'theme',
+    color: 'any',
     description: fields.description.trim(),
     openingIds: fields.openingId ? [fields.openingId] : [],
     patternIds: [],
@@ -94,7 +103,58 @@ export function newStudy(fields: {
     examples: [],
     body: emptyStudy(),
     createdAt: fields.createdAt,
+    format: 'sections',
+    tags: readTags(fields.tags ?? []),
+    sections: [],
   }
+}
+
+/**
+ * Tags in the shape they are stored and compared in: trimmed, deduplicated, lower-cased
+ * and in order.
+ *
+ * Lower-cased because there is no vocabulary document to hold one spelling — the picker
+ * reads the tags off the studies themselves, so `Opening` and `opening` typed a month
+ * apart would be two rows describing one thing and neither count would be true about
+ * either. That is the free-text box's own lesson from the review form, answered here by
+ * making the string canonical rather than by fixing the list.
+ */
+export function readTags(raw: unknown): string[] {
+  const list = Array.isArray(raw) ? raw : []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const tag of list) {
+    if (typeof tag !== 'string') continue
+    const clean = tag.trim().toLowerCase().replace(/\s+/g, ' ')
+    if (clean.length === 0 || seen.has(clean)) continue
+    seen.add(clean)
+    out.push(clean)
+  }
+  return out.sort()
+}
+
+/** The study with a tag added, or taken off if it is already there. */
+export function toggleTag(study: NewStudyRecord, tag: string): NewStudyRecord {
+  const clean = readTags([tag])[0]
+  if (!clean) return study
+  return {
+    ...study,
+    tags: study.tags.includes(clean)
+      ? study.tags.filter(entry => entry !== clean)
+      : readTags([...study.tags, clean]),
+  }
+}
+
+/**
+ * Every tag in use, which is what the picker offers.
+ *
+ * Derived rather than stored, the rule `timeControlsIn` already follows: there is no list
+ * to add a tag to, so writing one on a study is the whole of adding it and it appears in
+ * the finder at once. The cost is the one a free vocabulary always has — a tag taken off
+ * the last study carrying it stops being offered — and that is the honest outcome.
+ */
+export function studyTagsIn(studies: StudyRecord[]): string[] {
+  return [...new Set(studies.flatMap(study => study.tags))].sort()
 }
 
 /**
@@ -141,6 +201,11 @@ export function studyRecordBody(study: NewStudyRecord): NewStudyRecord {
     examples: study.examples.filter(lineHasContent).map(lineBody),
     body: studyBody(study.body),
     createdAt: study.createdAt,
+    format: study.format,
+    tags: readTags(study.tags),
+    // a section whose template is gone is kept rather than dropped: what is in it is
+    // prose somebody wrote, and the page offers to take it off rather than deciding
+    sections: study.sections.map(studySectionBody),
   }
 }
 
@@ -205,6 +270,12 @@ export function normalizeStudyRecord(raw: StudyRecord): StudyRecord {
     body: normalizeStudy(stored.body),
     createdAt: typeof stored.createdAt === 'number' ? stored.createdAt : 0,
     ...(typeof stored.updatedAt === 'number' ? { updatedAt: stored.updatedAt } : {}),
+    // absent reads as `fixed`, which is every study written before sections existed
+    format: stored.format === 'sections' ? 'sections' : 'fixed',
+    tags: readTags(stored.tags),
+    sections: (Array.isArray(stored.sections) ? stored.sections : [])
+      .map(normalizeStudySection)
+      .filter((section): section is StudySection => section !== null),
   }
 }
 
@@ -289,27 +360,41 @@ export function studiesLeadingTo(
 
 export interface StudyFilters {
   search: string
+  /** Only read on the legacy list, where a study is still filed under one of four kinds. */
   kind: StudyKind | null
+  /**
+   * The tags a study must carry — all of them, not any.
+   *
+   * All, because tags are how a sections study says what it is and two of them is how you
+   * narrow: `opening` and `black` is the question, where either-or would widen the list
+   * every time you pressed something.
+   */
+  tags: string[]
 }
 
-export const NO_STUDY_FILTERS: StudyFilters = { search: '', kind: null }
+export const NO_STUDY_FILTERS: StudyFilters = { search: '', kind: null, tags: [] }
 
 export function studyFiltersActive(filters: StudyFilters): number {
-  return (filters.search.trim().length > 0 ? 1 : 0) + (filters.kind ? 1 : 0)
+  return (
+    (filters.search.trim().length > 0 ? 1 : 0) + (filters.kind ? 1 : 0) + filters.tags.length
+  )
 }
 
 /**
- * Whether a study is in the slice. The search reads the name and the description, which
- * is where the words you would look for are — "isolani" tends to be in the sentence
- * rather than in the title.
+ * Whether a study is in the slice. The search reads the name, the description and the
+ * tags, which is where the words you would look for are — "isolani" tends to be in the
+ * sentence rather than in the title.
  */
 export function matchesStudy(study: StudyRecord, filters: StudyFilters): boolean {
   if (filters.kind && study.kind !== filters.kind) return false
+  if (!filters.tags.every(tag => study.tags.includes(tag))) return false
 
   const needle = filters.search.trim().toLowerCase()
   if (needle.length === 0) return true
 
-  return `${study.name} ${study.description}`.toLowerCase().includes(needle)
+  return `${study.name} ${study.description} ${study.tags.join(' ')}`
+    .toLowerCase()
+    .includes(needle)
 }
 
 /**
@@ -326,6 +411,18 @@ export function sortStudies(studies: StudyRecord[]): StudyRecord[] {
   )
 }
 
+/**
+ * The sections list, by name.
+ *
+ * Not by kind, because a sections study has none: what it is about is its tags, and tags
+ * are a list rather than an order — there is no first tag to group by, and grouping by
+ * whichever one happened to be typed first would be an order nobody chose. So: by name,
+ * and the Tags row is how the list is narrowed.
+ */
+export function sortStudiesByName(studies: StudyRecord[]): StudyRecord[] {
+  return [...studies].sort((a, b) => a.name.localeCompare(b.name))
+}
+
 /** How much is in a study, which is what a row in the finder reads under the name. */
 export function studySize(study: StudyRecord): {
   ideas: number
@@ -334,8 +431,10 @@ export function studySize(study: StudyRecord): {
   games: number
   studies: number
   links: number
+  sections: number
 } {
   return {
+    sections: study.sections.length,
     ideas: study.body.ideas.filter(idea => idea.text.trim().length > 0).length,
     boards: study.examples.length,
     patterns: study.patternIds.length,
