@@ -1098,7 +1098,28 @@ export async function getStudyTags(
   userId: string,
   options?: LiveReadOptions<StudyTag[]>,
 ): Promise<StudyTag[]> {
-  const read = (data: Record<string, unknown> | null) => normalizeStudyTags(data?.studyTags)
+  return readVocabulary(userId, 'studyTags', options)
+}
+
+/**
+ * The words a pattern can be filed under — the same shape as the studies' list, in a field
+ * of its own on the same document, because the words a pattern is about are not the words
+ * a study is about.
+ */
+export async function getPatternTags(
+  userId: string,
+  options?: LiveReadOptions<StudyTag[]>,
+): Promise<StudyTag[]> {
+  return readVocabulary(userId, 'patternTags', options)
+}
+
+/** One tag vocabulary off the user document: device first when `onFresh` is given. */
+async function readVocabulary(
+  userId: string,
+  field: 'studyTags' | 'patternTags',
+  options?: LiveReadOptions<StudyTag[]>,
+): Promise<StudyTag[]> {
+  const read = (data: Record<string, unknown> | null) => normalizeStudyTags(data?.[field])
   const onFresh = options?.onFresh
   if (onFresh && !options?.fresh) {
     try {
@@ -1154,6 +1175,37 @@ export async function removeStudyTagEverywhere(
       setDoc(
         doc(db, 'users', userId, STUDIES, study.id),
         { tags: study.tags.filter(tag => tag !== tagId), updatedAt: Date.now() },
+        { merge: true },
+      ),
+    ),
+  )
+
+  return affected.length
+}
+
+/** The pattern vocabulary, written whole — `saveStudyTags` for the other list. */
+export async function savePatternTags(userId: string, tags: StudyTag[]): Promise<StudyTag[]> {
+  const next = studyTagsBody(tags)
+  await setDoc(doc(db, 'users', userId), { patternTags: next }, { merge: true })
+  return next
+}
+
+/**
+ * Take a tag off every pattern carrying it — `removeStudyTagEverywhere`, one collection
+ * along. A single-field merge, so nothing else on a write-up is touched.
+ */
+export async function removePatternTagEverywhere(
+  userId: string,
+  patterns: PatternRecord[],
+  tagId: string,
+): Promise<number> {
+  const affected = patterns.filter(pattern => pattern.tags.includes(tagId))
+
+  await Promise.all(
+    affected.map(pattern =>
+      setDoc(
+        doc(db, 'users', userId, PATTERNS, pattern.id),
+        { tags: pattern.tags.filter(tag => tag !== tagId) },
         { merge: true },
       ),
     ),

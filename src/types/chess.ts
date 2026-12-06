@@ -445,10 +445,6 @@ export interface OpeningStudy {
 }
 
 /**
- * What kind of idea a pattern is. Deliberately short: a pattern you cannot file
- * under one of these is usually two patterns.
- */
-/**
  * What kind of mistake a marked move was — not how much it cost, which the engine
  * already says, but what sort of advantage went with it.
  */
@@ -547,8 +543,6 @@ export interface MoveVerdict {
    */
   dismissed?: boolean
 }
-
-export type PatternKind = 'tactics' | 'mate' | 'strategy' | 'opening' | 'endgame'
 
 /**
  * The questions the essentials method asks, each answered as a list of short points.
@@ -673,22 +667,30 @@ export interface PatternRecord {
   id: string
   /** Also the review tag, so it has to read as one. */
   name: string
-  kind: PatternKind
   /**
-   * Which tactic it actually is — `fork`, `pin`, `back rank mate`. One of the names
-   * `MOTIFS_BY_KIND` offers for this `kind`, and absent where the kind offers none.
+   * What it is about, by the id of a tag in your pattern vocabulary (`patternTags` on the
+   * user document, kept at `/patterns/tags`). Canonical, sorted and never undefined.
    *
-   * Not a review tag, though the name is: a name says which idea you reached for, while
-   * a motif classifies it, and tagging a mistake `fork` would compete with the write-up
-   * you actually wanted to point at.
+   * Tags replaced `kind` and `motif`: a fixed list of five kinds with a fixed list of
+   * motifs under one of them was a filing system chosen before anything was filed, and a
+   * mate that is also a tactic, or an endgame idea that is also a strategy, had to pick.
    */
+  tags: string[]
+  /**
+   * Legacy, inert. The kind every write-up was filed under before tags — `tactics`,
+   * `mate`, `strategy`, `opening` (once `development`), `endgame`. Left on the documents
+   * that carry it and shown nowhere; the drill still reads `opening` so a write-up that
+   * drilled its lines goes on doing so. Nothing writes it.
+   */
+  kind?: string
+  /** Legacy, inert: the motif a tactic carried before tags. Shown nowhere, written by nothing. */
   motif?: string
   /**
    * The method's answers, when it has been taken apart. Omitted, never undefined.
    *
    * A section of the write-up rather than a document beside it. It was tried as its own
    * type and the first real use split one idea in half — the method in one document and
-   * the position in the other, with the name, kind, motif and openings typed twice and
+   * the position in the other, with the name, the filing and the openings typed twice and
    * nothing keeping them in step. The method internalises *a pattern*, which is what
    * its own name says.
    */

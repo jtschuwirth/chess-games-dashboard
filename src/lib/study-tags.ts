@@ -18,9 +18,20 @@
  * There is **no seed**. The review vocabulary ships with one because the ways a move goes
  * wrong are much the same for everybody; what your studies are about is not, so the list
  * starts at whatever is already on them and grows by a deliberate act.
+ *
+ * Patterns use the same machinery with a list of their own (`patternTags`, kept at
+ * `/patterns/tags`): the words a pattern is filed under are not the words a study is.
+ * The names below still say "study" because that is where they started.
  */
 
-import type { StudyRecord } from '@/types/chess'
+/**
+ * Anything filed under the vocabulary: a study, or since they lost their `kind`, a
+ * pattern. The maintainer, the counts and the finder's rows only ever read the ids, so
+ * one set of rules serves both — each with its own list on the user document.
+ */
+export interface Tagged {
+  tags: string[]
+}
 
 /**
  * One tag: a name you can change and an id you cannot.
@@ -111,6 +122,31 @@ function readColor(raw: unknown): StudyTagColor | undefined {
 /** The pill classes for a stored tag, grey for one the vocabulary has never heard of. */
 export function studyTagPill(id: string, tags: StudyTag[]): string {
   return STUDY_TAG_PILL[tags.find(tag => tag.id === id)?.color ?? 'zinc']
+}
+
+/**
+ * Tags in the shape they are stored and compared in: trimmed, deduplicated, lower-cased
+ * and in order.
+ *
+ * What is stored is the **id** of a tag in `lib/study-tags.ts`, which for a word adopted
+ * off a study is the word itself — so the canonical form is what the vocabulary matches
+ * against and what a `?tag=` link carries. Lower-cased and de-spaced for that reason: the
+ * ids minted by the maintainer are already in this shape, and a word typed before the
+ * vocabulary existed has to arrive as the same string every time or `Opening` and
+ * `opening` would be two tags describing one thing.
+ */
+export function readTags(raw: unknown): string[] {
+  const list = Array.isArray(raw) ? raw : []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const tag of list) {
+    if (typeof tag !== 'string') continue
+    const clean = tag.trim().toLowerCase().replace(/\s+/g, ' ')
+    if (clean.length === 0 || seen.has(clean)) continue
+    seen.add(clean)
+    out.push(clean)
+  }
+  return out.sort()
 }
 
 /** Enough for any vocabulary worth reading, and a ceiling on the document's size. */
@@ -225,7 +261,7 @@ export function orderedStudyTags(ids: string[], tags: StudyTag[]): string[] {
 }
 
 /** How many studies carry each tag — what the maintainer counts before it removes one. */
-export function studyTagUsage(studies: StudyRecord[]): Map<string, number> {
+export function studyTagUsage(studies: Tagged[]): Map<string, number> {
   const counts = new Map<string, number>()
   for (const study of studies) {
     for (const id of new Set(study.tags)) counts.set(id, (counts.get(id) ?? 0) + 1)
@@ -241,7 +277,7 @@ export function studyTagUsage(studies: StudyRecord[]): Map<string, number> {
  * study already carrying it points at the new entry from the moment it is saved. The
  * review maintainer's `UNFILED` row, one collection along.
  */
-export function unfiledStudyTags(studies: StudyRecord[], tags: StudyTag[]): string[] {
+export function unfiledStudyTags(studies: Tagged[], tags: StudyTag[]): string[] {
   const known = studyTagIds(tags)
   const counts = studyTagUsage(studies)
   return [...counts.keys()]
@@ -267,7 +303,7 @@ export function adoptStudyTag(tags: StudyTag[], word: string): StudyTag[] {
  * that lies about the list; it is how this stays honest while the vocabulary is half
  * written.
  */
-export function offeredStudyTags(studies: StudyRecord[], tags: StudyTag[]): string[] {
+export function offeredStudyTags(studies: Tagged[], tags: StudyTag[]): string[] {
   const inUse = studyTagUsage(studies)
   return [
     ...tags.map(tag => tag.id).filter(id => inUse.has(id)),

@@ -1,29 +1,26 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import Link from 'next/link'
 import Chip from '@/components/Chip'
 import LineEditor from '@/components/LineEditor'
 import { buildOpeningTree, openingLabel, type OpeningNode } from '@/lib/opening'
 import {
   ESSENTIALS_SECTIONS,
-  KIND_LABEL,
   essentialsHaveContent,
-  MOTIFS_BY_KIND,
-  PATTERN_KINDS,
   emptyEssentials,
   emptyLine,
   emptyPositionLine,
   fenIsValid,
   newPoint,
   lineHasContent,
-  motifsFor,
 } from '@/lib/pattern'
+import { readTags, studyTagName, type StudyTag } from '@/lib/study-tags'
 import type {
   EssentialsPoint,
   NewPattern,
   OpeningLine,
   PatternEssentials,
-  PatternKind,
   PatternLine,
 } from '@/types/chess'
 
@@ -149,19 +146,21 @@ function OpeningPicker({
 export default function PatternForm({
   initial,
   openings,
+  vocabulary,
   busy,
   onSubmit,
   onCancel,
 }: {
   initial?: NewPattern
   openings: OpeningLine[]
+  /** The pattern tags you keep at `/patterns/tags`. */
+  vocabulary: StudyTag[]
   busy?: boolean
   onSubmit: (pattern: NewPattern) => Promise<void> | void
   onCancel?: () => void
 }) {
   const [name, setName] = useState(initial?.name ?? '')
-  const [kind, setKind] = useState<PatternKind>(initial?.kind ?? 'tactics')
-  const [motif, setMotif] = useState<string | null>(initial?.motif ?? null)
+  const [tags, setTags] = useState<string[]>(initial?.tags ?? [])
   const [essentials, setEssentials] = useState<PatternEssentials>(
     initial?.essentials ?? emptyEssentials(),
   )
@@ -196,7 +195,7 @@ export default function PatternForm({
     setError(null)
     const next: NewPattern = {
       name: trimmed,
-      kind,
+      tags,
       conditions: conditions
         .split('\n')
         .map(line => line.trim())
@@ -209,26 +208,28 @@ export default function PatternForm({
 
     // `patternBody` strips and checks all of this again on the way to Firestore; set
     // here only what this write-up actually has, so nothing carries an undefined field
-    if (motif) next.motif = motif
     if (essentialsHaveContent(essentials)) next.essentials = essentials
 
     await onSubmit(next)
   }
 
-  /** The motifs this kind offers, which is none for three of the four. */
-  const motifGroups = MOTIFS_BY_KIND[kind]
-
   /**
-   * Changing the kind drops a motif the new kind does not offer.
-   *
-   * Done on the press rather than derived in a render: the picker has to be able to
-   * show nothing selected, and re-deriving it every render would fight the click that
-   * selected it. `normalizePattern` drops a stale one on read as well, so a document
-   * that got one some other way still cannot show it.
+   * What the picker offers: the vocabulary, then anything this write-up carries that is
+   * not in it — a word removed from the list elsewhere still has to be readable, and
+   * pressable to take off.
    */
-  function pickKind(next: PatternKind) {
-    setKind(next)
-    if (motif && !motifsFor(next).includes(motif)) setMotif(null)
+  const known = useMemo(
+    () => [
+      ...vocabulary.map(tag => tag.id),
+      ...tags.filter(tag => !vocabulary.some(entry => entry.id === tag)),
+    ],
+    [vocabulary, tags],
+  )
+
+  function toggleTag(tag: string) {
+    setTags(current =>
+      current.includes(tag) ? current.filter(entry => entry !== tag) : readTags([...current, tag]),
+    )
   }
 
   /**
@@ -283,56 +284,56 @@ export default function PatternForm({
 
   return (
     <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col gap-4">
-      <div className="grid sm:grid-cols-[minmax(0,1fr)_auto] gap-3 items-end">
-        <div className="flex flex-col gap-1.5 min-w-0">
-          <Label hint="also the review tag">Name</Label>
-          <input
-            value={name}
-            onChange={event => setName(event.target.value)}
-            placeholder="accelerated fianchetto"
-            className={INPUT}
-          />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label>Kind</Label>
-          <div className="flex gap-1 flex-wrap">
-            {PATTERN_KINDS.map(option => (
-              <Chip key={option} active={kind === option} onClick={() => pickKind(option)}>
-                {KIND_LABEL[option]}
-              </Chip>
-            ))}
-          </div>
-        </div>
+      <div className="flex flex-col gap-1.5 min-w-0">
+        <Label hint="also the review tag">Name</Label>
+        <input
+          value={name}
+          onChange={event => setName(event.target.value)}
+          placeholder="accelerated fianchetto"
+          className={INPUT}
+        />
       </div>
 
       {/*
-        Only where the kind offers any, which today is tactics alone. A kind with no
-        motifs shows no picker rather than an empty row — there is nothing to choose.
+        What it is about, from the words you keep — what the kind and the motif were, as
+        a list of your own. Adding a word is a deliberate act, on the maintainer.
       */}
-      {motifGroups.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <Label hint="which tactic it is">Motif</Label>
-          <div className="flex flex-col gap-1.5">
-            {motifGroups.map(group => (
-              <div key={group.name} className="flex gap-1.5 flex-wrap items-center">
-                <span className="text-[11px] uppercase tracking-wide text-zinc-600 w-full sm:w-44 shrink-0">
-                  {group.name}
-                </span>
-                {group.motifs.map(option => (
-                  <Chip
-                    key={option}
-                    active={motif === option}
-                    onClick={() => setMotif(motif === option ? null : option)}
-                  >
-                    {option}
-                  </Chip>
-                ))}
-              </div>
-            ))}
-          </div>
+      <div className="flex flex-col gap-1.5">
+        <Label>Tags</Label>
+        <div className="flex gap-1.5 flex-wrap items-center">
+          {known.length === 0 ? (
+            <span className="text-xs text-zinc-600">
+              No tags yet —{' '}
+              <Link href="/patterns/tags" className="text-zinc-400 hover:text-zinc-100 underline">
+                write the vocabulary
+              </Link>
+            </span>
+          ) : (
+            <>
+              {known.map(tag => (
+                <Chip
+                  key={tag}
+                  active={tags.includes(tag)}
+                  onClick={() => toggleTag(tag)}
+                  title={
+                    vocabulary.some(entry => entry.id === tag)
+                      ? undefined
+                      : 'Not in your vocabulary — adopt it on the tags page'
+                  }
+                >
+                  {studyTagName(tag, vocabulary)}
+                </Chip>
+              ))}
+              <Link
+                href="/patterns/tags"
+                className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
+              >
+                edit the tags
+              </Link>
+            </>
+          )}
         </div>
-      )}
+      </div>
 
       {/*
         The method's own questions, rendered from `ESSENTIALS_SECTIONS` rather than

@@ -96,15 +96,15 @@ the patterns those studies are made of, and the model games showing them played.
    slice and Next walks it. The Mistake database panel on the dashboard adds up the tags those
    reviews carry; clicking a tag filters the games down to it.
 9. `/patterns` — write up the ideas themselves, found rather than scrolled: the same
-   filter panel the dashboards use, with rows for the text, the kind, how it is written
-   up and the motif. Every row says which description it carries — the four method
+   filter panel the dashboards use, with rows for the text, the **tags** and how it is
+   written up. The tags are a list you keep at `/patterns/tags` — the studies' maintainer,
+   one collection along — and they replaced the fixed kinds and motifs. Every row says which description it carries — the four method
    questions as markers, lit where they have been answered, and the points they add up
    to or the word for the basic it has instead, so what is still to take apart is read
-   off the list rather than hunted for. One write-up is a name, a kind (tactics, mate, strategy,
-   development, endgame), the conditions that bring it about and the examples showing it
+   off the list rather than hunted for. One write-up is a name, its tags, the conditions that bring it about and the examples showing it
    — and any of them can be taken apart against the *Pattern Internalisation Essentials*
    method: what each piece is responsible for, what weakness lets the tactic exist, what
-   would break it and what it survives. A tactical one can also say which tactic it is.
+   would break it and what it survives.
    An example is a game opened on the move where the idea appears, *or* a position pasted
    as a FEN with the moves played on top of it, for the tactic you have without the game
    it came from. Any move of a line can carry its own comment, and they are listed beside
@@ -202,6 +202,7 @@ src/
 │   ├── models/[id]/drill/page.tsx # Guess the next move, from the marked start
 │   ├── patterns/page.tsx       # Thematic patterns: list + create
 │   ├── patterns/drill/page.tsx # Does the pattern still work here?
+│   ├── patterns/tags/page.tsx  # The words a pattern can be filed under
 │   ├── guides/page.tsx         # Exercise guides: list + create
 │   ├── guides/[id]/page.tsx    # One sheet: the positions, solved on a board
 │   ├── patterns/[id]/page.tsx  # One write-up: the method or the conditions, lines, games
@@ -227,6 +228,7 @@ src/
 │                               # EnginePanel, EngineMode, PatternForm, TagGroupsPanel,
 │                               # StudyIdeaList, StudyIdeaRow, StudyLinks, LinkPicker,
 │                               # StudyComposer, StudySectionCard, DragHandle,
+│                               # TagVocabularyEditor, TagPills,
 │                               # LineEditor, LineBoards,
 │                               # UploadPanel, AccuracyPanel, StatusTag, Section,
 │                               # PlanDayCard, PlanWeekCard, PlanTemplateCard,
@@ -1207,6 +1209,28 @@ src/
   the combination and what it survives — as two fields rather than one flagged list,
   because they are read as two lists and written at different times: you find what breaks
   it first, and what it survives only once you have tried.
+
+- **A pattern's kind and motif became tags, and the old fields are left where they are.**
+  Five kinds with a motif list under one of them was the studies' `kind` mistake again: a
+  filing system chosen before anything was filed, where a mate that is also a tactic had
+  to pick. So a pattern carries `tags` — ids from `patternTags` on the user document, kept
+  at `/patterns/tags` — and everything the study tags do, they do: rename once and every
+  write-up follows, removal cascades and says how many first, colours, the maintainer's
+  order on every row, a finder row that narrows by **all** of them.
+
+  It is **the same machinery and not a copy**. `lib/study-tags.ts` takes anything with
+  `tags`, `TagVocabularyEditor` is the one maintainer screen both lists render, and the
+  pattern list is a second field beside `studyTags` because the words a pattern is about
+  are not the words a study is about.
+
+  `kind` and `motif` are **legacy and inert**: not shown, not written, not cleared, and
+  not offered for adoption, since starting the vocabulary from the old fixed list would
+  bring the fixed list back. The one thing the kind did beyond filing was make an opening
+  write-up drill its lines; `drillsItsLines` asks whether the write-up is filed under a
+  saved opening instead, and still honours a stored `opening` (or `development`) so a
+  write-up that drilled its lines goes on doing so.
+
+  The notes below on kinds and motifs describe the shape that was replaced.
 
 - **Mate is a kind, not a motif.** It began as a motif group under Tactics, which buried
   a named mate among the forks and pins — and a sub-tag could only ever repeat what the

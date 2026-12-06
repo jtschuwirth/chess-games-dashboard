@@ -24,10 +24,13 @@ import {
   getGames,
   getModelGames,
   getOpenings,
+  getPatternTags,
   getPatterns,
   getStudies,
   updateStudyRecord,
 } from '@/lib/firestore'
+import { studyTagName, type StudyTag } from '@/lib/study-tags'
+import TagPills from '@/components/TagPills'
 import { modelGameLabel, modelGameMeta, plyLabel, sortModelGames } from '@/lib/model-game'
 import { withFrom } from '@/lib/nav'
 import {
@@ -40,8 +43,6 @@ import {
 } from '@/lib/opening'
 import {
   DESCRIPTION_LABEL,
-  KIND_BADGE,
-  KIND_LABEL,
   describedBy,
   emptyLine,
   emptyPositionLine,
@@ -139,6 +140,8 @@ function StudyDocBody({
   const [stored, setStored] = useState<NewStudyRecord | null>(null)
   const [studies, setStudies] = useState<StudyRecord[]>(preloaded)
   const [patterns, setPatterns] = useState<PatternRecord[]>([])
+  /** The words patterns are filed under, for the tags on a linked pattern's row. */
+  const [patternTags, setPatternTags] = useState<StudyTag[]>([])
   const [openings, setOpenings] = useState<OpeningLine[]>([])
   const [models, setModels] = useState<ModelGame[]>([])
   /** null while the thousand game documents are still being read. */
@@ -211,6 +214,11 @@ function StudyDocBody({
         if (!live) return
         setLoadError(errorText(caught, 'Could not load this study.'))
       })
+
+    // only a label on the pattern rows, so it never holds the page up or fails it
+    getPatternTags(userId, { onFresh: fresh => live && setPatternTags(fresh) })
+      .then(tags => live && setPatternTags(tags))
+      .catch(() => {})
 
     getGames(userId)
       .then(loaded => {
@@ -721,16 +729,10 @@ function StudyDocBody({
                     href={withFrom(`/patterns/${id}`, here)}
                     className="flex items-center gap-3 min-w-0 flex-1"
                   >
-                    <span
-                      className={`shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${
-                        KIND_BADGE[pattern.kind]
-                      }`}
-                    >
-                      {KIND_LABEL[pattern.kind]}
-                    </span>
                     <span className="min-w-0 flex-1 text-sm text-zinc-200 truncate">
                       {pattern.name}
                     </span>
+                    <TagPills tags={pattern.tags} vocabulary={patternTags} max={3} />
                     {/* the finder's own words, so a row here and a chip there match */}
                     <span className="shrink-0 text-xs text-zinc-600">
                       {DESCRIPTION_LABEL[describedBy(pattern)]}
@@ -760,7 +762,7 @@ function StudyDocBody({
             items={patterns.map(pattern => ({
               id: pattern.id,
               label: pattern.name,
-              meta: `${KIND_LABEL[pattern.kind]}${pattern.motif ? ` · ${pattern.motif}` : ''}`,
+              meta: pattern.tags.map(tag => studyTagName(tag, patternTags)).join(' · '),
             }))}
             selected={study.patternIds}
             onToggle={id =>

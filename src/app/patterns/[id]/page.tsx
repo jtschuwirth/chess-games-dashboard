@@ -8,16 +8,17 @@ import PatternForm from '@/components/PatternForm'
 import PatternStudy from '@/components/PatternStudy'
 import BackLink from '@/components/BackLink'
 import { withFrom } from '@/lib/nav'
-import { deletePattern, getGames, getOpenings, getPatterns, updatePattern } from '@/lib/firestore'
-import ColorDot from '@/components/ColorDot'
 import {
-  KIND_BADGE,
-  KIND_LABEL,
-  gamesTagged,
-  lineHasContent,
-  motifOf,
-  normalizePattern,
-} from '@/lib/pattern'
+  deletePattern,
+  getGames,
+  getOpenings,
+  getPatternTags,
+  getPatterns,
+  updatePattern,
+} from '@/lib/firestore'
+import ColorDot from '@/components/ColorDot'
+import { gamesTagged, lineHasContent, normalizePattern } from '@/lib/pattern'
+import { orderedStudyTags, studyTagName, studyTagPill, type StudyTag } from '@/lib/study-tags'
 import { trainableMistakes } from '@/lib/review'
 import type { GameRecord, NewPattern, OpeningLine, PatternRecord } from '@/types/chess'
 
@@ -26,6 +27,7 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
   const [pattern, setPattern] = useState<PatternRecord | null>(null)
   const [openings, setOpenings] = useState<OpeningLine[]>([])
   const [games, setGames] = useState<GameRecord[]>([])
+  const [vocabulary, setVocabulary] = useState<StudyTag[]>([])
   const [missing, setMissing] = useState(false)
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -37,14 +39,20 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
   useEffect(() => {
     let live = true
 
-    Promise.all([getPatterns(userId), getOpenings(userId), getGames(userId)])
-      .then(([loadedPatterns, loadedOpenings, loadedGames]) => {
+    Promise.all([
+      getPatterns(userId),
+      getOpenings(userId),
+      getGames(userId),
+      getPatternTags(userId, { onFresh: fresh => live && setVocabulary(fresh) }),
+    ])
+      .then(([loadedPatterns, loadedOpenings, loadedGames, loadedTags]) => {
         if (!live) return
         const found = loadedPatterns.find(entry => entry.id === patternId) ?? null
         setPattern(found)
         setMissing(found === null)
         setOpenings(loadedOpenings)
         setGames(loadedGames)
+        setVocabulary(loadedTags)
         setError(null)
       })
       .catch(caught => {
@@ -140,6 +148,7 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
         <PatternForm
           initial={pattern}
           openings={openings}
+          vocabulary={vocabulary}
           busy={busy}
           onSubmit={handleSave}
           onCancel={() => setEditing(false)}
@@ -157,8 +166,8 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
       <BackLink fallback={{ href: '/patterns', label: 'All patterns' }} />
 
       {/*
-        The whole identity of the write-up in one band: what it is called, what kind of
-        thing it is, and where it turns up. The openings used to be a boxed section of
+        The whole identity of the write-up in one band: what it is called, what it is
+        filed under, and where it turns up. The openings used to be a boxed section of
         their own further down, which gave a line of pills the same weight as a question
         of the method — they are a label on the pattern, not something to study.
       */}
@@ -166,16 +175,16 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3 flex-wrap min-w-0">
             <h2 className="text-2xl font-semibold text-zinc-100">{pattern.name}</h2>
-            <span
-              className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${
-                KIND_BADGE[pattern.kind]
-              }`}
-            >
-              {KIND_LABEL[pattern.kind]}
-            </span>
-            {motifOf(pattern) && (
-              <span className="text-xs font-mono text-zinc-400">{motifOf(pattern)}</span>
-            )}
+            {orderedStudyTags(pattern.tags, vocabulary).map(tag => (
+              <Link
+                key={tag}
+                href={`/patterns?tag=${encodeURIComponent(tag)}`}
+                title={`Every pattern tagged ${studyTagName(tag, vocabulary)}`}
+                className={`text-[11px] px-2 py-0.5 rounded-full border hover:brightness-125 transition ${studyTagPill(tag, vocabulary)}`}
+              >
+                {studyTagName(tag, vocabulary)}
+              </Link>
+            ))}
           </div>
 
           <div className="flex items-center gap-3 shrink-0">

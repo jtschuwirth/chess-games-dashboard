@@ -17,62 +17,24 @@ import type {
   GameRecord,
   NewPattern,
   PatternEssentials,
-  PatternKind,
   PatternLine,
   PatternRecord,
 } from '@/types/chess'
 import { trainableMistakes } from './review'
+import { readTags } from './study-tags'
 
 /**
- * The kinds, in the order they are offered. Tactics first because that is what most
- * patterns turn out to be; endgame last because it is the one you reach for least.
+ * Whether a write-up's examples are lines to drill rather than positions to look at.
  *
- * `mate` sits beside tactics rather than inside it. A mating pattern is not a tactic
- * that happens to end the game — it is the thing you are hunting for, there are dozens
- * of named ones, and filing them under Tactics buried them among the forks and pins. It
- * is also the one kind a motif cannot help: the write-up's own *name* already says
- * which mate it is, so a sub-tag could only repeat it.
+ * It used to be the `opening` kind. Kinds are gone, so the question is answered by what
+ * the write-up is tied to: a pattern filed under a saved opening is a sequence you are
+ * supposed to know. A document still carrying the legacy kind — `opening`, or
+ * `development` before that — keeps drilling its lines, because it was written to.
  */
-export const PATTERN_KINDS: PatternKind[] = ['tactics', 'mate', 'strategy', 'opening', 'endgame']
-
-/**
- * Kinds a document may carry that nothing offers any more.
- *
- * `development` was what `opening` is called now. The word described the *phase* a
- * pattern belongs to and the write-ups filed under it were all about one opening — so
- * the name was a step away from the thing, and the drill could not ask an opening
- * question of a kind that did not say it was about openings. Read forward on the way
- * out of Firestore, never migrated, the habit every stored shape here follows.
- */
-const RENAMED_KINDS: Record<string, PatternKind> = { development: 'opening' }
-
-/** A stored or hand-typed kind, as one the app offers — or nothing. */
-export function readKind(raw: string | null | undefined): PatternKind | null {
-  if (!raw) return null
-  const named = RENAMED_KINDS[raw] ?? raw
-  return PATTERN_KINDS.includes(named as PatternKind) ? (named as PatternKind) : null
-}
-
-export const KIND_LABEL: Record<PatternKind, string> = {
-  tactics: 'Tactics',
-  mate: 'Mate',
-  strategy: 'Strategy',
-  opening: 'Opening',
-  endgame: 'Endgame',
-}
-
-/**
- * One colour per kind, used wherever a pattern is named. They are off the zinc palette
- * for the same reason the board is: a kind is a category, and categories read faster as
- * colour than as a word you have to finish reading.
- */
-export const KIND_BADGE: Record<PatternKind, string> = {
-  tactics: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-  // fuchsia: clear of the rose beside it, and of the violet the engine owns elsewhere
-  mate: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30',
-  strategy: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-  opening: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  endgame: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+export function drillsItsLines(pattern: PatternRecord): boolean {
+  return (
+    pattern.openingIds.length > 0 || pattern.kind === 'opening' || pattern.kind === 'development'
+  )
 }
 
 /* ----------------------------------------------- the internalisation method */
@@ -295,58 +257,6 @@ export function pointsBySection(essentials: PatternEssentials | undefined): numb
   )
 }
 
-/* ------------------------------------------------------------------ the motif */
-
-export interface MotifGroup {
-  name: string
-  motifs: string[]
-}
-
-/**
- * Which tactic a write-up is about, offered per kind.
- *
- * `kind` is four values on purpose — "a pattern you cannot file under one of them is
- * usually two patterns" — and that reasoning does not carry here: a fork, a pin and a
- * back rank mate are all tactics and all different things to train. So this is a longer
- * fixed vocabulary, grouped the way `TAG_GROUPS` is so that sixteen names stay
- * scannable rather than becoming a wall.
- *
- * A kind with no groups shows no picker at all, which is what the other three do today.
- * Giving the endgame its own motifs later is one entry in this table.
- */
-export const MOTIFS_BY_KIND: Record<PatternKind, MotifGroup[]> = {
-  tactics: [
-    { name: 'Attacks', motifs: ['fork', 'double attack', 'discovered attack', 'x-ray'] },
-    { name: 'Restraint', motifs: ['pin', 'skewer', 'interference', 'trapped piece'] },
-    {
-      name: 'Removing the defence',
-      motifs: ['deflection', 'decoy', 'removing the defender', 'overloading', 'clearance'],
-    },
-  ],
-  // a named mate is named by the write-up itself, so a sub-tag could only repeat it
-  mate: [],
-  strategy: [],
-  opening: [],
-  endgame: [],
-}
-
-/** Every motif a kind offers, flat — what a stored value is checked against. */
-export function motifsFor(kind: PatternKind): string[] {
-  return MOTIFS_BY_KIND[kind].flatMap(group => group.motifs)
-}
-
-/**
- * The motif a document actually carries, or null.
- *
- * Checked against the kind rather than trusted: a kind changed from tactics to endgame
- * leaves a `fork` behind in the document, and a hand-edited one could name anything.
- * Derived on read so neither needs a migration.
- */
-export function motifOf(pattern: PatternRecord): string | null {
-  if (!pattern.motif) return null
-  return motifsFor(pattern.kind).includes(pattern.motif) ? pattern.motif : null
-}
-
 /**
  * A new example that is a position rather than a game.
  *
@@ -554,8 +464,8 @@ export function normalizePattern(raw: PatternRecord): PatternRecord {
 
   const normalized: PatternRecord = {
     ...raw,
-    // `development` is what `opening` used to be called; read forward, never migrated
-    kind: readKind(raw.kind) ?? 'tactics',
+    // a write-up from before tags carries none; its legacy `kind` is left where it is
+    tags: readTags(raw.tags),
     examples: raw.main && lineHasContent(raw.main) ? [raw.main, ...stored] : stored,
   }
 
@@ -581,12 +491,6 @@ export function normalizePattern(raw: PatternRecord): PatternRecord {
     delete normalized.essentials
   }
 
-  // a motif its kind does not offer is dropped rather than shown: a kind changed from
-  // tactics to endgame leaves one behind, and a hand-edited document could name anything
-  const motif = motifOf(raw)
-  if (motif) normalized.motif = motif
-  else delete normalized.motif
-
   delete normalized.main
   return normalized
 }
@@ -596,10 +500,12 @@ export function normalizePattern(raw: PatternRecord): PatternRecord {
  *
  * An update *merges*, so a field nobody writes any more simply stays in the document —
  * which is the trap `main` already fell into. A pattern that used to be an essentials
- * document, or a tactic re-filed as an endgame, would otherwise keep answers and a motif
- * that `normalizePattern` cannot drop hard enough to stop them coming back.
+ * document would otherwise keep answers `normalizePattern` cannot drop hard enough.
+ *
+ * `kind` and `motif` are deliberately in neither list: they are legacy, left on the
+ * documents that carry them, and a save neither writes nor clears them.
  */
-export const PATTERN_OPTIONAL_FIELDS = ['motif', 'essentials'] as const
+export const PATTERN_OPTIONAL_FIELDS = ['essentials'] as const
 
 /**
  * Fields nothing writes any more, cleared on every update.
@@ -643,15 +549,12 @@ export function lineBody(line: PatternLine): PatternLine {
 export function patternBody(pattern: NewPattern): NewPattern {
   const body: NewPattern = {
     name: pattern.name.trim(),
-    kind: pattern.kind,
+    tags: readTags(pattern.tags),
     conditions: pattern.conditions.filter(condition => condition.trim().length > 0),
     examples: pattern.examples.filter(lineHasContent).map(lineBody),
     openingIds: [...new Set(pattern.openingIds)],
     createdAt: pattern.createdAt,
   }
-
-  const motif = motifOf(pattern as PatternRecord)
-  if (motif) body.motif = motif
 
   // written only once something has been answered, so a write-up nobody has taken
   // apart carries no empty shell for `hasMethod` to trip over

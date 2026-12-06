@@ -9,36 +9,36 @@ import Chip from '@/components/Chip'
 import Panel from '@/components/Section'
 import { FilterGrid, FilterRow } from '@/components/FilterPanel'
 import PatternForm from '@/components/PatternForm'
-import { getGames, getOpenings, getPatterns, savePattern } from '@/lib/firestore'
+import { getGames, getOpenings, getPatternTags, getPatterns, savePattern } from '@/lib/firestore'
 import {
   DESCRIPTION_LABEL,
   DESCRIPTIONS,
   ESSENTIALS_SECTIONS,
-  KIND_BADGE,
-  KIND_LABEL,
-  PATTERN_KINDS,
-  readKind,
   describedBy,
-  motifOf,
   normalizePattern,
   patternBody,
   pointsBySection,
   timesTagged,
 } from '@/lib/pattern'
 import type { Description } from '@/lib/pattern'
+import {
+  offeredStudyTags,
+  orderedStudyTags,
+  readTags,
+  studyTagName,
+  studyTagPill,
+  type StudyTag,
+} from '@/lib/study-tags'
 import type {
   GameRecord,
   NewPattern,
   OpeningLine,
-  PatternKind,
   PatternRecord,
 } from '@/types/chess'
 
 /** One row of the list: the write-up and the figures read off it. */
 interface Row {
   pattern: PatternRecord
-  kind: PatternKind
-  motif: string | null
   /** Which description it carries — the mark on the row and the chip that finds it. */
   written: Description
   /** Points under each of the method's four questions, in the table's own order. */
@@ -55,56 +55,59 @@ interface Row {
  */
 interface Find {
   text: string
-  kind: PatternKind | null
+  /** Tags a row must carry — all of them, which is how two tags narrow a list. */
+  tags: string[]
   written: Description | null
-  motif: string | null
 }
 
-const NOTHING: Find = { text: '', kind: null, written: null, motif: null }
+const NOTHING: Find = { text: '', tags: [], written: null }
 
 function readFind(params: ReturnType<typeof useSearchParams>): Find {
-  const kind = params.get('kind')
   const written = params.get('written')
   return {
     text: params.get('q') ?? '',
+    // a tag is not checked against the vocabulary: one the list no longer offers may
+    // still be on write-ups, and dropping it would empty the slice the link was for
+    tags: readTags(params.getAll('tag')),
     // an unknown value is dropped rather than passed through, so a hand-typed URL
     // cannot invent a category the list has no way to draw
-    // `?kind=development` still reads, since that is what `opening` was called
-    kind: readKind(kind),
     written: DESCRIPTIONS.includes(written as Description) ? (written as Description) : null,
-    motif: params.get('motif'),
   }
 }
 
 function writeFind(find: Find): string {
   const query = new URLSearchParams()
   if (find.text.trim()) query.set('q', find.text.trim())
-  if (find.kind) query.set('kind', find.kind)
+  for (const tag of find.tags) query.append('tag', tag)
   if (find.written) query.set('written', find.written)
-  if (find.motif) query.set('motif', find.motif)
   const text = query.toString()
   return text ? `?${text}` : ''
 }
 
-/** Everything a row can be found by: what it is called, what it is, and what it says. */
-function haystack(row: Row): string {
-  return [row.pattern.name, row.motif ?? '', ...row.pattern.conditions].join(' ').toLowerCase()
+/** Everything a row can be found by: what it is called, what it is filed under, and what it says. */
+function haystack(row: Row, vocabulary: StudyTag[]): string {
+  return [
+    row.pattern.name,
+    ...row.pattern.tags.map(tag => studyTagName(tag, vocabulary)),
+    ...row.pattern.conditions,
+  ]
+    .join(' ')
+    .toLowerCase()
 }
 
 /**
  * Whether a row survives a find, optionally ignoring one axis.
  *
- * The axis is left out when counting what a chip would give you: a kind's count has to
- * be measured with every *other* filter in force but not with the kind itself, or every
+ * The axis is left out when counting what a chip would give you: a chip's count has to
+ * be measured with every *other* filter in force but not with its own row, or every
  * chip except the active one reads zero.
  */
-function matches(row: Row, find: Find, ignore?: keyof Find): boolean {
+function matches(row: Row, find: Find, vocabulary: StudyTag[], ignore?: keyof Find): boolean {
   if (ignore !== 'text' && find.text.trim()) {
-    if (!haystack(row).includes(find.text.trim().toLowerCase())) return false
+    if (!haystack(row, vocabulary).includes(find.text.trim().toLowerCase())) return false
   }
-  if (ignore !== 'kind' && find.kind && row.kind !== find.kind) return false
+  if (ignore !== 'tags' && !find.tags.every(tag => row.pattern.tags.includes(tag))) return false
   if (ignore !== 'written' && find.written && row.written !== find.written) return false
-  if (ignore !== 'motif' && find.motif && row.motif !== find.motif) return false
   return true
 }
 
@@ -143,6 +146,7 @@ function PatternsBody({ userId }: { userId: string }) {
   const [patterns, setPatterns] = useState<PatternRecord[] | null>(null)
   const [openings, setOpenings] = useState<OpeningLine[]>([])
   const [games, setGames] = useState<GameRecord[]>([])
+  const [vocabulary, setVocabulary] = useState<StudyTag[]>([])
   const [adding, setAdding] = useState(false)
   const [find, setFind] = useState<Find>(() => readFind(searchParams))
   const [busy, setBusy] = useState(false)
@@ -161,12 +165,18 @@ function PatternsBody({ userId }: { userId: string }) {
   useEffect(() => {
     let live = true
 
-    Promise.all([getPatterns(userId), getOpenings(userId), getGames(userId)])
-      .then(([loadedPatterns, loadedOpenings, loadedGames]) => {
+    Promise.all([
+      getPatterns(userId),
+      getOpenings(userId),
+      getGames(userId),
+      getPatternTags(userId, { onFresh: fresh => live && setVocabulary(fresh) }),
+    ])
+      .then(([loadedPatterns, loadedOpenings, loadedGames, loadedTags]) => {
         if (!live) return
         setPatterns(loadedPatterns)
         setOpenings(loadedOpenings)
         setGames(loadedGames)
+        setVocabulary(loadedTags)
         setError(null)
       })
       .catch(caught => {
@@ -198,25 +208,23 @@ function PatternsBody({ userId }: { userId: string }) {
     }
   }
 
-  const rows = useMemo<Row[]>(() => {
-    const order = new Map(PATTERN_KINDS.map((kind, at) => [kind, at]))
-    return (patterns ?? [])
-      .map(pattern => ({
-        pattern,
-        kind: pattern.kind,
-        motif: motifOf(pattern),
-        written: describedBy(pattern),
-        points: pointsBySection(pattern.essentials),
-        times: timesTagged(games, pattern),
-      }))
-      .sort(
-        (a, b) =>
-          (order.get(a.kind) ?? 0) - (order.get(b.kind) ?? 0) ||
-          a.pattern.name.localeCompare(b.pattern.name),
-      )
-  }, [patterns, games])
+  const rows = useMemo<Row[]>(
+    () =>
+      (patterns ?? [])
+        .map(pattern => ({
+          pattern,
+          written: describedBy(pattern),
+          points: pointsBySection(pattern.essentials),
+          times: timesTagged(games, pattern),
+        }))
+        .sort((a, b) => a.pattern.name.localeCompare(b.pattern.name)),
+    [patterns, games],
+  )
 
-  const shown = useMemo(() => rows.filter(row => matches(row, find)), [rows, find])
+  const shown = useMemo(
+    () => rows.filter(row => matches(row, find, vocabulary)),
+    [rows, find, vocabulary],
+  )
 
   /*
    * What a row offers is read off everything you have written, never off the slice in
@@ -225,16 +233,10 @@ function PatternsBody({ userId }: { userId: string }) {
    * the current slice has none of is disabled instead, which says the same thing and
    * leaves the row where it was.
    */
-  const kinds = useMemo(() => {
-    const present = new Set(rows.map(row => row.kind))
-    return PATTERN_KINDS.filter(kind => present.has(kind))
-  }, [rows])
-
-  const motifs = useMemo(() => {
-    const present = new Set<string>()
-    for (const row of rows) if (row.motif) present.add(row.motif)
-    return [...present].sort((a, b) => a.localeCompare(b))
-  }, [rows])
+  const tags = useMemo(
+    () => offeredStudyTags((patterns ?? []), vocabulary),
+    [patterns, vocabulary],
+  )
 
   /**
    * How many each chip would give you, measured with the other rows in force but not
@@ -247,16 +249,23 @@ function PatternsBody({ userId }: { userId: string }) {
    */
   const counts = useMemo(() => {
     const of = (ignore: keyof Find, test: (row: Row) => boolean) =>
-      rows.filter(row => matches(row, find, ignore) && test(row)).length
+      rows.filter(row => matches(row, find, vocabulary, ignore) && test(row)).length
 
     return {
-      kind: new Map(kinds.map(kind => [kind, of('kind', row => row.kind === kind)])),
+      // a tag is counted with every tag already picked plus itself, since they combine
+      tag: new Map(
+        tags.map(tag => [
+          tag,
+          rows.filter(row =>
+            matches(row, { ...find, tags: [...find.tags.filter(entry => entry !== tag), tag] }, vocabulary),
+          ).length,
+        ]),
+      ),
       written: new Map(
         DESCRIPTIONS.map(written => [written, of('written', row => row.written === written)]),
       ),
-      motif: new Map(motifs.map(motif => [motif, of('motif', row => row.motif === motif)])),
     }
-  }, [rows, find, kinds, motifs])
+  }, [rows, find, tags, vocabulary])
 
   if (error && patterns === null) {
     return <LoadError message={error} onRetry={() => setReload(n => n + 1)} />
@@ -298,6 +307,12 @@ function PatternsBody({ userId }: { userId: string }) {
                 Drill{drill.due > 0 ? ` · ${drill.due}` : ''}
               </Link>
             )}
+            <Link
+              href="/patterns/tags"
+              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
+            >
+              Tags
+            </Link>
             <button
               onClick={() => setAdding(true)}
               className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors"
@@ -311,6 +326,7 @@ function PatternsBody({ userId }: { userId: string }) {
       {adding && (
         <PatternForm
           openings={openings}
+          vocabulary={vocabulary}
           busy={busy}
           onSubmit={handleCreate}
           onCancel={() => setAdding(false)}
@@ -330,11 +346,11 @@ function PatternsBody({ userId }: { userId: string }) {
       ) : (
         <>
           {/*
-            A finder rather than a heading per kind. Four headings over a grid of cards
-            reads well at four write-ups and becomes a page you scroll past at forty —
-            and by then the question is "where is the one about back rank mates", which
-            is a search rather than a scroll. The kind moves onto the row as a badge, and
-            the list is sorted by it, so browsing everything still reads grouped.
+            A finder rather than a heading per kind. Headings over a grid of cards read
+            well at four write-ups and become a page you scroll past at forty — and by
+            then the question is "where is the one about back rank mates", which is a
+            search rather than a scroll. What a write-up is about is its tags, drawn on
+            the row in the vocabulary's own order and colours.
 
             It is the games dashboard's filter in every respect that is not about games:
             the same panel, the same two-track grid, the same chip, and the same single
@@ -366,34 +382,36 @@ function PatternsBody({ userId }: { userId: string }) {
                 <input
                   value={find.text}
                   onChange={event => setFind(current => ({ ...current, text: event.target.value }))}
-                  placeholder="Name, motif or condition"
+                  placeholder="Name, tag or condition"
                   className="w-full sm:max-w-sm bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-1.5 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600"
                 />
               </FilterRow>
 
-              <FilterRow label="Kind">
-                <Chip
-                  active={find.kind === null}
-                  onClick={() => setFind(c => ({ ...c, kind: null, motif: null }))}
+              {tags.length > 0 && (
+                <FilterRow
+                  label="Tags"
+                  title="All of them, not any: two tags is how a list is narrowed."
                 >
-                  any
-                </Chip>
-                {kinds.map(kind => (
-                  <Chip
-                    key={kind}
-                    active={find.kind === kind}
-                    disabled={find.kind !== kind && (counts.kind.get(kind) ?? 0) === 0}
-                    // a motif belongs to a kind, so changing the kind drops it rather than
-                    // leaving a filter on that nothing in the new slice could match
-                    onClick={() =>
-                      setFind(c => ({ ...c, kind: c.kind === kind ? null : kind, motif: null }))
-                    }
-                    title={`${counts.kind.get(kind) ?? 0} of them`}
-                  >
-                    {KIND_LABEL[kind]}
-                  </Chip>
-                ))}
-              </FilterRow>
+                  {tags.map(tag => (
+                    <Chip
+                      key={tag}
+                      active={find.tags.includes(tag)}
+                      disabled={!find.tags.includes(tag) && (counts.tag.get(tag) ?? 0) === 0}
+                      onClick={() =>
+                        setFind(c => ({
+                          ...c,
+                          tags: c.tags.includes(tag)
+                            ? c.tags.filter(entry => entry !== tag)
+                            : [...c.tags, tag],
+                        }))
+                      }
+                      title={`${counts.tag.get(tag) ?? 0} of them`}
+                    >
+                      {studyTagName(tag, vocabulary)}
+                    </Chip>
+                  ))}
+                </FilterRow>
+              )}
 
               {/*
                 Which have been taken apart against the method, which is the question the
@@ -426,29 +444,6 @@ function PatternsBody({ userId }: { userId: string }) {
                 ))}
               </FilterRow>
 
-              {motifs.length > 0 && (
-                <FilterRow label="Motif">
-                  <Chip
-                    active={find.motif === null}
-                    onClick={() => setFind(c => ({ ...c, motif: null }))}
-                  >
-                    any
-                  </Chip>
-                  {motifs.map(motif => (
-                    <Chip
-                      key={motif}
-                      active={find.motif === motif}
-                      disabled={find.motif !== motif && (counts.motif.get(motif) ?? 0) === 0}
-                      onClick={() =>
-                        setFind(c => ({ ...c, motif: c.motif === motif ? null : motif }))
-                      }
-                      title={`${counts.motif.get(motif) ?? 0} of them`}
-                    >
-                      {motif}
-                    </Chip>
-                  ))}
-                </FilterRow>
-              )}
             </FilterGrid>
           </Panel>
 
@@ -470,7 +465,7 @@ function PatternsBody({ userId }: { userId: string }) {
               your eye down a column of names is what you came to do.
             */
             <div className="border border-zinc-800 rounded-xl overflow-hidden divide-y divide-zinc-800">
-              {shown.map(({ pattern, kind, motif, written, points, times }) => {
+              {shown.map(({ pattern, written, points, times }) => {
                 const total = points.reduce((sum, count) => sum + count, 0)
 
                 return (
@@ -482,12 +477,14 @@ function PatternsBody({ userId }: { userId: string }) {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-medium text-zinc-100">{pattern.name}</span>
-                        <span
-                          className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${KIND_BADGE[kind]}`}
-                        >
-                          {KIND_LABEL[kind]}
-                        </span>
-                        {motif && <span className="text-xs font-mono text-zinc-400">{motif}</span>}
+                        {orderedStudyTags(pattern.tags, vocabulary).map(tag => (
+                          <span
+                            key={tag}
+                            className={`text-[11px] px-2 py-0.5 rounded-full border ${studyTagPill(tag, vocabulary)}`}
+                          >
+                            {studyTagName(tag, vocabulary)}
+                          </span>
+                        ))}
                       </div>
                     </div>
 

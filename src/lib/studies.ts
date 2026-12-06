@@ -15,6 +15,7 @@
  * Nimzo rather than being typed out three times.
  */
 import { emptyStudy, normalizeStudy, studyBody } from './study'
+import { readTags } from './study-tags'
 import { lineBody, lineHasContent, normalizeLine } from './pattern'
 import { normalizeStudySection, studySectionBody } from './study-sections'
 import type {
@@ -109,30 +110,8 @@ export function newStudy(fields: {
   }
 }
 
-/**
- * Tags in the shape they are stored and compared in: trimmed, deduplicated, lower-cased
- * and in order.
- *
- * What is stored is the **id** of a tag in `lib/study-tags.ts`, which for a word adopted
- * off a study is the word itself — so the canonical form is what the vocabulary matches
- * against and what a `?tag=` link carries. Lower-cased and de-spaced for that reason: the
- * ids minted by the maintainer are already in this shape, and a word typed before the
- * vocabulary existed has to arrive as the same string every time or `Opening` and
- * `opening` would be two tags describing one thing.
- */
-export function readTags(raw: unknown): string[] {
-  const list = Array.isArray(raw) ? raw : []
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const tag of list) {
-    if (typeof tag !== 'string') continue
-    const clean = tag.trim().toLowerCase().replace(/\s+/g, ' ')
-    if (clean.length === 0 || seen.has(clean)) continue
-    seen.add(clean)
-    out.push(clean)
-  }
-  return out.sort()
-}
+/** Re-exported from where the vocabulary lives, which patterns share. */
+export { readTags }
 
 /** The study with a tag added, or taken off if it is already there. */
 export function toggleTag(study: NewStudyRecord, tag: string): NewStudyRecord {

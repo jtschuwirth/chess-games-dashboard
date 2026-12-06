@@ -17,6 +17,7 @@ import {
   getOpenings,
   getPatterns,
   getSectionTemplates,
+  getPatternTags,
   getStudyTags,
   updateStudyRecord,
 } from '@/lib/firestore'
@@ -91,6 +92,8 @@ export default function StudyComposer({
   const [models, setModels] = useState<ModelGame[]>([])
   /** The words a study can be filed under, which is what the chips offer. */
   const [vocabulary, setVocabulary] = useState<StudyTag[]>([])
+  /** The words patterns are filed under, for the tags on a linked pattern's row. */
+  const [patternVocabulary, setPatternVocabulary] = useState<StudyTag[]>([])
   /** null while the thousand game documents are still being read. */
   const [games, setGames] = useState<GameRecord[] | null>(null)
   const [editing, setEditing] = useState(false)
@@ -158,6 +161,11 @@ export default function StudyComposer({
         if (!live) return
         setLoadError(errorText(caught, 'Could not load this study.'))
       })
+
+    // only a label on the pattern rows, so it never holds the page up or fails it
+    getPatternTags(userId, { onFresh: fresh => live && setPatternVocabulary(fresh) })
+      .then(tags => live && setPatternVocabulary(tags))
+      .catch(() => {})
 
     getGames(userId)
       .then(loaded => {
@@ -280,6 +288,7 @@ export default function StudyComposer({
       tree,
       openingIds,
       vocabulary,
+      patternVocabulary,
     }),
     [
       userId,
@@ -296,6 +305,7 @@ export default function StudyComposer({
       tree,
       openingIds,
       vocabulary,
+      patternVocabulary,
     ],
   )
 

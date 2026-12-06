@@ -18,7 +18,7 @@
  * words. The first is harder and better, and the second is what you get for free.
  */
 import type { Color, PatternDrillStat, PatternLine, PatternRecord } from '@/types/chess'
-import { ESSENTIALS_SECTIONS, lineHome, lineTree, pointId } from './pattern'
+import { ESSENTIALS_SECTIONS, drillsItsLines, lineHome, lineTree, pointId } from './pattern'
 import { fenAt, mainLine, mainLineFrom, nodeAt } from './movetree'
 import { sideToMove } from './board'
 
@@ -71,7 +71,7 @@ export interface BoundaryCard extends CardBase {
  * and what you need back is the moves. Asking whether it still works is asking nothing
  * about the thing you were trying to learn.
  *
- * So an `opening` write-up puts its examples in front of you instead. The position it
+ * So a write-up filed under an opening puts its examples in front of you instead. The position it
  * opens on, the name of the idea and the lines it is filed under — enough to remember
  * what this one is for — and then you play it out, move by move, with their replies
  * supplied from the example you wrote.
@@ -250,12 +250,12 @@ export function cardsOf(pattern: PatternRecord): PatternCard[] {
   }
 
   /*
-    An opening write-up asks for its lines instead of its boundaries — the position
+    A write-up filed under a saved opening asks for its lines instead of its boundaries — the position
     comes up and what you need back is the moves, which is not a question "does it
     still work" can put to you. Its boundaries still make cards if any were written;
     the two kinds compose rather than replacing each other.
   */
-  if (pattern.kind === 'opening') {
+  if (drillsItsLines(pattern)) {
     for (const example of pattern.examples) {
       const card = lineCard(pattern, example)
       if (!card) continue

@@ -19,8 +19,6 @@ import { withFrom } from '@/lib/nav'
 import { buildOpeningTree, formatMoves, openingLabel, type RouteStep } from '@/lib/opening'
 import {
   DESCRIPTION_LABEL,
-  KIND_BADGE,
-  KIND_LABEL,
   describedBy,
   emptyLine,
   emptyPositionLine,
@@ -37,6 +35,7 @@ import {
 } from '@/lib/study-sections'
 import { toggleId } from '@/lib/studies'
 import { orderedStudyTags, studyTagName, studyTagPill, type StudyTag } from '@/lib/study-tags'
+import TagPills from '@/components/TagPills'
 import {
   COLOR_LABEL,
   type Color,
@@ -88,6 +87,8 @@ export interface SectionData {
   openingIds: string[]
   /** The tag vocabulary, since a study stores a tag's id and draws its name. */
   vocabulary: StudyTag[]
+  /** The pattern vocabulary, for the tags on a linked pattern's row. */
+  patternVocabulary: StudyTag[]
 }
 
 /** The heading's figure. Nothing at all when the section is empty: a `0` is not a figure. */
@@ -685,16 +686,10 @@ function Patterns({
                   href={withFrom(`/patterns/${id}`, data.here)}
                   className="flex items-center gap-3 min-w-0 flex-1"
                 >
-                  <span
-                    className={`shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${
-                      KIND_BADGE[pattern.kind]
-                    }`}
-                  >
-                    {KIND_LABEL[pattern.kind]}
-                  </span>
                   <span className="min-w-0 flex-1 text-sm text-zinc-200 truncate">
                     {pattern.name}
                   </span>
+                  <TagPills tags={pattern.tags} vocabulary={data.patternVocabulary} max={3} />
                   {/* the finder's own words, so a row here and a chip there match */}
                   <span className="shrink-0 text-xs text-zinc-600">
                     {DESCRIPTION_LABEL[describedBy(pattern)]}
@@ -719,7 +714,7 @@ function Patterns({
           items={data.patterns.map(pattern => ({
             id: pattern.id,
             label: pattern.name,
-            meta: `${KIND_LABEL[pattern.kind]}${pattern.motif ? ` · ${pattern.motif}` : ''}`,
+            meta: pattern.tags.map(tag => studyTagName(tag, data.patternVocabulary)).join(' · '),
           }))}
           selected={ids}
           onToggle={toggle}
