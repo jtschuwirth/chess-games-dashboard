@@ -30,7 +30,7 @@ import {
   moveSection,
   sectionCount,
 } from '@/lib/study-sections'
-import { studyTagName, type StudyTag } from '@/lib/study-tags'
+import { studyTagName, studyTagPill, type StudyTag } from '@/lib/study-tags'
 import { studyRecordBody, studyRecordChanged, toggleTag } from '@/lib/studies'
 import type {
   GameRecord,
@@ -276,6 +276,7 @@ export default function StudyComposer({
       routes,
       tree,
       openingIds,
+      vocabulary,
     }),
     [
       userId,
@@ -291,6 +292,7 @@ export default function StudyComposer({
       routes,
       tree,
       openingIds,
+      vocabulary,
     ],
   )
 
@@ -371,12 +373,14 @@ export default function StudyComposer({
       <BackLink fallback={{ href: '/studies', label: 'All studies' }} />
 
       <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="min-w-0 flex flex-col gap-1.5">
+        <div
+          className={`min-w-0 flex flex-col gap-1.5 ${editing ? 'flex-1 basis-[24rem] max-w-2xl' : ''}`}
+        >
           {editing ? (
             <input
               value={study.name}
               onChange={event => edit(current => ({ ...current, name: event.target.value }))}
-              className={`${INPUT} text-lg`}
+              className={`${INPUT} text-lg w-full`}
             />
           ) : (
             <h2 className="text-xl font-semibold text-zinc-100">{study.name}</h2>
@@ -388,9 +392,9 @@ export default function StudyComposer({
               onChange={event =>
                 edit(current => ({ ...current, description: event.target.value }))
               }
-              rows={2}
+              rows={3}
               placeholder="What this study is for, in one line"
-              className={`${INPUT} resize-y`}
+              className={`${INPUT} resize-y w-full`}
             />
           ) : (
             study.description.length > 0 && (
@@ -503,7 +507,7 @@ export default function StudyComposer({
                 key={tag}
                 href={`/studies?tag=${encodeURIComponent(tag)}`}
                 title={`Every study tagged ${studyTagName(tag, vocabulary)}`}
-                className="text-[11px] px-2 py-0.5 rounded-full border border-zinc-600 bg-zinc-800 text-zinc-200 hover:text-white hover:border-zinc-400 transition-colors"
+                className={`text-[11px] px-2 py-0.5 rounded-full border hover:brightness-125 transition ${studyTagPill(tag, vocabulary)}`}
               >
                 {studyTagName(tag, vocabulary)}
               </Link>

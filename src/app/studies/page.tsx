@@ -10,7 +10,12 @@ import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell
 import Panel from '@/components/Section'
 import { getStudies, getStudyTags, saveStudyRecord } from '@/lib/firestore'
 import { sectionCount } from '@/lib/study-sections'
-import { offeredStudyTags, studyTagName, type StudyTag } from '@/lib/study-tags'
+import {
+  offeredStudyTags,
+  studyTagName,
+  studyTagPill,
+  type StudyTag,
+} from '@/lib/study-tags'
 import {
   NO_STUDY_FILTERS,
   STUDY_KINDS,
@@ -486,7 +491,7 @@ function StudiesBody({ userId }: { userId: string }) {
                             study.tags.map(tag => (
                               <span
                                 key={tag}
-                                className="text-[11px] px-2 py-0.5 rounded-full border border-zinc-600 bg-zinc-800 text-zinc-200"
+                                className={`text-[11px] px-2 py-0.5 rounded-full border ${studyTagPill(tag, vocabulary)}`}
                               >
                                 {studyTagName(tag, vocabulary)}
                               </span>

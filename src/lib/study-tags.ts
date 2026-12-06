@@ -35,6 +35,82 @@ export interface StudyTag {
   id: string
   /** What it is called now. Changing it reaches every study at once. */
   name: string
+  /** The pill's colour. Absent is the plain grey every tag had before colours existed. */
+  color?: StudyTagColor
+}
+
+/**
+ * The colours a tag can be, in the order the maintainer offers them.
+ *
+ * A short fixed list rather than a picker, because the point is that tags read apart at a
+ * glance, and twelve hues that are each clearly themselves do that where a free colour
+ * wheel hands you two blues nobody can tell apart. The classes are spelled out whole —
+ * Tailwind finds classes by reading the source, so a class assembled from a variable is a
+ * class it never generates.
+ *
+ * These are yours to mean anything by. Elsewhere in the app a hue carries one fixed
+ * meaning — red a blunder, violet the engine — and a tag is the one place that does not
+ * apply: it is your own word, sitting on a list of studies, beside nothing it could be
+ * confused with.
+ */
+export const STUDY_TAG_COLORS = [
+  'zinc',
+  'red',
+  'orange',
+  'amber',
+  'lime',
+  'emerald',
+  'teal',
+  'sky',
+  'indigo',
+  'violet',
+  'fuchsia',
+  'rose',
+] as const
+
+export type StudyTagColor = (typeof STUDY_TAG_COLORS)[number]
+
+/** The pill: border, fill and ink, readable on the dark panels. */
+export const STUDY_TAG_PILL: Record<StudyTagColor, string> = {
+  zinc: 'border-zinc-600 bg-zinc-800 text-zinc-200',
+  red: 'border-red-500/60 bg-red-500/15 text-red-200',
+  orange: 'border-orange-500/60 bg-orange-500/15 text-orange-200',
+  amber: 'border-amber-500/60 bg-amber-500/15 text-amber-200',
+  lime: 'border-lime-500/60 bg-lime-500/15 text-lime-200',
+  emerald: 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200',
+  teal: 'border-teal-500/60 bg-teal-500/15 text-teal-200',
+  sky: 'border-sky-500/60 bg-sky-500/15 text-sky-200',
+  indigo: 'border-indigo-400/60 bg-indigo-500/15 text-indigo-200',
+  violet: 'border-violet-500/60 bg-violet-500/15 text-violet-200',
+  fuchsia: 'border-fuchsia-500/60 bg-fuchsia-500/15 text-fuchsia-200',
+  rose: 'border-rose-500/60 bg-rose-500/15 text-rose-200',
+}
+
+/** The solid swatch the maintainer draws for each colour. */
+export const STUDY_TAG_SWATCH: Record<StudyTagColor, string> = {
+  zinc: 'bg-zinc-400',
+  red: 'bg-red-500',
+  orange: 'bg-orange-500',
+  amber: 'bg-amber-400',
+  lime: 'bg-lime-400',
+  emerald: 'bg-emerald-500',
+  teal: 'bg-teal-400',
+  sky: 'bg-sky-400',
+  indigo: 'bg-indigo-400',
+  violet: 'bg-violet-500',
+  fuchsia: 'bg-fuchsia-500',
+  rose: 'bg-rose-500',
+}
+
+function readColor(raw: unknown): StudyTagColor | undefined {
+  return typeof raw === 'string' && (STUDY_TAG_COLORS as readonly string[]).includes(raw)
+    ? (raw as StudyTagColor)
+    : undefined
+}
+
+/** The pill classes for a stored tag, grey for one the vocabulary has never heard of. */
+export function studyTagPill(id: string, tags: StudyTag[]): string {
+  return STUDY_TAG_PILL[tags.find(tag => tag.id === id)?.color ?? 'zinc']
 }
 
 /** Enough for any vocabulary worth reading, and a ceiling on the document's size. */
@@ -84,6 +160,7 @@ export function normalizeStudyTags(raw: unknown): StudyTag[] {
           ? {
               id: String((entry as StudyTag).id ?? '').trim(),
               name: String((entry as StudyTag).name ?? '').trim(),
+              color: readColor((entry as StudyTag).color),
             }
           : null
 
@@ -92,7 +169,9 @@ export function normalizeStudyTags(raw: unknown): StudyTag[] {
 
     seen.add(tag.id)
     // a tag whose name was cleared still has to be pickable, and its id is what it was
-    out.push({ id: tag.id, name: tag.name.length > 0 ? tag.name : tag.id })
+    const name = tag.name.length > 0 ? tag.name : tag.id
+    // grey is the default and is stored as nothing, and `undefined` would reject the document
+    out.push(tag.color && tag.color !== 'zinc' ? { id: tag.id, name, color: tag.color } : { id: tag.id, name })
   }
 
   return out
@@ -100,7 +179,7 @@ export function normalizeStudyTags(raw: unknown): StudyTag[] {
 
 /** The vocabulary in the shape Firestore will take: trimmed, with nothing half-written. */
 export function studyTagsBody(tags: StudyTag[]): StudyTag[] {
-  return normalizeStudyTags(tags.map(tag => ({ id: tag.id, name: tag.name.trim() })))
+  return normalizeStudyTags(tags.map(tag => ({ ...tag, name: tag.name.trim() })))
 }
 
 /** Whether the working copy says anything the stored one does not. */

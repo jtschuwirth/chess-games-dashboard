@@ -33,6 +33,7 @@ import {
   sectionKind,
 } from '@/lib/study-sections'
 import { toggleId } from '@/lib/studies'
+import { studyTagName, studyTagPill, type StudyTag } from '@/lib/study-tags'
 import {
   COLOR_LABEL,
   type Color,
@@ -82,6 +83,8 @@ export interface SectionData {
   tree: ReturnType<typeof buildOpeningTree>
   /** Every opening id this study points at, from all of its openings sections. */
   openingIds: string[]
+  /** The tag vocabulary, since a study stores a tag's id and draws its name. */
+  vocabulary: StudyTag[]
 }
 
 /** The heading's figure. Nothing at all when the section is empty: a `0` is not a figure. */
@@ -809,9 +812,9 @@ function Studies({
                       {target.tags.slice(0, 3).map(tag => (
                         <span
                           key={tag}
-                          className="shrink-0 text-[10px] uppercase tracking-wide text-zinc-500"
+                          className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full border ${studyTagPill(tag, data.vocabulary)}`}
                         >
-                          {tag}
+                          {studyTagName(tag, data.vocabulary)}
                         </span>
                       ))}
                     </Link>
@@ -853,7 +856,12 @@ function Studies({
             .map(entry => ({
               id: entry.id,
               label: entry.name,
-              meta: [entry.tags.join(' · '), entry.description].filter(Boolean).join(' — '),
+              meta: [
+                entry.tags.map(tag => studyTagName(tag, data.vocabulary)).join(' · '),
+                entry.description,
+              ]
+                .filter(Boolean)
+                .join(' — '),
             }))}
           selected={refs.map(ref => ref.studyId)}
           onToggle={toggle}

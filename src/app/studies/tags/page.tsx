@@ -5,12 +5,7 @@ import Link from 'next/link'
 import BackLink from '@/components/BackLink'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
-import {
-  getStudies,
-  getStudyTags,
-  removeStudyTagEverywhere,
-  saveStudyTags,
-} from '@/lib/firestore'
+import { getStudies, getStudyTags, removeStudyTagEverywhere, saveStudyTags } from '@/lib/firestore'
 import {
   MAX_STUDY_TAGS,
   adoptStudyTag,
@@ -18,6 +13,9 @@ import {
   studyTagUsage,
   studyTagsChanged,
   unfiledStudyTags,
+  STUDY_TAG_COLORS,
+  STUDY_TAG_PILL,
+  STUDY_TAG_SWATCH,
   type StudyTag,
 } from '@/lib/study-tags'
 import type { StudyRecord } from '@/types/chess'
@@ -44,6 +42,8 @@ function StudyTagsBody({ userId }: { userId: string }) {
   const [working, setWorking] = useState<StudyTag[]>([])
   const [studies, setStudies] = useState<StudyRecord[]>([])
   const [draft, setDraft] = useState('')
+  /** The tag whose colours are open, one at a time. */
+  const [picking, setPicking] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -145,8 +145,8 @@ function StudyTagsBody({ userId }: { userId: string }) {
       <BackLink fallback={{ href: '/studies', label: 'All studies' }} />
 
       <p className="text-sm text-zinc-500 max-w-xl">
-        What a study can be about. These are the tags the study form offers and the finder
-        narrows by — rename one and it is renamed on every study already carrying it.
+        What a study can be about. These are the tags the study form offers and the finder narrows
+        by — rename one and it is renamed on every study already carrying it.
       </p>
 
       {stored === null ? (
@@ -178,70 +178,115 @@ function StudyTagsBody({ userId }: { userId: string }) {
           >
             {working.length === 0 ? (
               <p className="text-sm text-zinc-500">
-                Nothing yet. There is no list the app shipped with — what your studies are
-                about is yours — so write the first word below, or adopt one already on a
-                study.
+                Nothing yet. There is no list the app shipped with — what your studies are about is
+                yours — so write the first word below, or adopt one already on a study.
               </p>
             ) : (
               <div className="flex flex-col divide-y divide-zinc-800/80">
                 {working.map((tag, index) => {
                   const on = usage.get(tag.id) ?? 0
+                  const color = tag.color ?? 'zinc'
                   return (
-                    <div key={tag.id} className="flex items-center gap-2 py-1.5">
-                      <input
-                        value={tag.name}
-                        onChange={event =>
-                          setWorking(current =>
-                            current.map(entry =>
-                              entry.id === tag.id ? { ...entry, name: event.target.value } : entry,
-                            ),
-                          )
-                        }
-                        aria-label="Tag name"
-                        className={`${INPUT} flex-1 min-w-0 py-1.5`}
-                      />
+                    <div key={tag.id} className="flex flex-col gap-1.5 py-1.5">
+                      <div className="flex items-center gap-2">
+                        {/* the pill as it will be drawn, which is also the way into its colours */}
+                        <button
+                          onClick={() =>
+                            setPicking(current => (current === tag.id ? null : tag.id))
+                          }
+                          title="Choose a colour"
+                          aria-expanded={picking === tag.id}
+                          className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full border max-w-[9rem] truncate ${STUDY_TAG_PILL[color]}`}
+                        >
+                          {tag.name.trim() || 'tag'}
+                        </button>
+                        <input
+                          value={tag.name}
+                          onChange={event =>
+                            setWorking(current =>
+                              current.map(entry =>
+                                entry.id === tag.id
+                                  ? { ...entry, name: event.target.value }
+                                  : entry,
+                              ),
+                            )
+                          }
+                          aria-label="Tag name"
+                          className={`${INPUT} flex-1 min-w-0 py-1.5`}
+                        />
 
-                      <span className="text-xs text-zinc-600 w-24 shrink-0 text-right">
-                        {on > 0 ? `on ${on} stud${on === 1 ? 'y' : 'ies'}` : 'unused'}
-                      </span>
+                        <span className="text-xs text-zinc-600 w-24 shrink-0 text-right">
+                          {on > 0 ? `on ${on} stud${on === 1 ? 'y' : 'ies'}` : 'unused'}
+                        </span>
 
-                      {/*
+                        {/*
                         The order is the order the chips are offered in, so it is worth
                         changing — and the buttons stay in the layout when they cannot be
                         used, or the row would shift under the cursor as a tag is walked
                         down the list.
                       */}
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          onClick={() => move(tag.id, -1)}
-                          disabled={index === 0}
-                          title="Earlier in the list"
-                          className="text-xs text-zinc-600 hover:text-zinc-200 transition-colors disabled:opacity-20"
-                        >
-                          ↑
-                        </button>
-                        <button
-                          onClick={() => move(tag.id, 1)}
-                          disabled={index === working.length - 1}
-                          title="Later in the list"
-                          className="text-xs text-zinc-600 hover:text-zinc-200 transition-colors disabled:opacity-20"
-                        >
-                          ↓
-                        </button>
-                        <button
-                          onClick={() =>
-                            setWorking(current => current.filter(entry => entry.id !== tag.id))
-                          }
-                          title={
-                            on > 0
-                              ? `Takes this tag off ${on} stud${on === 1 ? 'y' : 'ies'} when you save`
-                              : 'Remove this tag'
-                          }
-                          className="text-xs text-zinc-600 hover:text-red-400 transition-colors px-1"
-                        >
-                          ✕
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => move(tag.id, -1)}
+                            disabled={index === 0}
+                            title="Earlier in the list"
+                            className="text-xs text-zinc-600 hover:text-zinc-200 transition-colors disabled:opacity-20"
+                          >
+                            ↑
+                          </button>
+                          <button
+                            onClick={() => move(tag.id, 1)}
+                            disabled={index === working.length - 1}
+                            title="Later in the list"
+                            className="text-xs text-zinc-600 hover:text-zinc-200 transition-colors disabled:opacity-20"
+                          >
+                            ↓
+                          </button>
+                          <button
+                            onClick={() =>
+                              setWorking(current => current.filter(entry => entry.id !== tag.id))
+                            }
+                            title={
+                              on > 0
+                                ? `Takes this tag off ${on} stud${on === 1 ? 'y' : 'ies'} when you save`
+                                : 'Remove this tag'
+                            }
+                            className="text-xs text-zinc-600 hover:text-red-400 transition-colors px-1"
+                          >
+                            ✕
+                          </button>
+                        </div>
                       </div>
+
+                      {picking === tag.id && (
+                        <div className="flex items-center gap-1.5 flex-wrap pl-1">
+                          {STUDY_TAG_COLORS.map(option => (
+                            <button
+                              key={option}
+                              onClick={() => {
+                                setWorking(current =>
+                                  current.map(entry => {
+                                    if (entry.id !== tag.id) return entry
+                                    const next = { ...entry }
+                                    // grey is the default and is stored as nothing
+                                    if (option === 'zinc') delete next.color
+                                    else next.color = option
+                                    return next
+                                  }),
+                                )
+                                setPicking(null)
+                              }}
+                              title={option}
+                              aria-label={`Colour ${option}`}
+                              className={`w-5 h-5 rounded-full ${STUDY_TAG_SWATCH[option]} ${
+                                option === color
+                                  ? 'ring-2 ring-offset-2 ring-offset-zinc-900 ring-zinc-100'
+                                  : 'opacity-80 hover:opacity-100'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )
                 })}
@@ -309,8 +354,8 @@ function StudyTagsBody({ userId }: { userId: string }) {
               meta={`${unfiled.length} word${unfiled.length === 1 ? '' : 's'}`}
             >
               <p className="text-sm text-zinc-500">
-                These are on studies but not in the list. Adopt the ones worth keeping;
-                remove a study&rsquo;s own tag on the study to be rid of the rest.
+                These are on studies but not in the list. Adopt the ones worth keeping; remove a
+                study&rsquo;s own tag on the study to be rid of the rest.
               </p>
               <div className="flex flex-col divide-y divide-zinc-800/80">
                 {unfiled.map(word => {

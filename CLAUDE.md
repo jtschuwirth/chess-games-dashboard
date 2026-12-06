@@ -1585,6 +1585,15 @@ src/
   a word is first used. It narrows by **all** of them rather than any, because two tags is
   how a list gets shorter.
 
+  **A tag can carry a colour**, picked in the maintainer from `STUDY_TAG_COLORS` — twelve
+  hues that each read as themselves, because the point is telling tags apart at a glance
+  and a free picker hands you two blues nobody can. It is the one place a hue means what
+  you say it means: everywhere else a colour has one fixed meaning, and a tag is your own
+  word on a list of studies, beside nothing it could be confused with. Grey is the default
+  and is stored as nothing, and the pill classes are spelled out whole in `STUDY_TAG_PILL`,
+  since Tailwind never generates a class assembled from a variable. The finder's chips stay
+  plain `Chip`s: a chip's job is to say whether it is pressed.
+
   `kind` and `color` are **left on the document, inert**, like `ignored` and `study` on an
   opening before them: the legacy studies are still filed under them and still drawn by
   them.
