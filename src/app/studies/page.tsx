@@ -12,6 +12,7 @@ import { getStudies, getStudyTags, saveStudyRecord } from '@/lib/firestore'
 import { sectionCount } from '@/lib/study-sections'
 import {
   offeredStudyTags,
+  orderedStudyTags,
   studyTagName,
   studyTagPill,
   type StudyTag,
@@ -488,7 +489,7 @@ function StudiesBody({ userId }: { userId: string }) {
                               {STUDY_KIND_LABEL[study.kind]}
                             </span>
                           ) : (
-                            study.tags.map(tag => (
+                            orderedStudyTags(study.tags, vocabulary).map(tag => (
                               <span
                                 key={tag}
                                 className={`text-[11px] px-2 py-0.5 rounded-full border ${studyTagPill(tag, vocabulary)}`}

@@ -91,35 +91,33 @@ export function linksIn(study: OpeningStudy, section: StudyLinkSectionId): Study
 }
 
 /**
- * Move an idea one place up or down the list it is shown in.
+ * An idea moved to a place in the list it is shown in, which is what a drop there says.
  *
  * Within its own group — same section, same side, same rank — because that is the list
- * on screen. Swapping with whatever happens to be next in the flat array would move a
- * White plan past a Black one and look like nothing happened, since the two are drawn in
- * different columns.
+ * on screen; moving past whatever happens to be next in the flat array would move a White
+ * plan past a Black one and look like nothing happened, since the two are drawn in
+ * different columns. The group is reordered on its own and written back into the slots it
+ * already held, so nothing outside it moves.
  */
-export function moveIdea(ideas: StudyIdea[], id: string, delta: number): StudyIdea[] {
+export function moveIdeaTo(ideas: StudyIdea[], id: string, to: number): StudyIdea[] {
   const idea = ideas.find(entry => entry.id === id)
   if (!idea) return ideas
 
-  const siblings = ideas.filter(
-    entry =>
-      entry.section === idea.section &&
-      entry.side === idea.side &&
-      (entry.rank ?? 'main') === (idea.rank ?? 'main'),
-  )
+  const inGroup = (entry: StudyIdea) =>
+    entry.section === idea.section &&
+    entry.side === idea.side &&
+    (entry.rank ?? 'main') === (idea.rank ?? 'main')
 
-  const at = siblings.indexOf(idea)
-  const target = siblings[at + delta]
-  if (!target) return ideas
+  const siblings = ideas.filter(inGroup)
+  const from = siblings.indexOf(idea)
+  if (to < 0 || to >= siblings.length || to === from) return ideas
 
-  // swap them where they actually sit, so the rest of the array is untouched
-  const from = ideas.indexOf(idea)
-  const to = ideas.indexOf(target)
-  const next = [...ideas]
-  next[from] = target
-  next[to] = idea
-  return next
+  const arranged = [...siblings]
+  arranged.splice(from, 1)
+  arranged.splice(to, 0, idea)
+
+  let next = 0
+  return ideas.map(entry => (inGroup(entry) ? arranged[next++] : entry))
 }
 
 /** Whether anything at all has been written. What decides if the field is worth storing. */

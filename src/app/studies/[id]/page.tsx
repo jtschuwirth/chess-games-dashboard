@@ -48,7 +48,7 @@ import {
 } from '@/lib/pattern'
 import { positionKeyMap, scopeGames } from '@/lib/scope'
 import { computeSplit } from '@/lib/stats'
-import { RANKS, RANK_LABEL, emptyIdea, ideasIn, linksIn, moveIdea } from '@/lib/study'
+import { RANKS, RANK_LABEL, emptyIdea, ideasIn, linksIn, moveIdeaTo } from '@/lib/study'
 import {
   PANEL_BY_ID,
   STUDY_KINDS,
@@ -257,8 +257,8 @@ function StudyDocBody({
   )
 
   const moveIdeaBy = useCallback(
-    (id: string, delta: number) =>
-      editBody(body => ({ ...body, ideas: moveIdea(body.ideas, id, delta) })),
+    (id: string, to: number) =>
+      editBody(body => ({ ...body, ideas: moveIdeaTo(body.ideas, id, to) })),
     [editBody],
   )
 

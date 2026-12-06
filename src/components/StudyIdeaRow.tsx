@@ -1,5 +1,8 @@
 'use client'
 
+import type { ComponentProps } from 'react'
+import DragHandle from '@/components/DragHandle'
+import { LIFTED } from '@/lib/use-reorder'
 import type { StudyIdea } from '@/types/chess'
 
 /**
@@ -16,9 +19,9 @@ export default function StudyIdeaRow({
   placeholder,
   onChange,
   onRemove,
-  onMove,
-  canMoveUp,
-  canMoveDown,
+  item,
+  handle,
+  lifted,
   children,
 }: {
   idea: StudyIdea
@@ -26,9 +29,10 @@ export default function StudyIdeaRow({
   placeholder: string
   onChange: (next: StudyIdea) => void
   onRemove: () => void
-  onMove: (delta: number) => void
-  canMoveUp: boolean
-  canMoveDown: boolean
+  /** The list's reorder hook: what marks this row, and what its handle needs. */
+  item: Record<string, string>
+  handle: ComponentProps<typeof DragHandle>
+  lifted: boolean
   /** What the bullet points at — patterns, games. Shown under it in both modes. */
   children?: React.ReactNode
 }) {
@@ -48,7 +52,8 @@ export default function StudyIdeaRow({
   }
 
   return (
-    <li className="flex gap-2 items-start">
+    <li {...item} className={`flex gap-2 items-start ${lifted ? `${LIFTED} p-1 -m-1` : ''}`}>
+      <DragHandle {...handle} className="mt-3" />
       <div className="min-w-0 flex-1 flex flex-col gap-1.5">
         <textarea
           value={idea.text}
@@ -61,26 +66,6 @@ export default function StudyIdeaRow({
       </div>
 
       <div className="flex flex-col items-center shrink-0 pt-1">
-        <button
-          type="button"
-          onClick={() => onMove(-1)}
-          disabled={!canMoveUp}
-          title="Move up"
-          aria-label="Move up"
-          className="w-5 h-4 text-xs text-zinc-600 hover:text-zinc-200 disabled:opacity-25 disabled:hover:text-zinc-600 transition-colors"
-        >
-          ▲
-        </button>
-        <button
-          type="button"
-          onClick={() => onMove(1)}
-          disabled={!canMoveDown}
-          title="Move down"
-          aria-label="Move down"
-          className="w-5 h-4 text-xs text-zinc-600 hover:text-zinc-200 disabled:opacity-25 disabled:hover:text-zinc-600 transition-colors"
-        >
-          ▼
-        </button>
         <button
           type="button"
           onClick={onRemove}

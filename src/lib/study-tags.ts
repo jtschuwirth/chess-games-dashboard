@@ -204,6 +204,26 @@ export function studyTagName(id: string, tags: StudyTag[]): string {
   return tags.find(tag => tag.id === id)?.name ?? id
 }
 
+/**
+ * A study's tags in the vocabulary's order, which is the order to draw them in.
+ *
+ * A study stores its tags in the order they were picked, which says nothing: the order
+ * that means something is the one you arranged in the maintainer, so rearranging the list
+ * there rearranges every study at once. Nothing is rewritten — the order is read at the
+ * point of display, like the name. A word the list has never heard of goes last, in the
+ * order the study has it.
+ */
+export function orderedStudyTags(ids: string[], tags: StudyTag[]): string[] {
+  const rank = new Map(tags.map((tag, index) => [tag.id, index]))
+  return ids
+    .map((id, index) => ({ id, index }))
+    .sort(
+      (a, b) =>
+        (rank.get(a.id) ?? tags.length + a.index) - (rank.get(b.id) ?? tags.length + b.index),
+    )
+    .map(entry => entry.id)
+}
+
 /** How many studies carry each tag — what the maintainer counts before it removes one. */
 export function studyTagUsage(studies: StudyRecord[]): Map<string, number> {
   const counts = new Map<string, number>()

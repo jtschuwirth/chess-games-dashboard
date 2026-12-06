@@ -5,6 +5,9 @@ import Link from 'next/link'
 import BackLink from '@/components/BackLink'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
+import DragHandle from '@/components/DragHandle'
+import { moveIdTo } from '@/lib/reorder'
+import { LIFTED, useReorder } from '@/lib/use-reorder'
 import { getStudies, getStudyTags, removeStudyTagEverywhere, saveStudyTags } from '@/lib/firestore'
 import {
   MAX_STUDY_TAGS,
@@ -99,17 +102,10 @@ function StudyTagsBody({ userId }: { userId: string }) {
   }
 
   /** Find by id, never by the index the render captured: two presses land in one batch. */
-  function move(id: string, by: number) {
-    setWorking(current => {
-      const from = current.findIndex(tag => tag.id === id)
-      const to = from + by
-      if (from < 0 || to < 0 || to >= current.length) return current
-      const next = [...current]
-      const [tag] = next.splice(from, 1)
-      next.splice(to, 0, tag)
-      return next
-    })
-  }
+  const reorder = useReorder(
+    working.map(tag => tag.id),
+    (id, to) => setWorking(current => moveIdTo(current, id, to)),
+  )
 
   async function save() {
     if (!stored) return
@@ -183,12 +179,20 @@ function StudyTagsBody({ userId }: { userId: string }) {
               </p>
             ) : (
               <div className="flex flex-col divide-y divide-zinc-800/80">
-                {working.map((tag, index) => {
+                {reorder.arrange(working, tag => tag.id).map(tag => {
                   const on = usage.get(tag.id) ?? 0
                   const color = tag.color ?? 'zinc'
                   return (
-                    <div key={tag.id} className="flex flex-col gap-1.5 py-1.5">
+                    <div
+                      key={tag.id}
+                      {...reorder.item(tag.id)}
+                      className={`flex flex-col gap-1.5 py-1.5 ${
+                        reorder.dragging === tag.id ? `${LIFTED} px-2 -mx-2` : ''
+                      }`}
+                    >
                       <div className="flex items-center gap-2">
+                        {/* the order is the order the chips are offered in everywhere */}
+                        <DragHandle {...reorder.handle(tag.id)} />
                         {/* the pill as it will be drawn, which is also the way into its colours */}
                         <button
                           onClick={() =>
@@ -219,29 +223,7 @@ function StudyTagsBody({ userId }: { userId: string }) {
                           {on > 0 ? `on ${on} stud${on === 1 ? 'y' : 'ies'}` : 'unused'}
                         </span>
 
-                        {/*
-                        The order is the order the chips are offered in, so it is worth
-                        changing — and the buttons stay in the layout when they cannot be
-                        used, or the row would shift under the cursor as a tag is walked
-                        down the list.
-                      */}
                         <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            onClick={() => move(tag.id, -1)}
-                            disabled={index === 0}
-                            title="Earlier in the list"
-                            className="text-xs text-zinc-600 hover:text-zinc-200 transition-colors disabled:opacity-20"
-                          >
-                            ↑
-                          </button>
-                          <button
-                            onClick={() => move(tag.id, 1)}
-                            disabled={index === working.length - 1}
-                            title="Later in the list"
-                            className="text-xs text-zinc-600 hover:text-zinc-200 transition-colors disabled:opacity-20"
-                          >
-                            ↓
-                          </button>
                           <button
                             onClick={() =>
                               setWorking(current => current.filter(entry => entry.id !== tag.id))

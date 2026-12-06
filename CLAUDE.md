@@ -226,7 +226,7 @@ src/
 │                               # PatternStudy, ExerciseCard, FilterPanel, MistakeHeatmap,
 │                               # EnginePanel, EngineMode, PatternForm, TagGroupsPanel,
 │                               # StudyIdeaList, StudyIdeaRow, StudyLinks, LinkPicker,
-│                               # StudyComposer, StudySectionCard,
+│                               # StudyComposer, StudySectionCard, DragHandle,
 │                               # LineEditor, LineBoards,
 │                               # UploadPanel, AccuracyPanel, StatusTag, Section,
 │                               # PlanDayCard, PlanWeekCard, PlanTemplateCard,
@@ -280,6 +280,8 @@ src/
 │   ├── exercise.ts             # a coach's sheet: guides, exercises, how far through
 │   ├── use-line-editor.ts      # editing a line on a board, cursor held as moves
 │   ├── use-task-drag.ts        # a plan task carried from one day to another
+│   ├── use-reorder.ts          # a list reordered by dragging a handle, playlist-style
+│   ├── reorder.ts              # what a drop means: one entry moved to a new place
 │   ├── tags.ts                 # your own tag vocabulary: groups, stable ids, display names
 │   ├── upload.ts               # a pasted PGN turned into ordinary game documents
 │   ├── accuracy.ts             # centipawn loss over time, mistakes by think time
@@ -1584,6 +1586,11 @@ src/
   no study is a dead chip; the study form offers the whole vocabulary, since that is where
   a word is first used. It narrows by **all** of them rather than any, because two tags is
   how a list gets shorter.
+
+  **The order a study's tags are drawn in is the vocabulary's**, read at display by
+  `orderedStudyTags` the way the name is. A study stores them in the order they were
+  picked, which means nothing; rearranging the list in the maintainer rearranges every
+  study at once, with nothing rewritten.
 
   **A tag can carry a colour**, picked in the maintainer from `STUDY_TAG_COLORS` — twelve
   hues that each read as themselves, because the point is telling tags apart at a glance
@@ -3765,6 +3772,28 @@ src/
   a lazy initialiser, or it would vanish under your hands as you cleared the last
   character — the rule a finished week and the review form's tag picker both already
   follow.
+- **A list on the studies pages is reordered by dragging, the way a playlist is.** The
+  tag vocabulary, a study's sections and the lines inside a section each had ↑ ↓ buttons,
+  which is one press per place — walking a section from the bottom of a study to the top
+  was a press per section in between. `useReorder` is one hook for all three and
+  `DragHandle` the one handle, three lines drawn rather than typed as `≡`.
+
+  **The other entries move out of the way while you hold it**, rather than a line marking
+  where the drop would land: the list is drawn in the preview order, so what you see when
+  you let go is what you get. That order is preview state only; the list is written once,
+  on the drop, and Escape leaves nothing behind. The held entry follows the pointer by a
+  transform written straight onto its element, the plan drag's rule — state changes when
+  the order would, not forty times a second.
+
+  **Entries are found by attribute scoped to a `useId` group**, because these lists nest:
+  the lines inside a section are inside an entry of the section list, and a query for
+  "the entries" without the group would hand each list the other's. It is pointer events
+  for the plan page's reason — `dragstart` never fires for a finger — and the handle is a
+  button that answers ↑ and ↓, which keeps the old buttons' one virtue.
+
+  The plan's task drag is **not** on this hook and should not be: it carries a task
+  between lists, folded days included, which a list reordering itself has no idea of.
+
 - **Every plan edit is a function of the current value, at every level.** The page, the week, the
   day and the task all take an updater rather than a finished object. This was got wrong twice and
   each time the symptom was the same: handlers in one React batch all read from the same rendered

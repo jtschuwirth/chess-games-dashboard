@@ -553,24 +553,6 @@ export function studySectionBody(section: StudySection): StudySection {
   return body
 }
 
-/** Move a section one place up or down the study. */
-export function moveSection(
-  sections: StudySection[],
-  id: string,
-  delta: number,
-): StudySection[] {
-  // found by id and never by the index a render captured: several presses land in one
-  // React batch, and each would otherwise swap against the list as it was drawn
-  const at = sections.findIndex(section => section.id === id)
-  const to = at + delta
-  if (at < 0 || to < 0 || to >= sections.length) return sections
-
-  const next = [...sections]
-  next[at] = sections[to]
-  next[to] = sections[at]
-  return next
-}
-
 /** How much a section has in it — what its heading folds down to. */
 export function sectionCount(section: StudySection): number {
   return (

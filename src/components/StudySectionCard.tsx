@@ -1,5 +1,8 @@
 'use client'
 
+import type { ComponentProps } from 'react'
+import DragHandle from '@/components/DragHandle'
+
 import Link from 'next/link'
 import ColorDot from '@/components/ColorDot'
 import GameRow from '@/components/GameRow'
@@ -23,7 +26,7 @@ import {
   emptyPositionLine,
 } from '@/lib/pattern'
 import { computeSplit } from '@/lib/stats'
-import { RANKS, RANK_LABEL, moveIdea } from '@/lib/study'
+import { RANKS, RANK_LABEL, moveIdeaTo } from '@/lib/study'
 import {
   SECTION_KIND_BADGE,
   SECTION_KIND_LABEL,
@@ -33,7 +36,7 @@ import {
   sectionKind,
 } from '@/lib/study-sections'
 import { toggleId } from '@/lib/studies'
-import { studyTagName, studyTagPill, type StudyTag } from '@/lib/study-tags'
+import { orderedStudyTags, studyTagName, studyTagPill, type StudyTag } from '@/lib/study-tags'
 import {
   COLOR_LABEL,
   type Color,
@@ -128,9 +131,7 @@ export default function StudySectionCard({
   data,
   onChange,
   onRemove,
-  onMove,
-  first,
-  last,
+  handle,
 }: {
   section: StudySection
   /** The section as it is set up, or null where the template has been deleted. */
@@ -139,17 +140,16 @@ export default function StudySectionCard({
   data: SectionData
   onChange: (update: (current: StudySection) => StudySection) => void
   onRemove: () => void
-  onMove: (delta: number) => void
-  first: boolean
-  last: boolean
+  /** What the drag handle needs from the list's reorder hook. */
+  handle: ComponentProps<typeof DragHandle>
 }) {
   if (!template) {
     return (
       <Panel id={`studysection-orphan-${section.id}`} title="A section that is no longer set up">
         <p className="text-sm text-zinc-600">
-          Whatever this section was has been deleted from the section templates. What is in
-          it is still stored — add the section back on the templates screen to read it, or
-          take it off this study.
+          Whatever this section was has been deleted from the section templates. What is in it is
+          still stored — add the section back on the templates screen to read it, or take it off
+          this study.
         </p>
         {editing && (
           <button
@@ -171,26 +171,7 @@ export default function StudySectionCard({
       actions={
         editing && (
           <div className="flex items-center gap-2">
-            {/*
-              The controls stay in the layout when they cannot be used, or the row would
-              shift under the cursor as a section is walked down the page.
-            */}
-            <button
-              onClick={() => onMove(-1)}
-              disabled={first}
-              title="Move this section up"
-              className="text-xs text-zinc-600 hover:text-zinc-200 disabled:opacity-20 disabled:hover:text-zinc-600 transition-colors"
-            >
-              ↑
-            </button>
-            <button
-              onClick={() => onMove(1)}
-              disabled={last}
-              title="Move this section down"
-              className="text-xs text-zinc-600 hover:text-zinc-200 disabled:opacity-20 disabled:hover:text-zinc-600 transition-colors"
-            >
-              ↓
-            </button>
+            <DragHandle {...handle} />
             <span
               className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${
                 SECTION_KIND_BADGE[template.kind]
@@ -326,8 +307,8 @@ function Prose({
       ideas: (current.ideas ?? []).filter(idea => idea.id !== id),
     }))
 
-  const moveBy = (id: string, delta: number) =>
-    onChange(current => ({ ...current, ideas: moveIdea(current.ideas ?? [], id, delta) }))
+  const moveBy = (id: string, to: number) =>
+    onChange(current => ({ ...current, ideas: moveIdeaTo(current.ideas ?? [], id, to) }))
 
   const add = (idea: StudyIdea) =>
     onChange(current => ({ ...current, ideas: [...(current.ideas ?? []), idea] }))
@@ -616,8 +597,7 @@ function Results({ template, data }: { template: StudySectionTemplate; data: Sec
     <>
       <div className="flex items-center gap-3 flex-wrap">
         <span className="text-xs text-zinc-500 tabular-nums">
-          {data.slice.length} game{data.slice.length === 1 ? '' : 's'} ·{' '}
-          {data.split.overall.score}%
+          {data.slice.length} game{data.slice.length === 1 ? '' : 's'} · {data.split.overall.score}%
         </span>
         <span className="flex h-1.5 w-20 rounded-full overflow-hidden bg-zinc-800">
           <span className="bg-emerald-500" style={{ width: `${data.split.overall.winPct}%` }} />
@@ -809,14 +789,16 @@ function Studies({
                       className="min-w-0 flex items-center gap-2 flex-1"
                     >
                       <span className="text-sm text-zinc-200 truncate">{target.name}</span>
-                      {target.tags.slice(0, 3).map(tag => (
-                        <span
-                          key={tag}
-                          className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full border ${studyTagPill(tag, data.vocabulary)}`}
-                        >
-                          {studyTagName(tag, data.vocabulary)}
-                        </span>
-                      ))}
+                      {orderedStudyTags(target.tags, data.vocabulary)
+                        .slice(0, 3)
+                        .map(tag => (
+                          <span
+                            key={tag}
+                            className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full border ${studyTagPill(tag, data.vocabulary)}`}
+                          >
+                            {studyTagName(tag, data.vocabulary)}
+                          </span>
+                        ))}
                     </Link>
                   ) : (
                     <span className="flex-1 text-xs text-zinc-600">
@@ -857,7 +839,9 @@ function Studies({
               id: entry.id,
               label: entry.name,
               meta: [
-                entry.tags.map(tag => studyTagName(tag, data.vocabulary)).join(' · '),
+                orderedStudyTags(entry.tags, data.vocabulary)
+                  .map(tag => studyTagName(tag, data.vocabulary))
+                  .join(' · '),
                 entry.description,
               ]
                 .filter(Boolean)
@@ -934,9 +918,7 @@ function Models({
                       href={withFrom(`/models/${ref.gameId}?ply=${at}`, data.here)}
                       className="min-w-0 flex-1 flex flex-col"
                     >
-                      <span className="text-sm text-zinc-200 truncate">
-                        {modelGameLabel(game)}
-                      </span>
+                      <span className="text-sm text-zinc-200 truncate">{modelGameLabel(game)}</span>
                       <span className="text-[11px] text-zinc-600 truncate">
                         {modelGameMeta(game)}
                         {modelGameMeta(game) && ' · '}

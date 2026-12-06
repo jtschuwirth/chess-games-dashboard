@@ -1,6 +1,7 @@
 'use client'
 
 import StudyIdeaRow from '@/components/StudyIdeaRow'
+import { useReorder } from '@/lib/use-reorder'
 import type { StudyIdea } from '@/types/chess'
 
 /**
@@ -31,12 +32,17 @@ export default function StudyIdeaList({
   addLabel: string
   onChange: (id: string, next: StudyIdea) => void
   onRemove: (id: string) => void
-  onMove: (id: string, delta: number) => void
+  /** Move an idea to a position in this list. */
+  onMove: (id: string, to: number) => void
   onAdd: () => void
   /** What each bullet points at. Supplied by the page, which holds the patterns and games. */
   renderLinks?: (idea: StudyIdea) => React.ReactNode
 }) {
   const written = ideas.filter(idea => idea.text.trim().length > 0)
+  const reorder = useReorder(
+    ideas.map(idea => idea.id),
+    onMove,
+  )
 
   if (!editing && written.length === 0) {
     return <p className="text-sm text-zinc-600">{hint}</p>
@@ -45,21 +51,23 @@ export default function StudyIdeaList({
   return (
     <div className="flex flex-col gap-2">
       <ul className="flex flex-col gap-2">
-        {ideas.map((idea, index) => (
-          <StudyIdeaRow
-            key={idea.id}
-            idea={idea}
-            editing={editing}
-            placeholder={placeholder}
-            onChange={next => onChange(idea.id, next)}
-            onRemove={() => onRemove(idea.id)}
-            onMove={delta => onMove(idea.id, delta)}
-            canMoveUp={index > 0}
-            canMoveDown={index < ideas.length - 1}
-          >
-            {renderLinks?.(idea)}
-          </StudyIdeaRow>
-        ))}
+        {reorder
+          .arrange(ideas, idea => idea.id)
+          .map(idea => (
+            <StudyIdeaRow
+              key={idea.id}
+              item={reorder.item(idea.id)}
+              handle={reorder.handle(idea.id)}
+              lifted={reorder.dragging === idea.id}
+              idea={idea}
+              editing={editing}
+              placeholder={placeholder}
+              onChange={next => onChange(idea.id, next)}
+              onRemove={() => onRemove(idea.id)}
+            >
+              {renderLinks?.(idea)}
+            </StudyIdeaRow>
+          ))}
       </ul>
 
       {editing && (

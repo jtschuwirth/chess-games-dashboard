@@ -27,10 +27,11 @@ import {
   SECTION_KIND_BADGE,
   SECTION_KIND_LABEL,
   emptySection,
-  moveSection,
   sectionCount,
 } from '@/lib/study-sections'
-import { studyTagName, studyTagPill, type StudyTag } from '@/lib/study-tags'
+import { moveIdTo } from '@/lib/reorder'
+import { LIFTED, useReorder } from '@/lib/use-reorder'
+import { orderedStudyTags, studyTagName, studyTagPill, type StudyTag } from '@/lib/study-tags'
 import { studyRecordBody, studyRecordChanged, toggleTag } from '@/lib/studies'
 import type {
   GameRecord,
@@ -186,9 +187,7 @@ export default function StudyComposer({
     (id: string, update: (current: StudySection) => StudySection) =>
       edit(current => ({
         ...current,
-        sections: current.sections.map(section =>
-          section.id === id ? update(section) : section,
-        ),
+        sections: current.sections.map(section => (section.id === id ? update(section) : section)),
       })),
     [edit],
   )
@@ -260,6 +259,10 @@ export default function StudyComposer({
   }, [slice, tree, positionKeys])
 
   const here = `/studies/${studyId}`
+
+  const sectionOrder = useReorder(study?.sections.map(section => section.id) ?? [], (id, to) =>
+    edit(current => ({ ...current, sections: moveIdTo(current.sections, id, to) })),
+  )
 
   const data: SectionData = useMemo(
     () => ({
@@ -389,9 +392,7 @@ export default function StudyComposer({
           {editing ? (
             <textarea
               value={study.description}
-              onChange={event =>
-                edit(current => ({ ...current, description: event.target.value }))
-              }
+              onChange={event => edit(current => ({ ...current, description: event.target.value }))}
               rows={3}
               placeholder="What this study is for, in one line"
               className={`${INPUT} resize-y w-full`}
@@ -460,10 +461,7 @@ export default function StudyComposer({
       */}
       {editing ? (
         <FilterGrid>
-          <FilterRow
-            label="Tags"
-            title="What this study is about, from the words you maintain."
-          >
+          <FilterRow label="Tags" title="What this study is about, from the words you maintain.">
             {known.length === 0 ? (
               <span className="text-xs text-zinc-600">
                 No tags yet —{' '}
@@ -502,7 +500,7 @@ export default function StudyComposer({
       ) : (
         study.tags.length > 0 && (
           <div className="flex items-center gap-1.5 flex-wrap">
-            {study.tags.map(tag => (
+            {orderedStudyTags(study.tags, vocabulary).map(tag => (
               <Link
                 key={tag}
                 href={`/studies?tag=${encodeURIComponent(tag)}`}
@@ -518,8 +516,8 @@ export default function StudyComposer({
 
       {restored !== null && (
         <p className="text-xs text-amber-400">
-          Unsaved changes from {formatMoment(restored)} were picked up from this device. Save
-          them, or discard to go back to the stored study.
+          Unsaved changes from {formatMoment(restored)} were picked up from this device. Save them,
+          or discard to go back to the stored study.
         </p>
       )}
 
@@ -531,30 +529,30 @@ export default function StudyComposer({
         </div>
       ) : (
         <>
-          {study.sections.map((section, index) => (
-            <StudySectionCard
-              key={section.id}
-              section={section}
-              template={templateById.get(section.templateId) ?? null}
-              editing={editing}
-              data={data}
-              onChange={update => editSection(section.id, update)}
-              onRemove={() =>
-                edit(current => ({
-                  ...current,
-                  sections: current.sections.filter(entry => entry.id !== section.id),
-                }))
-              }
-              onMove={delta =>
-                edit(current => ({
-                  ...current,
-                  sections: moveSection(current.sections, section.id, delta),
-                }))
-              }
-              first={index === 0}
-              last={index === study.sections.length - 1}
-            />
-          ))}
+          {sectionOrder
+            .arrange(study.sections, section => section.id)
+            .map(section => (
+              <div
+                key={section.id}
+                {...sectionOrder.item(section.id)}
+                className={sectionOrder.dragging === section.id ? LIFTED : ''}
+              >
+                <StudySectionCard
+                  section={section}
+                  template={templateById.get(section.templateId) ?? null}
+                  editing={editing}
+                  data={data}
+                  onChange={update => editSection(section.id, update)}
+                  onRemove={() =>
+                    edit(current => ({
+                      ...current,
+                      sections: current.sections.filter(entry => entry.id !== section.id),
+                    }))
+                  }
+                  handle={sectionOrder.handle(section.id)}
+                />
+              </div>
+            ))}
 
           {study.sections.length === 0 && !editing && (
             <p className="py-10 text-center text-sm text-zinc-500">
@@ -619,9 +617,7 @@ export default function StudyComposer({
                             {SECTION_KIND_LABEL[template.kind]}
                           </span>
                           <span className="min-w-0 flex-1 flex flex-col">
-                            <span className="text-sm text-zinc-200 truncate">
-                              {template.title}
-                            </span>
+                            <span className="text-sm text-zinc-200 truncate">{template.title}</span>
                             {template.hint.length > 0 && (
                               <span className="text-xs text-zinc-600 truncate">
                                 {template.hint}
@@ -649,8 +645,7 @@ export default function StudyComposer({
           {study.sections.length > 0 && (
             <p className="text-xs text-zinc-600">
               {study.sections.length} section{study.sections.length === 1 ? '' : 's'} ·{' '}
-              {study.sections.filter(section => sectionCount(section) > 0).length} with
-              something in
+              {study.sections.filter(section => sectionCount(section) > 0).length} with something in
             </p>
           )}
         </>
