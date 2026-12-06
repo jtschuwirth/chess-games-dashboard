@@ -3161,10 +3161,16 @@ src/
   one.** `ratingPool` asks the games themselves whether they share a site and a class,
   which is what "every control picked falls in one class" comes to and also covers the
   account with only one class. Otherwise the panel offers the presses that get there.
-  **Each game counts once, at the deepest saved line it reached** — the last arrival on
-  its route — because summed over a subtree the root always tops the list and says what
-  you play most rather than where it goes wrong. The breakdown table keeps subtree sums
-  in its Elo column, which is the other question.
+  **Each game counts once, under the route it took** — the same `routeSteps` its own
+  row in the game list draws, ending at the last saved line it reached. Summed over a
+  subtree the root always tops the list and says what you play most rather than where
+  it goes wrong; keyed by the destination alone, a transposition is filed under a move
+  order it never played. The first version did the second: `Caro Kann › Exchange
+  Variation › 4.Nf3` was twenty games, nineteen of which went 1.e4 c6 2.Nf3 and never
+  stood in the Exchange Variation — and that move order was the account's worst row at
+  −57, invisible inside a row that read as something else. A row opens its line with
+  Arrived set to how it got there. The breakdown table keeps subtree sums in its Elo
+  column, which is the other question.
 
 - **The Control row is two widths of one question.** A class chip stands for every
   control rated in it — read off the games by majority, since the two sites file clocks

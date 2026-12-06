@@ -31,7 +31,12 @@ initializeApp({ credential: applicationDefault(), projectId: env.NEXT_PUBLIC_FIR
 const db = getFirestore()
 const user = db.collection('users').doc(uid)
 
-const [games, profile] = await Promise.all([user.collection('games').get(), user.get()])
+// the saved opening lines live in `patterns` — see the note in lib/firestore.ts
+const [games, profile, openings] = await Promise.all([
+  user.collection('games').get(),
+  user.get(),
+  user.collection('patterns').get(),
+])
 const rows = games.docs.map(doc => ({ ...doc.data(), id: doc.id }))
 
 writeFileSync(
@@ -40,6 +45,7 @@ writeFileSync(
     pulledAt: Date.now(),
     settings: profile.data()?.analysis ?? null,
     games: rows,
+    openings: openings.docs.map(doc => ({ ...doc.data(), id: doc.id })),
   }),
 )
 

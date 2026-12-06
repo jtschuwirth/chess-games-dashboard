@@ -2,14 +2,27 @@
 
 import { useState } from 'react'
 import Chip from '@/components/Chip'
+import OpeningRoute from '@/components/OpeningRoute'
 import Panel from '@/components/Section'
 import { formatDelta, type EloTally } from '@/lib/rating-change'
+import type { RouteStep } from '@/lib/opening'
 
 export interface EloRow {
   key: string
-  name: string
-  /** The line it is nested under, so two lines called "Exchange Variation" can be told apart. */
-  under?: string
+  /**
+   * How these games got where they ended, drawn the way a game row draws it.
+   *
+   * The row is the **route**, not the destination. Named by where a line is saved, a
+   * game that played 1.e4 c6 2.Nf3 and transposed into `4.Nf3` read as
+   * `Caro Kann › Exchange Variation › 4.Nf3` — a move order it never played — and was
+   * added up with the games that did. The two are different things to fix, and on the
+   * real account the transposed one was nineteen games of twenty.
+   */
+  route: RouteStep[]
+  /** For the games that reached no saved line at all. */
+  name?: string
+  /** The moves of the line they ended in, for when even the names do not say. */
+  moves?: string
   tally: EloTally
   onSelect?: () => void
 }
@@ -36,10 +49,12 @@ function tone(net: number): string {
  * 48%. The sum of what each game did to your rating is that cost, in the unit you
  * actually care about, so the list is sorted by it, worst first.
  *
- * **Each game counts once, at the deepest saved line it reached.** Summed over a subtree
- * instead, the Caro-Kann would always top the list for containing everything under it,
- * and the list would say which opening you play most rather than where it goes wrong.
- * The breakdown table below keeps the subtree totals for that question.
+ * **Each game counts once, under the route it took to the last saved line it reached.**
+ * Summed over a subtree instead, the Caro-Kann would always top the list for containing
+ * everything under it, and the list would say which opening you play most rather than
+ * where it goes wrong. And keyed by the destination alone, a transposition would be
+ * filed under a move order it never played. The breakdown table below keeps the subtree
+ * totals for the other question.
  *
  * Only inside one pool, because a rating only adds up inside its own — the panel says so
  * and offers the presses that get there rather than a sum that would mean nothing.
@@ -135,18 +150,22 @@ export default function EloPanel({
                 return (
                   <tr key={row.key} className="hover:bg-zinc-800/60 transition-colors">
                     <td className="px-5 py-2.5 min-w-0">
-                      {row.onSelect ? (
-                        <button
-                          onClick={row.onSelect}
-                          className="text-left text-zinc-100 hover:text-white hover:underline"
-                        >
-                          {row.name}
-                        </button>
+                      {row.route.length > 0 ? (
+                        row.onSelect ? (
+                          <button
+                            onClick={row.onSelect}
+                            className="text-left hover:underline decoration-zinc-600"
+                          >
+                            <OpeningRoute steps={row.route} className="text-zinc-100" />
+                          </button>
+                        ) : (
+                          <OpeningRoute steps={row.route} className="text-zinc-100" />
+                        )
                       ) : (
                         <span className="text-zinc-400">{row.name}</span>
                       )}
-                      {row.under && (
-                        <div className="text-[11px] text-zinc-600 truncate max-w-xs">{row.under}</div>
+                      {row.moves && (
+                        <div className="text-[11px] text-zinc-600 mt-0.5 font-mono">{row.moves}</div>
                       )}
                     </td>
                     <td

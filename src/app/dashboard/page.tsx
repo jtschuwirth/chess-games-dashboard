@@ -317,30 +317,51 @@ function DashboardBody({ userId }: { userId: string }) {
   }, [scoped, current, tree, positionKeys, patch, unclassifiedView, pool, changes])
 
   /**
-   * Each game at the deepest saved line it reached — the last arrival on its route — so
-   * a game is counted once and where it ended up rather than once per ancestor.
+   * Each game under the route it took to the last saved line it reached — the same
+   * route its own row in the list draws — so a game counts once, and a transposition is
+   * its own row rather than being filed under a move order it never played.
    */
   const eloRows = useMemo<EloRow[]>(() => {
     if (!pool) return []
 
-    const byLine = new Map<string, { node: OpeningNode | null; games: GameRecord[] }>()
+    const byRoute = new Map<
+      string,
+      { route: RouteStep[]; node: OpeningNode | null; played: boolean; games: GameRecord[] }
+    >()
     for (const game of scoped) {
-      const route = openingRoute(tree, game, positionKeys.get(game.id) ?? new Map())
-      const node = route.length > 0 ? route[route.length - 1].node : null
-      const key = node ? node.opening.id : UNCLASSIFIED_OPENING
-      const entry = byLine.get(key) ?? { node, games: [] }
+      const arrivals = openingRoute(tree, game, positionKeys.get(game.id) ?? new Map())
+      const last = arrivals.length > 0 ? arrivals[arrivals.length - 1] : null
+      const route = routeSteps(arrivals)
+      const key = last
+        ? route.map(step => (step.transposed ? '→' : '›') + step.name).join('') + '#' + last.node.opening.id
+        : UNCLASSIFIED_OPENING
+      const entry = byRoute.get(key) ?? {
+        route,
+        node: last?.node ?? null,
+        // whether the line it ended in was played in its own move order, which is what
+        // the Arrived filter asks of the line this row opens
+        played: last?.played ?? false,
+        games: [],
+      }
       entry.games.push(game)
-      byLine.set(key, entry)
+      byRoute.set(key, entry)
     }
 
-    const rows: EloRow[] = [...byLine.entries()].map(([key, { node, games: lineGames }]) => {
-      const above = node ? findPath(tree, node.opening.id).slice(0, -1) : []
+    const rows: EloRow[] = [...byRoute.entries()].map(([key, entry]) => {
+      const { node, played } = entry
       return {
         key,
-        name: node ? openingLabel(node.opening) : 'Not in a saved opening',
-        under: above.length > 0 ? above.map(entry => entry.opening.name).join(' › ') : undefined,
-        tally: eloTally(lineGames, changes),
-        onSelect: () => patch({ opening: key, arrival: null }),
+        route: entry.route,
+        name: node ? undefined : 'Not in a saved opening',
+        moves: node ? formatMoves(node.opening.moves) : undefined,
+        tally: eloTally(entry.games, changes),
+        // to the line, narrowed to how these games got there
+        onSelect: () =>
+          patch(
+            node
+              ? { opening: node.opening.id, arrival: played ? 'played' : 'transposed' }
+              : { opening: UNCLASSIFIED_OPENING, arrival: null },
+          ),
       }
     })
 

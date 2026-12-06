@@ -19,6 +19,8 @@ const SNAPSHOT = 'C:/Users/jtsch/Desktop/Chess/chess-games-dashboard/.analysis-s
 export interface Snapshot {
   pulledAt: number
   games: GameRecord[]
+  /** The saved opening lines, raw — run them through `normalizeOpening` before use. */
+  openings: unknown[]
 }
 
 /** Loads the snapshot and puts the account's own settings in force, as the app does. */
@@ -27,6 +29,7 @@ export function load(): Snapshot {
     pulledAt: number
     settings: unknown
     games: GameRecord[]
+    openings?: unknown[]
   }
 
   applySettings(normalizeSettings(raw.settings as never))
@@ -36,7 +39,7 @@ export function load(): Snapshot {
     game.analysis ? { ...game, analysis: normalizeAnalysis(game.analysis) } : game,
   )
 
-  return { pulledAt: raw.pulledAt, games }
+  return { pulledAt: raw.pulledAt, games, openings: raw.openings ?? [] }
 }
 
 export interface Filter {
