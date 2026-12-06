@@ -183,6 +183,12 @@ export function normalizeModelGame(raw: ModelGame): ModelGame {
       line && typeof line === 'object' && Array.isArray(line.moves)
         ? { ...emptyLine(), ...line }
         : emptyLine(),
+    /*
+      Read but never written: `modelGameBody` leaves it out, because the editor has no
+      copy of it and writing one back would be writing an old one. The drill is the only
+      thing that touches it, a key at a time with a merge.
+    */
+    ...(stored.drills && typeof stored.drills === 'object' ? { drills: stored.drills } : {}),
     createdAt: typeof stored.createdAt === 'number' ? stored.createdAt : 0,
     ...(typeof stored.updatedAt === 'number' ? { updatedAt: stored.updatedAt } : {}),
   }

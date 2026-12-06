@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import { getModelGames, saveModelGame } from '@/lib/firestore'
+import { modelDrill, recallLine, recallOf } from '@/lib/model-drill'
 import { commentedPlies } from '@/lib/pattern'
 import {
   emptyModelGame,
@@ -142,27 +143,50 @@ function ModelsBody({ userId }: { userId: string }) {
           {shown.map(game => {
             const comments = commentedPlies(game.line).size
             const moves = game.line.moves.length
+            const drill = modelDrill(game)
+            const recall = drill ? recallLine(recallOf(game, drill)) : undefined
 
             return (
-              <Link
+              <div
                 key={game.id}
-                href={`/models/${game.id}`}
                 className="flex items-center gap-3 px-4 py-3 bg-zinc-900 hover:bg-zinc-800 transition-colors"
               >
-                <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                <Link href={`/models/${game.id}`} className="min-w-0 flex-1 flex flex-col gap-0.5">
                   <span className="text-sm font-medium text-zinc-100">
                     {modelGameLabel(game)}
                   </span>
                   <span className="text-xs text-zinc-500 truncate">
                     {[modelGameMeta(game), game.description].filter(Boolean).join(' — ')}
                   </span>
-                </div>
+                </Link>
 
                 <span className="shrink-0 text-xs text-zinc-600 text-right">
                   {moves > 0 ? `${Math.ceil(moves / 2)} moves` : 'no moves'}
                   {comments > 0 ? ` · ${comments} commented` : ''}
+                  {/*
+                    Absent until the game has been drilled: a `0 of 18` on a game nobody
+                    has opened reads as a game you cannot remember, where the truth is
+                    that nobody has asked.
+                  */}
+                  {recall ? ` · ${recall}` : ''}
                 </span>
-              </Link>
+
+                {/*
+                  The row is a div with two links in it rather than one link with a link
+                  inside it, which is not a thing a browser will draw. Guessing the moves
+                  is the other thing you do with a model game, so it is on the row where
+                  they are side by side.
+                */}
+                {drill && (
+                  <Link
+                    href={`/models/${game.id}/drill`}
+                    title="Guess the moves from where the game is marked to start"
+                    className="shrink-0 text-xs px-2 py-1 rounded-lg border border-zinc-800 text-zinc-500 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
+                  >
+                    Recall
+                  </Link>
+                )}
+              </div>
             )
           })}
         </div>

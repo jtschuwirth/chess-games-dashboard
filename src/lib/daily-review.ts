@@ -20,9 +20,9 @@
  * why the estimate is written on every move rather than only the quiet ones.
  */
 import { standingOf, type Standing } from './bands'
-import { blamesAStep, FAILURE_IDS, FAILURE_LABEL, yourPlies } from './daily'
+import { blamesAStep, failureIds, failureLabel, yourPlies } from './daily'
 import { isFault } from './review'
-import type { DailyGame, GameRecord, MoveFailureId, MoveLog } from '@/types/chess'
+import type { DailyGame, GameRecord, MoveFailureId, MoveLog, MoveStep } from '@/types/chess'
 
 /**
  * Your estimate in the frame the stored analysis uses.
@@ -172,7 +172,10 @@ export interface FailureCount {
  * against a step, and letting it into the table would inflate whichever row happened to
  * be selected for it.
  */
-export function failureTally(logs: MoveLog[]): {
+export function failureTally(
+  steps: MoveStep[],
+  logs: MoveLog[],
+): {
   rows: FailureCount[]
   /** Moves filed as nothing the loop would have caught. */
   unavoidable: number
@@ -185,8 +188,9 @@ export function failureTally(logs: MoveLog[]): {
     counts.set(log.failed!, (counts.get(log.failed!) ?? 0) + 1)
   }
 
-  const rows = FAILURE_IDS.filter(id => (counts.get(id) ?? 0) > 0)
-    .map(id => ({ id, label: FAILURE_LABEL[id], count: counts.get(id) ?? 0 }))
+  const rows = failureIds(steps)
+    .filter(id => (counts.get(id) ?? 0) > 0)
+    .map(id => ({ id, label: failureLabel(steps, id), count: counts.get(id) ?? 0 }))
     .sort((a, b) => b.count - a.count)
 
   return {

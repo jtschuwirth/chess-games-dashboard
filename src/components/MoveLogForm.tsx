@@ -5,49 +5,55 @@ import { FilterGrid, FilterRow } from '@/components/FilterPanel'
 import {
   formatEvalGuess,
   parseEvalInput,
-  passesFor,
-  TECHNIQUE_POINTS,
+  stepGroups,
+  stepsFor,
+  stepTitle,
   techniqueLead,
+  VERDICT_WORD,
+  VERDICTS,
   withVerdict,
 } from '@/lib/daily'
-import { COLOR_LABEL, type Color, type MoveLog, type MoveStepId, type TechniqueVerdict } from '@/types/chess'
+import {
+  COLOR_LABEL,
+  type Color,
+  type MoveLog,
+  type MoveStep,
+  type MoveStepId,
+} from '@/types/chess'
 
 const INPUT =
   'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
-const VERDICTS: { verdict: TechniqueVerdict; label: string }[] = [
-  { verdict: 'white', label: 'White' },
-  { verdict: 'equal', label: 'equal' },
-  { verdict: 'black', label: 'Black' },
-]
-
 /**
  * The loop as a form: what you write before playing one move.
  *
- * It renders the same `METHOD_PASSES` table the method page draws, so the questions
- * cannot differ between the screen that teaches the procedure and the screen that asks
- * it of you — and a fifth question arrives in both at once.
+ * It asks the same step documents the method page draws, so the questions cannot differ
+ * between the screen that teaches the procedure and the screen that asks it of you — and
+ * a step you add, reword or reorder arrives in both at once, with nothing deployed.
  *
- * **The gate is a control rather than a note**, and it is what makes filling this in
- * the same act as running the method: answering *yes, something concrete* takes the
- * evaluation pass off the form, because there was nothing quiet to evaluate. Answering
- * *no* puts it back.
+ * **A gate is a control rather than a note**, and it is what makes filling this in the
+ * same act as running the method: answering *yes, something concrete* takes the steps
+ * marked `quiet` off the form, because there was nothing quiet to read. Answering *no*
+ * puts them back. Book is the other branch, and it is nearly terminal — a prepared move
+ * leaves only whatever you marked `always`, which should be the check that it survives
+ * their reply.
  *
- * **The evaluation is asked last, at the head of Pass 3.** It sat at the top of the form,
- * which asked for a number before anything had been read — and a number written first is
- * a guess the reading then has to argue with. It comes after either branch, once the
- * position has been taken apart, and before the blunder check, which is about the move
- * rather than the position.
+ * Where each question sits is yours too: the evaluation is a step like the rest, so
+ * putting it at the end — after the position has been read rather than before — is a
+ * matter of its `order` rather than of this file.
  */
 export default function MoveLogForm({
+  steps,
   log,
   color,
   inBook,
   onBook,
   onChange,
 }: {
+  /** The loop as it stands, in the order it is asked. */
+  steps: MoveStep[]
   log: MoveLog
-  /** Your side, so the technique can say which lead is yours to press. */
+  /** Your side, so a chips step can say which lead is yours to press. */
   color: Color
   /** Whether your preparation still covers this move. */
   inBook: boolean
@@ -55,9 +61,8 @@ export default function MoveLogForm({
   onBook: (out: boolean) => void
   onChange: (update: (current: MoveLog) => MoveLog) => void
 }) {
-  const passes = passesFor(log.concrete, inBook)
-  const mine = techniqueLead(log.technique, color)
-  const theirs = techniqueLead(log.technique, color === 'white' ? 'black' : 'white')
+  const asked = stepsFor(steps, log.concrete, inBook)
+  const groups = stepGroups(asked)
 
   function setAnswer(id: MoveStepId, text: string) {
     onChange(current => {
@@ -70,20 +75,26 @@ export default function MoveLogForm({
     })
   }
 
-  /** The five points as rows of chips, and what they add up to under them. */
-  function renderTechnique() {
+  /** The step's points as rows of chips, and what they add up to under them. */
+  function renderPoints(step: MoveStep) {
+    const verdicts = log.verdicts?.[step.id]
+    const mine = techniqueLead(step, verdicts, color)
+    const theirs = techniqueLead(step, verdicts, color === 'white' ? 'black' : 'white')
+
     return (
       <div className="flex flex-col gap-2">
         <FilterGrid>
-          {TECHNIQUE_POINTS.map((point, index) => (
+          {(step.points ?? []).map((point, index) => (
             <FilterRow key={point.id} label={`${index + 1}. ${point.label}`}>
-              {VERDICTS.map(({ verdict, label }) => (
+              {VERDICTS.map(verdict => (
                 <Chip
                   key={verdict}
-                  active={log.technique?.[point.id] === verdict}
-                  onClick={() => onChange(current => withVerdict(current, point.id, verdict))}
+                  active={verdicts?.[point.id] === verdict}
+                  onClick={() =>
+                    onChange(current => withVerdict(current, step.id, point.id, verdict))
+                  }
                 >
-                  {label}
+                  {verdict === 'equal' ? 'equal' : VERDICT_WORD[verdict]}
                 </Chip>
               ))}
             </FilterRow>
@@ -121,7 +132,7 @@ export default function MoveLogForm({
     )
   }
 
-  /** The number and the line it is the value of — asked once the reading is done. */
+  /** The number and the line it is the value of. */
   function renderEvaluation() {
     return (
       <div className="flex flex-wrap items-end gap-4">
@@ -160,6 +171,28 @@ export default function MoveLogForm({
     )
   }
 
+  /** A gate: the branch, drawn where it is answered. */
+  function renderGate() {
+    return (
+      <div className="flex items-center gap-2 flex-wrap pt-1">
+        <Chip
+          active={log.concrete}
+          onClick={() => onChange(current => ({ ...current, concrete: true }))}
+          title="Something concrete turned up — the steps marked quiet are not asked"
+        >
+          yes
+        </Chip>
+        <Chip
+          active={!log.concrete}
+          onClick={() => onChange(current => ({ ...current, concrete: false }))}
+          title="Quiet — the steps marked quiet are asked"
+        >
+          no, it is quiet
+        </Chip>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-5">
       {/*
@@ -167,7 +200,7 @@ export default function MoveLogForm({
         rest of the game and you are not deciding it again on every move. It stays
         pressable because a mispress has to be undoable from the move it was made on.
       */}
-      {!inBook && (
+      {!inBook ? (
         <div className="flex flex-wrap items-end justify-between gap-4">
           <p className="text-xs text-zinc-600">
             Past your preparation.{' '}
@@ -202,94 +235,69 @@ export default function MoveLogForm({
             />
           </label>
         </div>
+      ) : (
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs text-zinc-500">Still in your preparation?</span>
+          <Chip active onClick={() => onBook(false)} title="Still book">
+            yes
+          </Chip>
+          <Chip
+            active={false}
+            onClick={() => onBook(true)}
+            title="This is the move your preparation ran out at"
+          >
+            no, it runs out here
+          </Chip>
+        </div>
       )}
 
-      {passes.map(pass => (
-        <div key={pass.id} className={`border-l-2 ${pass.border} pl-4 flex flex-col gap-3`}>
-          <div className="flex items-baseline gap-2 flex-wrap">
-            <span className={`text-xs font-mono ${pass.tone}`}>Pass {pass.number}</span>
-            <span className="text-sm font-semibold text-zinc-100">{pass.title}</span>
-          </div>
+      {asked.length === 0 && (
+        <p className="text-sm text-zinc-500">
+          Nothing is asked of this move. {inBook ? 'Every step is off in book.' : ''}
+        </p>
+      )}
 
-          {/*
-            Not in book: there you are recalling a move rather than judging a position,
-            and a number written to fill a box would be scored by the post-mortem as an
-            opinion you never held.
-          */}
-          {pass.evaluates && !inBook && renderEvaluation()}
+      {groups.map((group, position) => (
+        <div
+          key={`${group.name}:${position}`}
+          className="border-l-2 border-zinc-800 pl-4 flex flex-col gap-3"
+        >
+          {group.name.length > 0 && (
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="text-xs font-mono text-zinc-500">{position + 1}</span>
+              <span className="text-sm font-semibold text-zinc-100">{group.name}</span>
+            </div>
+          )}
 
-          {pass.steps.map(step => (
+          {group.steps.map(step => (
             <div key={step.id} className="flex flex-col gap-1.5">
               <label className="text-xs text-zinc-300" htmlFor={`${log.ply}-${step.id}`}>
-                {step.label}
+                {stepTitle(step)}
               </label>
-              {step.id === 'technique' && renderTechnique()}
+
+              {step.kind === 'chips' && renderPoints(step)}
+              {/*
+                Not in book: there you are recalling a move rather than judging a
+                position, and a number written to fill a box would be scored by the
+                post-mortem as an opinion you never held.
+              */}
+              {step.kind === 'eval' && !inBook && renderEvaluation()}
+              {step.kind === 'gate' && renderGate()}
+
               <textarea
                 id={`${log.ply}-${step.id}`}
                 value={log.answers[step.id] ?? ''}
                 onChange={event => setAnswer(step.id, event.target.value)}
-                rows={step.id === 'technique' ? 2 : step.checklist ? 3 : 2}
+                rows={step.kind === 'text' && step.checklist ? 3 : 2}
                 placeholder={step.prompt}
                 className={`${INPUT} resize-y`}
               />
-              {/* the technique's checklist is the five rows above it */}
-              {step.checklist && step.id !== 'technique' && (
+              {/* a chips step's checklist is the rows above it */}
+              {step.checklist && step.kind !== 'chips' && (
                 <p className="text-[11px] text-zinc-600">{step.checklist.join(' · ')}</p>
               )}
             </div>
           ))}
-
-          {/*
-            The book gate, at the foot of Pass 0 where it is answered. It is terminal:
-            a move your preparation decided takes the burger and the evaluation off the
-            form entirely, leaving the line you are in and the check that it still
-            survives their reply.
-          */}
-          {pass.id === 'book' && (
-            <div className="flex items-center gap-2 flex-wrap pt-1">
-              <span className="text-xs text-zinc-500">Still in your preparation?</span>
-              <Chip
-                active
-                onClick={() => onBook(false)}
-                title="Still book — the burger and the evaluation are not asked"
-              >
-                yes
-              </Chip>
-              <Chip
-                active={false}
-                onClick={() => onBook(true)}
-                title="This is the move your preparation ran out at"
-              >
-                no, it runs out here
-              </Chip>
-            </div>
-          )}
-
-          {/*
-            The gate is drawn at the foot of Pass 1, where it is answered: the candidates
-            are directly above it and the answer decides whether Pass 2 follows.
-          */}
-          {pass.id === 'burger' && (
-            <div className="flex items-center gap-2 flex-wrap pt-1">
-              <span className="text-xs text-zinc-500">
-                Anything concrete that survives their best reply?
-              </span>
-              <Chip
-                active={log.concrete}
-                onClick={() => onChange(current => ({ ...current, concrete: true }))}
-                title="Something concrete turned up — the evaluation pass is not asked"
-              >
-                yes
-              </Chip>
-              <Chip
-                active={!log.concrete}
-                onClick={() => onChange(current => ({ ...current, concrete: false }))}
-                title="Quiet — the evaluation pass is asked"
-              >
-                no, it is quiet
-              </Chip>
-            </div>
-          )}
         </div>
       ))}
     </div>

@@ -1,75 +1,84 @@
 'use client'
 
-import { METHOD_PASSES } from '@/lib/daily'
+import Link from 'next/link'
+import { MOVE_STEP_WHEN, stepGroups, stepTitle } from '@/lib/daily'
+import type { MoveStep } from '@/types/chess'
 
 /**
- * The move loop, written out.
+ * The move loop, written out — your loop, read off the step documents.
  *
- * It renders `METHOD_PASSES` rather than describing it, the rule the transition table
- * and the game-shape panel already follow: an explanation written separately explains
- * what the method used to be. A step added to the table appears here and in the form at
- * the same moment, which is the only way the two can be trusted to agree.
+ * It renders the steps rather than describing them, the rule the transition table and the
+ * game-shape panel already follow: an explanation written separately explains what the
+ * method used to be. The form asks the same documents, so a step you reword is reworded
+ * on both at once, which is the only way the two can be trusted to agree.
  *
- * The gate between Pass 1 and Pass 2 is drawn as its own row because it is the one
- * branch in the whole procedure, and reading the passes as a straight list of four
- * hides exactly the thing worth internalising.
+ * A step whose condition is not `always` says so on its own row, because the branches are
+ * the one thing worth internalising about the procedure and reading it as a straight list
+ * hides them.
  */
-export default function MethodCard() {
+export default function MethodCard({
+  steps,
+  editHref,
+}: {
+  steps: MoveStep[]
+  editHref?: string
+}) {
+  if (steps.length === 0) {
+    return (
+      <p className="text-sm text-zinc-500 max-w-xl">
+        There is no loop yet.{' '}
+        {editHref ? (
+          <Link href={editHref} className="text-zinc-300 underline">
+            Write the steps
+          </Link>
+        ) : (
+          'Write the steps'
+        )}
+        , or start from the method the app shipped with and change it from there.
+      </p>
+    )
+  }
+
+  const groups = stepGroups(steps)
+
   return (
     <div className="flex flex-col gap-3">
-      {METHOD_PASSES.map(pass => (
-        <div key={pass.id} className="flex flex-col gap-2">
-          {pass.gate && (
-            <div className="flex items-center gap-2 text-xs text-zinc-500 py-1">
-              <span className="h-px w-4 shrink-0 bg-zinc-800" />
-              <span className="min-w-0">{pass.gate}</span>
-              <span className="h-px flex-1 bg-zinc-800" />
+      {groups.map((group, position) => (
+        <div
+          key={`${group.name}:${position}`}
+          className="border-l-2 border-zinc-800 pl-4 flex flex-col gap-2"
+        >
+          {group.name.length > 0 && (
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="text-xs font-mono text-zinc-500">{position + 1}</span>
+              <span className="text-sm font-semibold text-zinc-100">{group.name}</span>
             </div>
           )}
 
-          <div className={`border-l-2 ${pass.border} pl-4 flex flex-col gap-2`}>
-            <div className="flex items-baseline gap-2 flex-wrap">
-              <span className={`text-xs font-mono ${pass.tone}`}>Pass {pass.number}</span>
-              <span className="text-sm font-semibold text-zinc-100">{pass.title}</span>
-              {pass.branch === 'quiet' && (
-                <span className="text-[10px] uppercase tracking-wide text-zinc-500">
-                  quiet positions only
+          <ol className="flex flex-col gap-1.5">
+            {group.steps.map((step, index) => (
+              <li key={step.id} className="text-xs text-zinc-300 flex gap-2">
+                <span className="text-zinc-600 font-mono shrink-0">
+                  {position + 1}.{index + 1}
                 </span>
-              )}
-            </div>
-
-            <p className="text-xs text-zinc-500 max-w-2xl">{pass.summary}</p>
-
-            <ol className="flex flex-col gap-1.5">
-              {pass.evaluates && (
-                <li className="text-xs text-zinc-300 flex gap-2">
-                  <span className="text-zinc-600 font-mono shrink-0">{pass.number}.1</span>
-                  <span className="min-w-0">
-                    What is it worth?
+                <span className="min-w-0">
+                  {stepTitle(step)}
+                  {step.when !== 'always' && (
+                    <span className="text-zinc-500"> · {MOVE_STEP_WHEN[step.when]}</span>
+                  )}
+                  {step.kind === 'chips' && step.points && step.points.length > 0 && (
                     <span className="text-zinc-600">
                       {' '}
-                      — from White&rsquo;s side, and the line that value is the value of, so
-                      a disagreement with the engine can be told apart: a line missed or a
-                      position misjudged · not asked in book
+                      — {step.points.map(point => point.label.toLowerCase()).join(' · ')}
                     </span>
-                  </span>
-                </li>
-              )}
-              {pass.steps.map((step, index) => (
-                <li key={step.id} className="text-xs text-zinc-300 flex gap-2">
-                  <span className="text-zinc-600 font-mono shrink-0">
-                    {pass.number}.{index + 1 + (pass.evaluates ? 1 : 0)}
-                  </span>
-                  <span className="min-w-0">
-                    {step.label}
-                    {step.checklist && (
-                      <span className="text-zinc-600"> — {step.checklist.join(' · ')}</span>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </div>
+                  )}
+                  {step.checklist && (
+                    <span className="text-zinc-600"> — {step.checklist.join(' · ')}</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ol>
         </div>
       ))}
     </div>

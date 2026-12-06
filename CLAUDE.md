@@ -54,6 +54,10 @@ the patterns those studies are made of, and the model games showing them played.
    what the game was about — plus where the board opens, set by standing on the move you
    mean. They are reference material rather than your record, so they are their own
    collection and nothing counting your games can see them.
+   Each one also opens as a **drill**: from the move it is marked to start on, every move
+   of your side is asked for one at a time and theirs are played from the game. A wrong
+   guess is shown and the game carries on, so what the record says is *where* a game stops
+   being remembered — the moves you keep missing, listed on the game's own page.
 6. `/dashboard` — results, openings, clock and rating; what went wrong moved to
    `/mistakes`, which the page links to carrying the slice. Sync games sits at the top, folded, so bringing in new games does not
    mean leaving the page. The Opening dropdown picks "All games", any saved line, or "Not in a saved
@@ -133,15 +137,18 @@ the patterns those studies are made of, and the model games showing them played.
    this handout and not that chapter is what you want drilled.
 12. `/daily` — a game played at three days a move, with the thinking written down as it
    happens. A game is an opponent, a colour and a board you enter the moves on; standing
-   in a position where it is your turn, the **move loop** is asked of you step by step —
-   the book pass, the burger in its own three steps (material, the threats, the
-   candidates), and, *only* when the burger came back with nothing concrete, Azel Chua's
-   **evaluation technique** — material, king safety, piece activity, centre control and
-   pawn structure, each judged equal or better for one side, ranked in that order, and
-   then the candidates that press the highest lead. Then, either way, the commit pass:
-   what you think the position is worth and the line that figure is the value of, asked
-   only once the position has been read, and the blunder check. The loop itself is on the page, folded, so it can be read while it is being
-   run.
+   in a position where it is your turn, the **move loop** is asked of you step by step.
+   The loop is **yours**, written at `/daily/steps`: each step is its own document — the
+   question, what goes in the box, the checklist under it, the group it reads under and
+   where it sits — so rewording one rewords it on the form, on the method card and in the
+   post-mortem's vocabulary at once, with nothing deployed. What stays in code is the four
+   kinds of step (a written answer, the **gate**, the **evaluation** with the line it is
+   the value of, and a few named **points** judged for one side or the other) and the two
+   branches: in book most of the loop is off, and the steps you marked *only when quiet*
+   are asked only where the gate came back no. An account with no loop can start from the
+   method the app shipped with — the book pass, Azel Chua's burger in three steps, his five
+   evaluation points for a quiet position, the commit pass — and change it from there. The
+   loop is on the page, folded, so it can be read while it is being run.
    Once it is over, the **post-mortem** brings it in as an ordinary game, reads the
    engine's own numbers off it and says two things: how far out your estimates were,
    split by whether you called the position quiet, and which moves want explaining —
@@ -185,6 +192,7 @@ src/
 │   ├── studies/templates/page.tsx # The sections a study can be made of
 │   ├── models/page.tsx         # Model games: the list, and a pasted PGN
 │   ├── models/[id]/page.tsx    # One model game: the board and the commentary
+│   ├── models/[id]/drill/page.tsx # Guess the next move, from the marked start
 │   ├── patterns/page.tsx       # Thematic patterns: list + create
 │   ├── patterns/drill/page.tsx # Does the pattern still work here?
 │   ├── guides/page.tsx         # Exercise guides: list + create
@@ -195,6 +203,7 @@ src/
 │   ├── plans/[id]/page.tsx     # One plan: weeks, days, tasks, notes, that day's games
 │   ├── daily/page.tsx          # Daily games: the list, and the move loop written out
 │   ├── daily/[id]/page.tsx     # One game: the board, and the loop asked move by move
+│   ├── daily/steps/page.tsx    # The loop: the steps it is made of, as documents
 │   ├── learn/page.tsx          # Drill over the reviewed positions
 │   └── api/
 │       ├── chesscom/games/route.ts
@@ -252,6 +261,7 @@ src/
 │   ├── studies.ts              # the study document: tags, the links, the panels
 │   ├── study-sections.ts       # the section kinds, and the section you set up
 │   ├── model-game.ts           # a game somebody else played: headers, commentary, plies
+│   ├── model-drill.ts          # guess the next move: the deal, and what is remembered
 │   ├── movetree.ts             # the branch model: one tree behind every board
 │   ├── game-tree.ts            # a game's played moves, variations and proposals as one tree
 │   ├── draft.ts                # anything edited and not yet saved, kept on the device
@@ -264,7 +274,7 @@ src/
 │   ├── tags.ts                 # your own tag vocabulary: groups, stable ids, display names
 │   ├── upload.ts               # a pasted PGN turned into ordinary game documents
 │   ├── accuracy.ts             # centipawn loss over time, mistakes by think time
-│   ├── daily.ts                # the move loop: the passes, a log, the stored game
+│   ├── daily.ts                # the move loop: the step document, a log, the stored game
 │   ├── daily-review.ts         # a finished game against the engine, filed by step
 │   ├── days.ts                 # day keys, the 6am rule, calendar arithmetic
 │   ├── plan.ts                 # study plans: weeks, dates, counted tasks, progress
@@ -1566,6 +1576,64 @@ src/
   other end — which is why it saved at once rather than with the study. A pattern has no
   field naming a study, so a study holds `patternIds` and it saves with everything else on
   the page. The rule is the same either way: one answer in one place.
+
+- **A model game is drilled from the move it is marked to start on.** A game is kept
+  because of what it shows, and the way you find out whether you actually have it is to be
+  put back in the position and asked what was played. `startPly` is where its author
+  pointed the board and therefore the position the game is kept *for*, so that is where
+  the drill deals from — opening at move one would spend the first fifteen questions on an
+  opening you already play.
+
+  **A wrong guess does not end the run**, and that is the one place this differs from the
+  pattern drill's line card. That one stops at the first miss, which is right for a
+  four-move idea you either know or do not. A model game is forty moves, and stopping at
+  the first would measure the first gap and leave everything after it unmeasured for ever.
+  So the move is shown, it goes down as a miss, and the game carries on — which is what
+  makes the record worth having: it says *where* a game stops being remembered, not
+  whether you got to the end of it.
+
+  **A right answer with nothing written on it simply moves on.** The pause exists to show
+  you something, and pausing on every move of a forty-move game to say "right" is forty
+  presses for nothing. A miss always pauses, and so does a move carrying a comment,
+  because the commentary is the reason the game is kept and the moment it is worth reading
+  is the one right after you have been asked for that move.
+
+  **The record is per ply, in `drills` on the game**, keyed by the move's own ply — the
+  shape `drills` already takes on a game and on a guide, where a `merge` write on a map
+  field merges keys, so one answered move never clears the rest and a run you abandon half
+  way still counts for the moves you did answer. `saveModelDrill` writes the one key,
+  deliberately not `updateModelGame`, which takes a whole body: the editor has no copy of
+  `drills`, so `modelGameBody` leaves it out and `normalizeModelGame` reads it. That
+  `updateModelGame` was a plain `setDoc` is a bug this found rather than introduced — it
+  would have erased every record the next time anything on the game was saved, which is
+  exactly what `updateGuide` was once doing to a sheet's drills. It is a merge write now.
+
+  **Everything the page reports is derived from those records.** `runs` is the number of
+  attempts at the **first move you are asked for**, because reaching that move is what
+  starting a run means — a figure that costs nothing and cannot disagree with the records
+  it is read from, where a stored counter could. `found` is over every attempt at every
+  move, so it is your record on this game rather than your score last Tuesday, and
+  `lastFound` is the figure you want right after a run. `weakMoves` ranks only the moves
+  that have actually been asked, since a move nobody has put to you is not a gap, and a
+  move missed **last time** leads the ones merely missed sometimes — the drill's own rule,
+  because six right and one wrong reads the same whichever order they came in.
+
+  **There is no `due`, and that is deliberate**: the unit being scheduled is the game, not
+  the move. You sit down and play a game through; you do not meet its 23rd move on its own.
+  So the record is the measurement and nothing else, and what to drill next is read off it
+  rather than written into it — the rule the whole analysis layer follows.
+
+  **The board is derived from how far you have got**, so a wrong move never has to be
+  unwound: the next render draws what has been shown, or the whole game once the run is
+  over. The run itself is state **matched by key** — the game, the round and
+  `drill.start` — rather than reset in an effect, which would be a synchronous `setState`
+  in one: the drill is not known until the game has been read, so there is no initial
+  value to compute at mount. A state whose key is not the current run's is never read, so
+  nothing of the last run's can survive into the next, and re-pasting the PGN starts a
+  fresh run rather than leaving the board half way through a game whose moves have changed.
+
+  `MoveTreeBoard` draws it with `edits={false}`, for the reason the pattern drill needed
+  that switch: *remove this move* would offer to delete the thing being asked for.
 
 - **Model games are their own collection, and that is the whole decision.** They are not
   `GameRecord`s with `source: 'upload'`, because an uploaded game is **yours** — `any`
@@ -3763,13 +3831,54 @@ src/
   Measured against the whole account rather than guessed: 1,156 games through the rule in
   3ms, inside the memo the breakdown already lives in.
 
-- **The move loop is a table, and the form branches where the method branches.**
-  `METHOD_PASSES` in `lib/daily.ts` holds the four passes and their steps; `MethodCard`
-  renders it and `MoveLogForm` asks it, the rule `TRANSITIONS` and `ESSENTIALS_SECTIONS`
-  already follow — a step cannot be asked on the form and missing from the screen that
-  teaches the procedure.
+- **The move loop is a set of documents, and the form branches where the method
+  branches.** It was a table in `lib/daily.ts` — four passes of named steps, each with
+  its label, its prompt and its checklist — which is the right answer exactly once, for
+  the method as it stood the week it was written. It was rewritten three times in as many
+  months, every time as a deploy for a matter of procedure: Aagaard's three questions
+  became Silman's, which became Azel Chua's five points, and the burger's four steps
+  became three. None of that is code.
 
-  The method is Azel Chua's burger **in the three steps the technique has** — count the
+  So a step is a document in `moveSteps`: the question, what goes in the box, the
+  checklist, the group it reads under and its `order`. Read at the point of display and
+  stored nowhere else, so rewording one rewords it on the form, on `MethodCard` and in the
+  post-mortem's own vocabulary at once — the section template's bargain, for the same
+  reason. `MethodCard` and `MoveLogForm` both render the same documents, which is the rule
+  `TRANSITIONS` and `ESSENTIALS_SECTIONS` already follow one level down: a step cannot be
+  asked on the form and missing from the screen that teaches the procedure.
+
+  **What stays in code is `MoveStepKind`**, and it is short because each entry is a
+  different box and a different reading: a written answer, the **gate** that branches the
+  loop, the **evaluation** with the line it is the value of, and a list of named **points**
+  each judged for one side. A step you cannot file under one of them is usually two steps.
+  Everything above that — how many there are, what they ask, what order they come in,
+  which group they read as — is yours.
+
+  **The groups are derived rather than stored**, the rule `studyTagsIn` and
+  `timeControlsIn` already follow: consecutive steps sharing a name read under one
+  heading, so naming a group is the whole of making one and there is no list to keep in
+  step with the steps that name it.
+
+  **A step's id is minted once and its wording is not**, which is the tag vocabulary's
+  split and is what makes any of this safe: a move filed under a step keeps its filing
+  through every rewording, and a count is only comparable across months if the thing
+  counted stays the same thing. A filing naming a step you have since removed reads as
+  *a step the loop no longer has* rather than vanishing, and `readFailure` drops it from
+  the tally rather than inventing a row for it.
+
+  **There is no legacy shape to read forward**, because there was nothing to read it
+  forward *to*: the stored steps are the vocabulary now, so a log written against the old
+  hardcoded ids names steps no document holds. Prod held no daily games when this landed,
+  which is the only reason it could be done this way — and it is why `normalizeLog` keeps
+  an answer whose step it does not recognise rather than dropping it: a step may be coming
+  back, and the screens read by step, so an orphan answer is simply not drawn.
+
+  `STARTER_STEPS` is the method as it stood when the loop became documents, offered on an
+  empty collection rather than written on first load — seeding somebody's own collection
+  unasked is a write nobody pressed, and it is a starting point rather than the answer,
+  which is the whole reason these are documents.
+
+  The method it starts from is Azel Chua's burger **in the three steps the technique has** — count the
   material and name the imbalance, read the existing and potential threats, find the
   candidates worth calculating — with three things around it. A **book** pass in front,
   because a move already decided is not a move to think about, and because a deviation
@@ -3824,41 +3933,33 @@ src/
   ranks it against four other things. The burger's step lost Silman's imbalance
   checklist, which had been there only so that the quiet pass could open with it done.
 
-  **The evaluation moved to the end.** It sat at the top of the form, which asked for a
-  number before anything had been read — and a number written first is a guess the
-  reading then argues with, where the point is that the number comes *out* of the
-  reading. It is the first thing in Pass 3 now (`evaluates` on the pass), after either
-  branch and before the blunder check, which is about the move rather than the position.
+  **The evaluation is last, and that is now a matter of its `order` rather than of a
+  file.** It sat at the top of the form, which asked for a number before anything had been
+  read — and a number written first is a guess the reading then argues with, where the
+  point is that the number comes *out* of the reading. So the starter set puts it after
+  either branch and before the blunder check, which is about the move rather than the
+  position; moving it is a press on the steps page.
 
-  **Nine step ids retired, and four of them are read forward.** `goal` is `material` and
-  both halves of the old motif question are `threats` — the same questions renamed, so an
-  answer under the old id is an answer to the new one, and the two halves are joined
-  rather than one of them silently winning. Aagaard's three are not Silman's three, so
-  `weaknesses`, `worst-piece` and `their-plan` retire with nothing to carry them onto and
-  an answer under one is dropped rather than filed under a question it does not answer.
-  Silman's last question — *is it achievable, and what is the move* — is the one the
-  technique's candidates now answer, so `plan-choice` reads forward onto `lead`; `side`
-  and `fantasy` are not questions the five points ask and are dropped.
-  `readFailure` applies the same map to a stored filing, so a move filed under a renamed
-  step keeps its row in the tally and one filed under a retired step reads as unfiled.
+  **The gate is a control, not a note.** Answering *yes, something concrete* takes every
+  step marked `quiet` off the form, because there was nothing quiet to read; answering
+  *no* puts them back. That is what keeps filling the form and running the loop the same
+  act, instead of every box and a rule about which half to skip. It is a `gate` step
+  standing where it is answered, so the branch is part of the loop rather than part of
+  whatever screen draws it — and **there is one**, because the method has one branch:
+  `concrete` is one field on the log, which is also what the post-mortem's calibration
+  split is read off.
 
-  **The gates are controls, not notes.** Answering *yes, something concrete* takes the
-  evaluation pass off the form, because there was nothing quiet to evaluate; answering *no*
-  puts it back. That is what keeps filling the form and running the loop the same act,
-  instead of every box and a rule about which half to skip. Each gate is a `gate`
-  line on the pass it stands in front of, so the branches are part of the method's own
-  table rather than part of whatever screen draws it.
-
-- **Book is a gate too, and it is terminal.** It was a pass like the others, so a
-  repertoire move opened ten boxes — asking what you are playing for and what their
+- **Book is the other branch, and it is nearly terminal.** It was a pass like the others,
+  so a repertoire move opened ten boxes — asking what you are playing for and what their
   threats are about a move you are not choosing. That is the kind of question that gets
   answered "as usual" four times and then stops being read, which costs you the one
   question on the form that was worth asking.
 
-  In book, the form is the line you are in and the check that it survives their reply.
-  **The commit check stays**, and that is the design rather than an oversight: playing a
-  prepared move blind is exactly how a prepared line gets walked into, and it is the
-  whole reason book is a pass at all rather than a reflex. The evaluation is not asked
+  In book, the form is whatever you marked `book` and whatever you marked `always` —
+  which in the starter set is the line you are in and the check that it survives their
+  reply. **The commit check stays**, and that is the design rather than an oversight:
+  playing a prepared move blind is exactly how a prepared line gets walked into, and it is
+  the whole reason book is a pass at all rather than a reflex. The evaluation is not asked
   either — you are recalling a move, not judging a position, and a number written to
   fill a box would be scored by the post-mortem as an opinion you never held.
 
@@ -3873,10 +3974,10 @@ src/
 - **The steps are the failure vocabulary, which is the whole reason the loop is
   recorded.** Without a per-step artefact a post-mortem can only say the move was bad,
   and "the method did not work" trains nothing. With one, a mistake is filed under the
-  step that should have caught it — `their-motifs`, `candidates`, `blunder-check` — and
-  that is a row that can be counted over months by machinery this app already has: the
-  tag vocabulary is groups of stable ids with display names, and the mistakes dashboard
-  already adds them up.
+  step that should have caught it — the candidates step, the blunder check — and that is a
+  row that can be counted over months by machinery this app already has: the tag
+  vocabulary is stable ids with display names, which is exactly what a step document is,
+  and the mistakes dashboard already adds them up.
 
 - **The eval estimate is written on every move, and it is the value of a line.** It is
   the one field that scores against the engine with no interpretation at all — a number

@@ -9,14 +9,17 @@ import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell
 import Panel from '@/components/Section'
 import { dailyProgress } from '@/lib/daily'
 import { allLogs, failureTally } from '@/lib/daily-review'
-import { getDailyGames, saveDailyGame } from '@/lib/firestore'
-import type { Color, DailyGame } from '@/types/chess'
+import { getDailyGames, getMoveSteps, saveDailyGame } from '@/lib/firestore'
+import { withFrom } from '@/lib/nav'
+import type { Color, DailyGame, MoveStep } from '@/types/chess'
 
 const INPUT =
   'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 function DailyBody({ userId }: { userId: string }) {
   const [games, setGames] = useState<DailyGame[] | null>(null)
+  /** The loop as it stands — the steps every game on this page is played through. */
+  const [steps, setSteps] = useState<MoveStep[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [opponent, setOpponent] = useState('')
@@ -27,9 +30,10 @@ function DailyBody({ userId }: { userId: string }) {
 
   const load = useCallback(
     () =>
-      getDailyGames(userId)
-        .then(loaded => {
+      Promise.all([getDailyGames(userId), getMoveSteps(userId)])
+        .then(([loaded, loop]) => {
           setGames(loaded)
+          setSteps(loop)
           setLoadError(null)
         })
         .catch(caught => setLoadError(errorText(caught, 'Could not load your daily games.'))),
@@ -69,10 +73,10 @@ function DailyBody({ userId }: { userId: string }) {
   }
 
   if (loadError) return <LoadError message={loadError} onRetry={load} />
-  if (!games) return <Spinner />
+  if (!games || !steps) return <Spinner />
 
   const playing = games.filter(game => !game.finished)
-  const tally = failureTally(allLogs(games))
+  const tally = failureTally(steps, allLogs(games))
 
   return (
     <div className="flex flex-col gap-5">
@@ -226,8 +230,21 @@ function DailyBody({ userId }: { userId: string }) {
         here to read: a procedure you are trying to internalise is worth meeting every
         time you come to play, and it folds away once it is in your head.
       */}
-      <Panel id="daily-method" title="The move loop" startFolded={playing.length > 0}>
-        <MethodCard />
+      <Panel
+        id="daily-method"
+        title="The move loop"
+        meta={`${steps.length} step${steps.length === 1 ? '' : 's'}`}
+        startFolded={playing.length > 0}
+        actions={
+          <Link
+            href={withFrom('/daily/steps', '/daily')}
+            className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
+          >
+            Edit the steps →
+          </Link>
+        }
+      >
+        <MethodCard steps={steps} editHref={withFrom('/daily/steps', '/daily')} />
       </Panel>
     </div>
   )

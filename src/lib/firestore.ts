@@ -32,7 +32,7 @@ import {
 import { applyTagGroups, normalizeTagGroups, type TagGroup } from './tags'
 import { normalizePlan } from './plan'
 import { normalizeGuide } from './exercise'
-import { normalizeDailyGame } from './daily'
+import { moveStepBody, normalizeDailyGame, normalizeMoveStep, sortSteps } from './daily'
 import { normalizeStudyRecord, studyRecordBody } from './studies'
 import { normalizeSectionTemplate, sectionTemplateBody } from './study-sections'
 import { modelGameBody, normalizeModelGame } from './model-game'
@@ -59,6 +59,8 @@ import type {
   NewModelGame,
   NewStudyPlan,
   NewStudyRecord,
+  MoveStep,
+  NewMoveStep,
   NewStudySectionTemplate,
   OpeningLine,
   PatternDrillStat,
@@ -993,6 +995,56 @@ export async function deleteStudyRecord(userId: string, studyId: string): Promis
  * each other's. A section's title and hint are read at the point of display, so renaming
  * one renames it on every study already carrying it with nothing rewritten.
  */
+const MOVE_STEPS = 'moveSteps'
+
+/**
+ * The steps of the move loop, in the order they are asked.
+ *
+ * `{ fresh: true }`, like the studies and the section templates: a step is written on one
+ * device and read on another, and a cached copy of the loop would ask a question you have
+ * just reworded. There are a handful of them, so a fresh read costs almost nothing.
+ */
+export async function getMoveSteps(
+  userId: string,
+  options?: ReadOptions,
+): Promise<MoveStep[]> {
+  const ref = collection(db, 'users', userId, MOVE_STEPS)
+  const snapshot = await readDocs(query(ref, orderBy('order')), { fresh: true, ...options })
+  return sortSteps(
+    snapshot.docs
+      .map(d => normalizeMoveStep({ ...d.data(), id: d.id }))
+      .filter((step): step is MoveStep => step !== null),
+  )
+}
+
+export async function saveMoveStep(userId: string, step: NewMoveStep): Promise<string> {
+  const ref = collection(db, 'users', userId, MOVE_STEPS)
+  const docRef = await addDoc(ref, { ...moveStepBody(step), updatedAt: Date.now() })
+  return docRef.id
+}
+
+/**
+ * The whole document goes back, like a section template: it is a few hundred bytes, and
+ * rewriting it is what makes an option the kind no longer offers go away rather than sit
+ * in the document to be read back — the trap a merge leaves.
+ */
+export async function updateMoveStep(
+  userId: string,
+  stepId: string,
+  step: NewMoveStep,
+): Promise<number> {
+  const updatedAt = Date.now()
+  await setDoc(doc(db, 'users', userId, MOVE_STEPS, stepId), {
+    ...moveStepBody(step),
+    updatedAt,
+  })
+  return updatedAt
+}
+
+export async function deleteMoveStep(userId: string, stepId: string): Promise<void> {
+  await deleteDoc(doc(db, 'users', userId, MOVE_STEPS, stepId))
+}
+
 const SECTION_TEMPLATES = 'studySections'
 
 /**
@@ -1066,14 +1118,47 @@ export async function saveModelGame(userId: string, game: NewModelGame): Promise
   return docRef.id
 }
 
+/**
+ * The whole document goes back, and it **merges** — which is not cosmetic.
+ *
+ * `drills` is a map the drill writes a key at a time and the editor has no copy of, so a
+ * plain `setDoc` erased every record on a game the next time anything on it was saved.
+ * The same bug `updateGuide` had, for the same reason. Merging costs nothing here:
+ * `modelGameBody` writes all of its own fields every time, and an array field is replaced
+ * wholesale rather than merged, so clearing the commentary still clears it.
+ */
 export async function updateModelGame(
   userId: string,
   gameId: string,
   game: NewModelGame,
 ): Promise<number> {
   const updatedAt = Date.now()
-  await setDoc(doc(db, 'users', userId, MODELS, gameId), { ...modelGameBody(game), updatedAt })
+  await setDoc(
+    doc(db, 'users', userId, MODELS, gameId),
+    { ...modelGameBody(game), updatedAt },
+    { merge: true },
+  )
   return updatedAt
+}
+
+/**
+ * One guess at one move of a model game, merged in by the move's own ply.
+ *
+ * The third map of this shape — `drills` on a game, on a guide and now here — and for the
+ * third time the reason is that a run writes a key at a time: a game is forty moves and
+ * each is answered on its own, so replacing the map would leave only the last one.
+ */
+export async function saveModelDrill(
+  userId: string,
+  gameId: string,
+  ply: number,
+  stat: DrillStat,
+): Promise<void> {
+  await setDoc(
+    doc(db, 'users', userId, MODELS, gameId),
+    { drills: { [String(ply)]: stat } },
+    { merge: true },
+  )
 }
 
 export async function deleteModelGame(userId: string, gameId: string): Promise<void> {

@@ -24,90 +24,390 @@
  * did not work" trains nothing. With one, a mistake is filed under the step that should
  * have caught it, and that is a row you can count over months.
  *
- * One table serves the form and the page that explains the method, the habit
- * `STUDY_PANELS` and `ESSENTIALS_SECTIONS` already follow: a screen that explains a
- * rule renders the rule, or it explains what the rule used to be.
+ * **And none of that is code any more.** The loop was a table in this file, rewritten
+ * three times as a deploy for a matter of procedure. The steps are documents now, set up
+ * at `/daily/steps`: what each asks, its checklist, its order, the group it reads under.
+ * What stays here is the part that is a different box and a different reading — the four
+ * kinds — and the two branches the loop has. `STARTER_STEPS` is the method as it stood
+ * when that changed, pressed once by an account with no loop and then edited.
  */
 import { colorAt, fromPgn, mainLine, START_FEN, toPgn, type MoveTree } from './movetree'
 import type {
   Color,
   DailyGame,
-  TechniquePointId,
-  TechniqueVerdict,
   MoveFailureId,
   MoveLog,
+  MoveStep,
   MoveStepId,
+  MoveStepKind,
+  MoveStepPoint,
+  MoveStepWhen,
   NewDailyGame,
+  NewMoveStep,
   SyncedGame,
+  TechniqueVerdict,
 } from '@/types/chess'
 
-/** Which pass a step belongs to. */
-export type MethodPassId = 'book' | 'burger' | 'plan' | 'commit'
+/* ------------------------------------------------------------- the loop */
+
+export const MOVE_STEP_KINDS: MoveStepKind[] = ['text', 'gate', 'eval', 'chips']
 
 /**
- * When a pass is asked for.
+ * What each kind of step is, said where it is chosen.
  *
- * `quiet` is the one branch in the loop: Pass 2 is asked only when Pass 1 came back
- * with nothing concrete. The form honours it, which is what makes filling the form the
- * same act as running the method rather than a transcription of it afterwards.
+ * Short on purpose, the rule `SECTION_KINDS` already follows: each entry is a different
+ * box and a different reading, and a step you cannot file under one of them is usually
+ * two steps. Everything above this — what it is called, what it asks, what order it comes
+ * in, which group it reads under — is yours.
  */
-export type PassBranch = 'always' | 'quiet'
-
-export interface MethodStep {
-  id: MoveStepId
-  /** The question, in the first person, because it is the one you ask yourself. */
-  label: string
-  /** What goes in the box — a noun phrase, never the form addressing you as "you". */
-  prompt: string
-  /** The checklist, where the step has one. Shown under the box, not as prose. */
-  checklist?: string[]
+export const MOVE_STEP_KIND: Record<
+  MoveStepKind,
+  { label: string; about: string }
+> = {
+  text: { label: 'A written answer', about: 'a box you write the reading into' },
+  gate: {
+    label: 'A gate',
+    about: 'yes or no, and the steps marked “only when quiet” are asked on no',
+  },
+  eval: {
+    label: 'The evaluation',
+    about: 'what the position is worth, and the line that figure is the value of',
+  },
+  chips: {
+    label: 'Points judged',
+    about: 'a verdict on each of a few named points, highest first',
+  },
 }
 
-export interface MethodPass {
-  id: MethodPassId
-  /** How the method numbers it. */
-  number: string
-  title: string
-  /** One line saying what the pass is for, and nothing the steps already say. */
-  summary: string
-  branch: PassBranch
-  /**
-   * The question answered immediately *before* this pass, where reaching it is not
-   * automatic. It lives on the pass rather than in the screen that draws it, so the
-   * two branches in the method are part of the method rather than part of a layout.
-   */
-  gate?: string
-  /**
-   * Whether this pass opens with the evaluation — the number and the line it is the
-   * value of. One pass carries it: the one that comes after the reading is done.
-   */
-  evaluates?: boolean
-  /** Tailwind ink for the pass, so a step reads as belonging to one. */
-  tone: string
-  border: string
-  steps: MethodStep[]
+export const MOVE_STEP_WHENS: MoveStepWhen[] = ['always', 'out-of-book', 'quiet', 'book']
+
+/** When a step is asked, said as the condition rather than as a branch name. */
+export const MOVE_STEP_WHEN: Record<MoveStepWhen, string> = {
+  always: 'every move',
+  'out-of-book': 'once out of book',
+  quiet: 'only when the gate came back no',
+  book: 'only while still in book',
 }
 
-export interface TechniquePoint {
-  id: TechniquePointId
-  label: string
+export function readStepKind(raw: unknown): MoveStepKind | null {
+  return typeof raw === 'string' && (MOVE_STEP_KINDS as string[]).includes(raw)
+    ? (raw as MoveStepKind)
+    : null
+}
+
+export function readStepWhen(raw: unknown): MoveStepWhen {
+  return typeof raw === 'string' && (MOVE_STEP_WHENS as string[]).includes(raw)
+    ? (raw as MoveStepWhen)
+    : 'out-of-book'
+}
+
+/** A step with nothing in it, which is what the editor opens with. */
+export function newMoveStep(kind: MoveStepKind, order: number, createdAt: number): NewMoveStep {
+  return {
+    kind,
+    title: '',
+    prompt: '',
+    when: kind === 'eval' ? 'always' : 'out-of-book',
+    order,
+    createdAt,
+    ...(kind === 'chips' ? { points: [] } : {}),
+  }
+}
+
+/** A point of a `chips` step, with an id that will outlive its wording. */
+export function newStepPoint(label = ''): MoveStepPoint {
+  return { id: Math.random().toString(36).slice(2, 10), label }
 }
 
 /**
- * Azel Chua's evaluation technique, highest first.
+ * A step in the shape Firestore will take.
  *
- * The order **is** the rule. Two leads are not added up: the higher one decides what to
- * play for, and the lower one is what you keep while doing it.
+ * Every optional field set or left out and never assigned, since an `undefined` value
+ * rejects the whole document rather than the field — and an option the kind does not
+ * offer is dropped, so a step re-filed from `chips` to `text` does not keep a list of
+ * points to be read back the moment it is `chips` again.
  */
-export const TECHNIQUE_POINTS: TechniquePoint[] = [
-  { id: 'material', label: 'Material' },
-  { id: 'king-safety', label: 'King safety' },
-  { id: 'activity', label: 'Piece activity' },
-  { id: 'centre', label: 'Centre control' },
-  { id: 'structure', label: 'Pawn structure' },
+export function moveStepBody(step: NewMoveStep): NewMoveStep {
+  const body: NewMoveStep = {
+    kind: step.kind,
+    title: step.title.trim(),
+    prompt: step.prompt.trim(),
+    when: step.when,
+    order: step.order,
+    createdAt: step.createdAt,
+  }
+
+  const checklist = (step.checklist ?? []).map(line => line.trim()).filter(Boolean)
+  if (checklist.length > 0) body.checklist = checklist
+
+  if (step.kind === 'chips') {
+    const points = (step.points ?? [])
+      .map(point => ({ id: point.id, label: point.label.trim() }))
+      .filter(point => point.label.length > 0)
+    if (points.length > 0) body.points = points
+  }
+
+  const group = (step.group ?? '').trim()
+  if (group.length > 0) body.group = group
+
+  return body
+}
+
+export function moveStepChanged(a: NewMoveStep, b: NewMoveStep): boolean {
+  return JSON.stringify(moveStepBody(a)) !== JSON.stringify(moveStepBody(b))
+}
+
+/** Whether a step says anything, which is what the save button asks. */
+export function moveStepHasContent(step: NewMoveStep): boolean {
+  return step.title.trim().length > 0 || step.prompt.trim().length > 0
+}
+
+/**
+ * A stored step in the shape the code expects, or nothing.
+ *
+ * Nothing for a document whose kind the code does not know, because the kind decides
+ * which box is drawn and there is no default that would be the right one — the rule
+ * `normalizeSectionTemplate` already follows.
+ */
+export function normalizeMoveStep(raw: unknown): MoveStep | null {
+  if (!raw || typeof raw !== 'object') return null
+  const stored = raw as Partial<MoveStep> & { id?: string }
+  const kind = readStepKind(stored.kind)
+  if (!kind || typeof stored.id !== 'string' || stored.id.length === 0) return null
+
+  const step: MoveStep = {
+    id: stored.id,
+    kind,
+    title: typeof stored.title === 'string' ? stored.title : '',
+    prompt: typeof stored.prompt === 'string' ? stored.prompt : '',
+    when: readStepWhen(stored.when),
+    order: typeof stored.order === 'number' ? stored.order : 0,
+    createdAt: typeof stored.createdAt === 'number' ? stored.createdAt : 0,
+  }
+
+  if (Array.isArray(stored.checklist)) {
+    const checklist = stored.checklist.filter((line): line is string => typeof line === 'string')
+    if (checklist.length > 0) step.checklist = checklist
+  }
+
+  if (kind === 'chips' && Array.isArray(stored.points)) {
+    const points = stored.points.filter(
+      (point): point is MoveStepPoint =>
+        !!point && typeof point.id === 'string' && typeof point.label === 'string',
+    )
+    if (points.length > 0) step.points = points
+  }
+
+  if (typeof stored.group === 'string' && stored.group.trim().length > 0) {
+    step.group = stored.group.trim()
+  }
+  if (typeof stored.updatedAt === 'number') step.updatedAt = stored.updatedAt
+
+  return step
+}
+
+/** The loop in the order it is asked: by `order`, then by when it was written. */
+export function sortSteps(steps: MoveStep[]): MoveStep[] {
+  return [...steps].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt)
+}
+
+/**
+ * The groups the loop reads as, in the order its steps come in.
+ *
+ * Derived from the steps rather than stored, so naming a group is the whole of making
+ * one and there is no list to keep in step with the steps that name it — the rule
+ * `studyTagsIn` and `timeControlsIn` already follow. An ungrouped step reads under the
+ * empty name, which the screen draws as no heading at all.
+ */
+export function stepGroups(steps: MoveStep[]): { name: string; steps: MoveStep[] }[] {
+  const groups: { name: string; steps: MoveStep[] }[] = []
+  for (const step of sortSteps(steps)) {
+    const name = step.group ?? ''
+    const last = groups[groups.length - 1]
+    if (last && last.name === name) last.steps.push(step)
+    else groups.push({ name, steps: [step] })
+  }
+  return groups
+}
+
+/** What a step is called, falling back to something rather than to nothing. */
+export function stepTitle(step: MoveStep): string {
+  return step.title.trim() || MOVE_STEP_KIND[step.kind].label
+}
+
+/** The gate of the loop: the first `gate` step, or nothing where you have written none. */
+export function gateStep(steps: MoveStep[]): MoveStep | null {
+  return sortSteps(steps).find(step => step.kind === 'gate') ?? null
+}
+
+/**
+ * Which steps a move is asked.
+ *
+ * Two branches, and they are the whole reason the form is worth filling in rather than
+ * being a sheet of boxes you learn to skip half of.
+ *
+ * **Book is the first, and it is nearly terminal.** A move your preparation already
+ * decided is not a move to think about, so asking what their threats are is asking you to
+ * justify a move you are not choosing — the kind of question that gets answered "as
+ * usual" four times and then stops being read at all. What survives it is whatever you
+ * marked `always`, which should be the commit check: playing a prepared move blind is
+ * exactly how a prepared line gets walked into.
+ *
+ * The second is the gate: something concrete takes the `quiet` steps off, because there
+ * was nothing quiet to read.
+ */
+export function stepsFor(steps: MoveStep[], concrete: boolean, inBook = false): MoveStep[] {
+  return sortSteps(steps).filter(step => {
+    if (step.when === 'book') return inBook
+    if (inBook) return step.when === 'always'
+    if (step.when === 'quiet') return !concrete
+    return true
+  })
+}
+
+/**
+ * Everything a move can be filed under: the steps, then the two that are failures
+ * without being steps. `none` sits last because it is the answer you reach after trying
+ * the others, not one of them.
+ */
+export function failureIds(steps: MoveStep[]): MoveFailureId[] {
+  return [...sortSteps(steps).map(step => step.id), 'gate', 'none']
+}
+
+/** What a filing is called. A step the loop no longer holds has no name to give. */
+export function failureLabel(steps: MoveStep[], id: MoveFailureId): string {
+  if (id === 'gate') return 'The gate went the wrong way'
+  if (id === 'none') return 'No step would have caught it'
+  const step = steps.find(entry => entry.id === id)
+  return step ? stepTitle(step) : 'A step the loop no longer has'
+}
+
+/**
+ * The loop as it stands today, for an account that has not written one.
+ *
+ * Azel Chua's burger and his evaluation technique, with a book pass in front and a
+ * commit pass at the end — which is what the table in this file used to hold, kept as a
+ * starting point rather than as the method: it is pressed once and then edited, which is
+ * the whole point of the steps having become documents.
+ *
+ * `createdAt` is left to the writer, which stamps one per step so the order it is written
+ * in is the order it reads in.
+ */
+export const STARTER_STEPS: Omit<NewMoveStep, 'createdAt'>[] = [
+  {
+    kind: 'text',
+    group: 'Book',
+    title: 'Am I still in a line I have saved?',
+    prompt: 'the line, and where they left it',
+    when: 'book',
+    order: 0,
+  },
+  {
+    kind: 'text',
+    group: 'Burger',
+    title: 'Material',
+    prompt: 'the count — who is up, and by what',
+    when: 'out-of-book',
+    order: 1,
+  },
+  {
+    kind: 'text',
+    group: 'Burger',
+    title: 'Existing and potential threats',
+    prompt: 'both sides, one per line: the piece, the square, who is attacking it',
+    checklist: [
+      'unprotected — attackers equal defenders, 0 for 0 as much as 2 for 2',
+      'hanging — attackers outnumber defenders',
+      'x-ray attacks',
+      'mating possibilities',
+      'trappable pieces',
+      'pinned, pinnable, forkable and skewerable pieces',
+      'critical lines and squares',
+    ],
+    when: 'out-of-book',
+    order: 2,
+  },
+  {
+    kind: 'text',
+    group: 'Burger',
+    title: 'Candidates, calculated',
+    prompt: 'one per line: the move, the line, what it is worth',
+    checklist: [
+      'the threats above are the candidate list, forcing or not',
+      'only if they came back empty: checks, then captures, then threats',
+      'what you are hunting for is a move that shifts the ledger — two of theirs hanging ' +
+        'and one move to cover both',
+      'a candidate that fails names the fault: the next one has to fix that fault, not be ' +
+        'a fresh guess',
+      'calculate each to a quiet position before judging it',
+    ],
+    when: 'out-of-book',
+    order: 3,
+  },
+  {
+    kind: 'gate',
+    group: 'Burger',
+    title: 'Did a candidate produce something concrete that survives their best reply?',
+    prompt: 'the line it rests on',
+    when: 'out-of-book',
+    order: 4,
+  },
+  {
+    kind: 'chips',
+    group: 'Evaluate',
+    title: 'Who is better, point by point?',
+    prompt: 'what makes each one better — the piece, the square, the file',
+    points: [
+      { id: 'material', label: 'Material' },
+      { id: 'king-safety', label: 'King safety' },
+      { id: 'activity', label: 'Piece activity' },
+      { id: 'centre', label: 'Centre control' },
+      { id: 'structure', label: 'Pawn structure' },
+    ],
+    checklist: ['a point higher up outranks everything below it'],
+    when: 'quiet',
+    order: 5,
+  },
+  {
+    kind: 'text',
+    group: 'Evaluate',
+    title: 'Candidates that press the lead',
+    prompt: 'one per line: the move, how it grows the lead, what it is worth',
+    checklist: [
+      'the move that grows the highest lead, before one that cashes a lower one',
+      'theirs as well — which of their leads must I not let grow',
+      'a candidate that fails names the fault: the next one has to fix that fault',
+      'calculate each to a quiet position before judging it',
+    ],
+    when: 'quiet',
+    order: 6,
+  },
+  {
+    kind: 'eval',
+    group: 'Commit',
+    title: 'What is the position worth, and off which line?',
+    prompt: 'the line the figure is the value of',
+    when: 'out-of-book',
+    order: 7,
+  },
+  {
+    kind: 'text',
+    group: 'Commit',
+    title: 'After my move: their checks, captures, threats',
+    prompt: 'their best reply, and why I am still fine',
+    checklist: [
+      'what of mine is loose, or newly loose',
+      'does it concede a square I named myself',
+      'does it help the plan I wrote down for them',
+      'if their reply refutes it, name the fault and look for the candidate that fixes ' +
+        'that one thing',
+    ],
+    when: 'always',
+    order: 8,
+  },
 ]
 
-export const TECHNIQUE_IDS: TechniquePointId[] = TECHNIQUE_POINTS.map(point => point.id)
+/* --------------------------------------------------- points judged on a step */
 
 export const VERDICT_WORD: Record<TechniqueVerdict, string> = {
   white: 'White',
@@ -115,204 +415,48 @@ export const VERDICT_WORD: Record<TechniqueVerdict, string> = {
   black: 'Black',
 }
 
+export const VERDICTS: TechniqueVerdict[] = ['white', 'equal', 'black']
+
 export interface TechniqueLead {
-  point: TechniquePoint
+  point: MoveStepPoint
   side: Color
 }
 
 /**
  * The highest point one side leads on, or nothing.
  *
- * Read for one side at a time, because the pass asks two questions — what is mine to
- * press, and what of theirs must I not let grow — and each answer is the first point
- * down the hierarchy that favours that side.
+ * The order of the step's points **is** the rule: two leads are not added up, the higher
+ * one decides what to play for and the lower one is what you keep while doing it. So this
+ * is read for one side at a time, because the step asks two questions — what is mine to
+ * press, and what of theirs must I not let grow — and each answer is the first point down
+ * the list that favours that side.
  */
 export function techniqueLead(
-  verdicts: MoveLog['technique'],
+  step: MoveStep,
+  verdicts: Record<string, TechniqueVerdict> | undefined,
   side: Color,
 ): TechniqueLead | null {
-  for (const point of TECHNIQUE_POINTS) {
+  for (const point of step.points ?? []) {
     if (verdicts?.[point.id] === side) return { point, side }
   }
   return null
 }
 
 /** The verdicts in one line, for a log read back: `Material = · Piece activity White`. */
-export function techniqueSummary(verdicts: MoveLog['technique']): string {
-  return TECHNIQUE_POINTS.flatMap(point => {
-    const verdict = verdicts?.[point.id]
-    return verdict === undefined ? [] : [`${point.label} ${VERDICT_WORD[verdict]}`]
-  }).join(' · ')
+export function techniqueSummary(
+  step: MoveStep,
+  verdicts: Record<string, TechniqueVerdict> | undefined,
+): string {
+  return (step.points ?? [])
+    .flatMap(point => {
+      const verdict = verdicts?.[point.id]
+      return verdict === undefined ? [] : [`${point.label} ${VERDICT_WORD[verdict]}`]
+    })
+    .join(' · ')
 }
 
-/**
- * The technique's own breakdown of step two, read over the whole board rather than per
- * side: the worked example in the book names White's loose rook and Black's loose pawns
- * in one breath, because a threat is a fact about the position and not about a player.
- *
- * **Unprotected and hanging are two different ledger states**, which is why they are two
- * lines rather than the book's one. Unprotected is attackers equal to defenders — 0 for
- * 0 as much as 2 for 2 — and hanging is attackers outnumbering them. The move the
- * technique is hunting for is the one that shifts that ledger: after it, two things are
- * hanging and one move cannot cover both.
- */
-const THREAT_CHECKLIST = [
-  'unprotected — attackers equal defenders, 0 for 0 as much as 2 for 2',
-  'hanging — attackers outnumber defenders',
-  'x-ray attacks',
-  'mating possibilities',
-  'trappable pieces',
-  'pinned, pinnable, forkable and skewerable pieces',
-  'critical lines and squares',
-]
-
-export const METHOD_PASSES: MethodPass[] = [
-  {
-    id: 'book',
-    number: '0',
-    title: 'Book',
-    summary:
-      'A move already decided is not a move to think about. But a deviation is the ' +
-      'cheapest tactic in the game, so leaving book sends you straight to Pass 1.',
-    branch: 'always',
-    tone: 'text-sky-300',
-    border: 'border-sky-500/30',
-    steps: [
-      {
-        id: 'book',
-        label: 'Am I still in a line I have saved?',
-        prompt: 'the line, and where they left it',
-      },
-    ],
-  },
-  {
-    id: 'burger',
-    number: '1',
-    title: 'Burger',
-    summary:
-      'The tactical read, in the three steps the technique has: what is on the board, ' +
-      'what is loose on it, and only then the moves worth calculating.',
-    branch: 'always',
-    gate: 'still in your preparation? → play it, and go straight to Pass 3',
-    tone: 'text-amber-300',
-    border: 'border-amber-500/30',
-    steps: [
-      {
-        id: 'material',
-        label: 'Material',
-        prompt: 'the count — who is up, and by what',
-      },
-      {
-        id: 'threats',
-        label: 'Existing and potential threats',
-        prompt: 'both sides, one per line: the piece, the square, who is attacking it',
-        checklist: THREAT_CHECKLIST,
-      },
-      {
-        id: 'candidates',
-        label: 'Candidates, calculated',
-        prompt: 'one per line: the move, the line, what it is worth',
-        checklist: [
-          'the threats above are the candidate list, forcing or not',
-          'only if they came back empty: checks, then captures, then threats',
-          'what you are hunting for is a move that shifts the ledger — two of theirs ' +
-            'hanging and one move to cover both',
-          'a candidate that fails names the fault: the next one has to fix that fault, ' +
-            'not be a fresh guess',
-          'calculate each to a quiet position before judging it',
-        ],
-      },
-    ],
-  },
-  {
-    id: 'plan',
-    number: '2',
-    title: 'Evaluate',
-    summary:
-      'Asked only when Pass 1 found nothing concrete. Five points, highest first, each ' +
-      'judged equal or better for one side — and the highest one you lead on is what ' +
-      'you play for, even with a target lower down.',
-    branch: 'quiet',
-    gate:
-      'did a candidate produce something concrete that survives their best reply? ' +
-      '→ yes, Pass 3',
-    tone: 'text-emerald-300',
-    border: 'border-emerald-500/30',
-    steps: [
-      {
-        id: 'technique',
-        label: 'Who is better, point by point?',
-        prompt: 'what makes each one better — the piece, the square, the file',
-        checklist: [
-          ...TECHNIQUE_POINTS.map(point => point.label.toLowerCase()),
-          'a point higher up outranks everything below it',
-        ],
-      },
-      {
-        id: 'lead',
-        label: 'Candidates that press the lead',
-        prompt: 'one per line: the move, how it grows the lead, what it is worth',
-        checklist: [
-          'the move that grows the highest lead, before one that cashes a lower one',
-          'theirs as well — which of their leads must I not let grow',
-          'a candidate that fails names the fault: the next one has to fix that fault',
-          'calculate each to a quiet position before judging it',
-        ],
-      },
-    ],
-  },
-  {
-    id: 'commit',
-    number: '3',
-    title: 'Commit',
-    summary:
-      'Unconditional, both branches. What the position is worth now that it has been ' +
-      'read — then the check a club game is most often lost for want of.',
-    branch: 'always',
-    evaluates: true,
-    tone: 'text-rose-300',
-    border: 'border-rose-500/30',
-    steps: [
-      {
-        id: 'blunder-check',
-        label: 'After my move: their checks, captures, threats',
-        prompt: 'their best reply, and why I am still fine',
-        checklist: [
-          'what of mine is loose, or newly loose',
-          'does it concede a square I named myself',
-          'does it help the plan I wrote down for them',
-          'if their reply refutes it, name the fault and look for the candidate that ' +
-            'fixes that one thing',
-        ],
-      },
-    ],
-  },
-]
-
-export const METHOD_STEPS: MethodStep[] = METHOD_PASSES.flatMap(pass => pass.steps)
-
-/** Every step id, in the order the loop asks them. Also the failure vocabulary. */
-export const METHOD_STEP_IDS: MoveStepId[] = METHOD_STEPS.map(step => step.id)
-
-export const STEP_LABEL: Record<MoveStepId, string> = Object.fromEntries(
-  METHOD_STEPS.map(step => [step.id, step.label]),
-) as Record<MoveStepId, string>
-
-/**
- * Everything a move can be filed under: the steps, then the two that are failures
- * without being steps. `none` sits last because it is the answer you reach after trying
- * the others, not one of them.
- */
-export const FAILURE_IDS: MoveFailureId[] = [...METHOD_STEP_IDS, 'gate', 'none']
-
-export function isFailureId(raw: string): raw is MoveFailureId {
-  return (FAILURE_IDS as string[]).includes(raw)
-}
-
-export const FAILURE_LABEL: Record<MoveFailureId, string> = {
-  ...STEP_LABEL,
-  gate: 'The gate went the wrong way',
-  none: 'No step would have caught it',
+export function isFailureId(steps: MoveStep[], raw: string): raw is MoveFailureId {
+  return (failureIds(steps) as string[]).includes(raw)
 }
 
 /**
@@ -349,56 +493,41 @@ export function withBookEnd(game: DailyGame, ply: number, out: boolean): DailyGa
   return { ...game, leftBookAt: out ? ply : ply + 2 }
 }
 
-/**
- * Which passes are asked of a move.
- *
- * Two gates, and they are the whole reason the form is worth filling in rather than
- * being a sheet of boxes you learn to skip half of.
- *
- * **Book is the first, and it is terminal.** A move your preparation already decided is
- * not a move to think about, so asking what you are playing for and what their threats
- * are is asking you to justify a move you are not choosing — the kind of question that
- * gets answered "as usual" four times and then stops being read at all.
- *
- * It does **not** skip the commit check, and that is deliberate rather than an
- * oversight. Playing a prepared move blind is exactly how a prepared line gets walked
- * into, and the whole reason the book pass is a pass at all rather than a reflex is that
- * the move still has to survive their reply.
- *
- * The second gate is quietness: something concrete takes the plan pass off, because
- * there was nothing quiet to plan in.
- */
-export function passesFor(concrete: boolean, inBook = false): MethodPass[] {
-  if (inBook) return METHOD_PASSES.filter(pass => pass.id === 'book' || pass.id === 'commit')
-  return METHOD_PASSES.filter(
-    pass => pass.id !== 'book' && (pass.branch === 'always' || !concrete),
-  )
-}
-
 /* ------------------------------------------------------------------- a log */
 
 /**
- * Whether a step has been answered. The technique counts a pressed verdict as an answer,
- * since the five chips are the step and the box under them only holds the reasons.
+ * Whether a step has been answered.
+ *
+ * Each kind answers it differently, which is what makes the kind worth having: a `chips`
+ * step counts a pressed verdict, since the chips *are* the step and the box under them
+ * only holds the reasons; an `eval` step counts a figure; a gate counts as asked and
+ * answered either way, because no is an answer.
  */
-export function stepAnswered(log: MoveLog, id: MoveStepId): boolean {
-  if ((log.answers[id] ?? '').trim().length > 0) return true
-  return id === 'technique' && Object.keys(log.technique ?? {}).length > 0
+export function stepAnswered(log: MoveLog, step: MoveStep): boolean {
+  if ((log.answers[step.id] ?? '').trim().length > 0) return true
+  if (step.kind === 'chips') return Object.keys(log.verdicts?.[step.id] ?? {}).length > 0
+  if (step.kind === 'eval') return log.evaluation !== null || log.line.trim().length > 0
+  return step.kind === 'gate'
 }
 
-/** The log with one point of the technique judged, or cleared by pressing it again. */
+/** The log with one point of a step judged, or cleared by pressing it again. */
 export function withVerdict(
   log: MoveLog,
-  point: TechniquePointId,
+  stepId: MoveStepId,
+  pointId: string,
   verdict: TechniqueVerdict,
 ): MoveLog {
-  const technique = { ...log.technique }
-  if (technique[point] === verdict) delete technique[point]
-  else technique[point] = verdict
+  const points = { ...(log.verdicts?.[stepId] ?? {}) }
+  if (points[pointId] === verdict) delete points[pointId]
+  else points[pointId] = verdict
 
-  const next: MoveLog = { ...log, technique }
+  const verdicts = { ...log.verdicts }
   // left out rather than stored empty, the rule every optional field here follows
-  if (Object.keys(technique).length === 0) delete next.technique
+  if (Object.keys(points).length === 0) delete verdicts[stepId]
+  else verdicts[stepId] = points
+
+  const next: MoveLog = { ...log, verdicts }
+  if (Object.keys(verdicts).length === 0) delete next.verdicts
   return next
 }
 
@@ -435,16 +564,24 @@ export function logHasContent(log: MoveLog): boolean {
     log.concrete ||
     log.evaluation !== null ||
     log.line.trim().length > 0 ||
-    Object.keys(log.technique ?? {}).length > 0 ||
+    Object.values(log.verdicts ?? {}).some(points => Object.keys(points).length > 0) ||
     Object.values(log.answers).some(answer => (answer ?? '').trim().length > 0)
   )
 }
 
-/** How much of the loop a log answered, out of the steps that were asked of it. */
-export function logProgress(log: MoveLog, inBook = false): { asked: number; answered: number } {
-  const steps = passesFor(log.concrete, inBook).flatMap(pass => pass.steps)
-  const answered = steps.filter(step => stepAnswered(log, step.id)).length
-  return { asked: steps.length, answered }
+/**
+ * How much of the loop a log answered, out of the steps that were asked of it.
+ *
+ * A gate is left out of both halves: it is answered by definition, so counting it would
+ * put every move a step ahead of where it is.
+ */
+export function logProgress(
+  steps: MoveStep[],
+  log: MoveLog,
+  inBook = false,
+): { asked: number; answered: number } {
+  const asked = stepsFor(steps, log.concrete, inBook).filter(step => step.kind !== 'gate')
+  return { asked: asked.length, answered: asked.filter(step => stepAnswered(log, step)).length }
 }
 
 /* ---------------------------------------------------------------- the games */
@@ -543,55 +680,35 @@ export function uploadFrom(game: DailyGame): SyncedGame {
 /* ------------------------------------------------------------ stored shapes */
 
 /**
- * Step ids the loop has retired, read forward onto what replaced them.
+ * A stored filing, or nothing where the loop no longer holds the step it names.
  *
- * v1 asked *what am I playing for* where the technique's own first step is the material
- * and the imbalance, and it split the threats into theirs and mine where the book reads
- * the whole board at once. Both are the same questions renamed, so an answer written
- * under the old id is an answer to the new one.
- *
- * The quiet pass has been replaced twice. Its last question — *what is the move* — is
- * the one the technique's candidates now answer, so `plan-choice` reads forward onto
- * `lead`. The rest (Aagaard's weaknesses, worst piece and opponent's plan; Silman's
- * imbalance and fantasy) are not questions the five points ask, so they retire with
- * nothing to carry them onto. An answer under one is dropped rather than filed under a
- * question it does not answer — the habit every stored shape here follows, which is to
- * read forward where there is something to read forward to and to drop what there is not.
+ * Nothing rather than the string, so the move reads as unfiled rather than as a row the
+ * tally cannot count — the rule an unknown shape filter already follows. There is no
+ * forward reading of a renamed step, and there does not need to be: a step's id is minted
+ * once and survives every rewording, which is the whole reason it is a document rather
+ * than a word in a table.
  */
-const RETIRED_STEPS: Record<string, MoveStepId> = {
-  goal: 'material',
-  'their-motifs': 'threats',
-  'my-motifs': 'threats',
-  'plan-choice': 'lead',
+export function readFailure(steps: MoveStep[], raw: unknown): MoveFailureId | null {
+  if (typeof raw !== 'string') return null
+  return isFailureId(steps, raw) ? raw : null
 }
 
 /**
- * A stored filing in the vocabulary as it stands, or nothing.
+ * A stored log in the shape the code expects.
  *
- * A renamed step is read forward; a retired one and a step that never existed get the
- * same answer, so the move reads as unfiled rather than as a row the tally cannot count.
+ * It does **not** drop an answer naming a step the loop no longer holds, and that is
+ * deliberate: a step you have just reworded keeps its id, so the only thing this would
+ * throw away is the writing you did under a step you removed — and the step may be coming
+ * back. The screens read by step, so an orphan answer is simply not drawn.
  */
-export function readFailure(raw: unknown): MoveFailureId | null {
-  if (typeof raw !== 'string') return null
-  const id = RETIRED_STEPS[raw] ?? raw
-  return isFailureId(id) ? id : null
-}
-
 function normalizeLog(raw: unknown, ply: number): MoveLog | null {
   if (!raw || typeof raw !== 'object') return null
   const entry = raw as Partial<MoveLog>
 
-  const answers: Partial<Record<MoveStepId, string>> = {}
+  const answers: Record<string, string> = {}
   const stored = (entry.answers ?? {}) as Record<string, unknown>
   for (const [key, value] of Object.entries(stored)) {
-    if (typeof value !== 'string' || value.length === 0) continue
-    const id = (RETIRED_STEPS[key] ?? key) as MoveStepId
-    if (!(METHOD_STEP_IDS as string[]).includes(id)) continue
-    // two retired steps can land on one: both halves of the old threat question are
-    // answers to the question that replaced them, so they are joined rather than one of
-    // them silently winning
-    const written = answers[id]
-    answers[id] = written === undefined ? value : `${written}\n${value}`
+    if (typeof value === 'string' && value.length > 0) answers[key] = value
   }
 
   const log: MoveLog = {
@@ -601,20 +718,23 @@ function normalizeLog(raw: unknown, ply: number): MoveLog | null {
     line: typeof entry.line === 'string' ? entry.line : '',
     answers,
   }
-  const technique: Partial<Record<TechniquePointId, TechniqueVerdict>> = {}
-  const storedTechnique = (entry.technique ?? {}) as Record<string, unknown>
-  for (const id of TECHNIQUE_IDS) {
-    const verdict = storedTechnique[id]
-    if (verdict === 'white' || verdict === 'equal' || verdict === 'black') {
-      technique[id] = verdict
+
+  const verdicts: Record<string, Record<string, TechniqueVerdict>> = {}
+  const storedVerdicts = (entry.verdicts ?? {}) as Record<string, unknown>
+  for (const [stepId, points] of Object.entries(storedVerdicts)) {
+    if (!points || typeof points !== 'object') continue
+    const read: Record<string, TechniqueVerdict> = {}
+    for (const [pointId, verdict] of Object.entries(points as Record<string, unknown>)) {
+      if (verdict === 'white' || verdict === 'equal' || verdict === 'black') {
+        read[pointId] = verdict
+      }
     }
+    if (Object.keys(read).length > 0) verdicts[stepId] = read
   }
-  if (Object.keys(technique).length > 0) log.technique = technique
+  if (Object.keys(verdicts).length > 0) log.verdicts = verdicts
+
   if (typeof entry.minutes === 'number') log.minutes = entry.minutes
-  // an unknown value is dropped rather than passed through, so a hand-edited document
-  // cannot invent a step for the tally to count
-  const failed = readFailure(entry.failed)
-  if (failed !== null) log.failed = failed
+  if (typeof entry.failed === 'string' && entry.failed.length > 0) log.failed = entry.failed
   if (typeof entry.lesson === 'string' && entry.lesson.length > 0) log.lesson = entry.lesson
 
   return log

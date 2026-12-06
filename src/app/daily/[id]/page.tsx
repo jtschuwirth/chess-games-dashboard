@@ -32,9 +32,11 @@ import {
   gameDocId,
   getDailyGames,
   getGames,
+  getMoveSteps,
   saveGames,
   updateDailyGame,
 } from '@/lib/firestore'
+import { withFrom } from '@/lib/nav'
 import {
   mainPath,
   moveLabel,
@@ -43,7 +45,7 @@ import {
   sansAlong,
   START_FEN,
 } from '@/lib/movetree'
-import type { DailyGame, GameRecord, GameResult, MoveLog } from '@/types/chess'
+import type { DailyGame, GameRecord, GameResult, MoveLog, MoveStep } from '@/types/chess'
 
 const INPUT =
   'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
@@ -64,6 +66,8 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
   const [savedGame, setSavedGame] = useState<DailyGame | null>(null)
   /** The stored games, for the one this became once it was brought in. */
   const [games, setGames] = useState<GameRecord[] | null>(null)
+  /** The loop: the steps this move is asked, read at the point of display. */
+  const [steps, setSteps] = useState<MoveStep[] | null>(null)
   const [bringing, setBringing] = useState(false)
   /**
    * Where the board is standing, held as the moves leading there rather than as node
@@ -75,9 +79,10 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
 
   const load = useCallback(
     () =>
-      Promise.all([getDailyGames(userId), getGames(userId)])
-        .then(([loaded, stored]) => {
+      Promise.all([getDailyGames(userId), getGames(userId), getMoveSteps(userId)])
+        .then(([loaded, stored, loop]) => {
           setGames(stored)
+          setSteps(loop)
           const found = loaded.find(entry => entry.id === gameId) ?? null
           setMissing(found === null)
           if (!found) return
@@ -229,14 +234,14 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
       </div>
     )
   }
-  if (!game || !tree || !progress) return <Spinner />
+  if (!game || !tree || !progress || !steps) return <Spinner />
 
   /** The move about to be played from where the board is standing. */
   const ply = path.length
   const yours = isYourMove(game.color, ply)
   const log: MoveLog = game.logs[String(ply)] ?? emptyLog(ply)
   const inBook = inBookAt(game, ply)
-  const answered = logProgress(log, inBook)
+  const answered = logProgress(steps, log, inBook)
 
   /** One move's log, rewritten against whatever it currently holds. */
   function editLogAt(at: number, update: (current: MoveLog) => MoveLog) {
@@ -407,6 +412,7 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
               </div>
 
               <MoveLogForm
+                steps={steps}
                 log={log}
                 color={game.color}
                 inBook={inBook}
@@ -433,6 +439,7 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
             startFolded={!game.finished}
           >
             <DailyReviewPanel
+              steps={steps}
               game={game}
               record={record}
               onFile={editLogAt}
@@ -443,7 +450,7 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
           </Panel>
 
           <Panel id="daily-game-method" title="The move loop" startFolded>
-            <MethodCard />
+            <MethodCard steps={steps} editHref={withFrom('/daily/steps', `/daily/${gameId}`)} />
           </Panel>
 
           <div className="flex flex-col gap-1.5">

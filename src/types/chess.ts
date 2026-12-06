@@ -913,35 +913,90 @@ export interface ProviderResponse {
 /* ------------------------------------------------------------- daily games */
 
 /**
- * One step of the move loop, and the whole failure vocabulary.
+ * A step of the move loop is a **document**, and its id is its own.
  *
- * The ids are the point: a post-mortem files what went wrong under the step that was
- * supposed to catch it, so "step 2 never listed their loose bishop" is countable where
- * "that move was bad" is not. They read as tags because that is what they will become.
+ * The loop was a table in code — four passes of named steps, each with its label, its
+ * prompt and its checklist — which is the right answer exactly once, for the method as
+ * it stood the week it was written. It has been rewritten three times since, each time
+ * as a deploy for a matter of procedure: Aagaard's three questions became Silman's,
+ * which became Azel Chua's five points, and the burger's four steps became three. None
+ * of that is code.
  *
- * The table they come from is `METHOD_PASSES` in `lib/daily.ts`, the habit
- * `STUDY_PANELS` and `ESSENTIALS_SECTIONS` already follow — the screen that explains
- * the method renders the same table the form asks from, so a step cannot be asked on one
- * and missing from the other.
+ * So the steps are yours, set up at `/daily/steps`: what each one is called, what it
+ * asks for, the checklist under it, which order they come in and which group they read
+ * as. What stays in code is the part that is a different box and a different reading —
+ * `MoveStepKind` — and the one branch the loop has.
+ *
+ * The id is minted by Firestore and never changes, so rewording a step keeps every move
+ * already filed under it — the tag vocabulary's split, for the same reason: a post-mortem
+ * files what went wrong under the step that should have caught it, and a count is only
+ * comparable across months if the thing counted stays the same thing.
  */
-export type MoveStepId =
-  | 'book'
-  | 'material'
-  | 'threats'
-  | 'candidates'
-  | 'technique'
-  | 'lead'
-  | 'blunder-check'
+export type MoveStepId = string
 
 /**
- * The five points of Azel Chua's evaluation technique, in the order they rank.
+ * What a step is made of, which is the part that is code.
  *
- * The order is a hierarchy rather than a list: a lead higher up is worth more than one
- * lower down, so it is the one the position is played for.
+ * - `text` asks for a written answer, which is most of them.
+ * - `gate` asks yes or no and **branches the rest of the loop**: the steps that read
+ *   `quiet` are asked only when it was answered no. There is one, because the method has
+ *   one branch.
+ * - `eval` asks what the position is worth and the line that figure is the value of —
+ *   two fields, because a number with no line behind it is a disagreement you cannot
+ *   attribute.
+ * - `chips` asks for a verdict on each of a few named points, the technique's shape: the
+ *   points are the step's own list, in the order they rank, and the highest one each side
+ *   leads on is what the position is played for.
  */
-export type TechniquePointId = 'material' | 'king-safety' | 'activity' | 'centre' | 'structure'
+export type MoveStepKind = 'text' | 'gate' | 'eval' | 'chips'
 
-/** Who is better at one point of the technique. */
+/**
+ * When a step is asked.
+ *
+ * `book` and `out-of-book` are the preparation boundary: a move your repertoire already
+ * decided is not a move to think about, so most of the loop is off — but the commit
+ * check is not, because playing a prepared move blind is how a prepared line gets walked
+ * into. `quiet` is the gate: asked only where the gate came back no.
+ */
+export type MoveStepWhen = 'always' | 'out-of-book' | 'quiet' | 'book'
+
+/** One point a `chips` step judges. */
+export interface MoveStepPoint {
+  /** Minted once and never changed, so a stored verdict survives a rename. */
+  id: string
+  label: string
+}
+
+/**
+ * One step of the loop, as it is stored.
+ *
+ * Read at the point of display and nowhere else, so rewording one rewords it on every
+ * game already played through it with nothing rewritten — the section template's bargain,
+ * for the same reason.
+ */
+export interface MoveStep {
+  id: string
+  kind: MoveStepKind
+  /** The question, in the first person, because it is the one you ask yourself. */
+  title: string
+  /** What goes in the box — a noun phrase, never the form addressing you as "you". */
+  prompt: string
+  /** The checklist, shown under the box rather than as prose. */
+  checklist?: string[]
+  /** For a `chips` step: the points judged, highest first. */
+  points?: MoveStepPoint[]
+  when: MoveStepWhen
+  /** The group this step reads under — a pass of the loop, named by you. */
+  group?: string
+  /** Where it sits in the loop. The one thing the editor reorders. */
+  order: number
+  createdAt: number
+  updatedAt?: number
+}
+
+export type NewMoveStep = Omit<MoveStep, 'id'>
+
+/** Who is better at one point a `chips` step judges. */
 export type TechniqueVerdict = 'white' | 'equal' | 'black'
 
 /**
@@ -955,11 +1010,15 @@ export interface MoveLog {
   /** Index of the move this produced: how many half-moves were on the board. */
   ply: number
   /**
-   * Whether Pass 1 found something concrete that survives their best reply.
+   * How the gate was answered: whether the search found something concrete that survives
+   * their best reply.
    *
-   * The gate, and the reason it is a boolean rather than a number: it decides whether
-   * the position is quiet, and "did I find something" is a question you can answer where
-   * "is this roughly equal" is the thing you are trying to learn to answer.
+   * One field rather than one per gate step, because the loop has one branch — and the
+   * post-mortem's calibration split is read off it, since a move where the search found
+   * something is a move whose evaluation you *calculated* where a quiet one is judged.
+   * A boolean rather than a number for the same reason it always was: "did I find
+   * something" is a question you can answer, where "is this roughly equal" is the thing
+   * you are trying to learn to answer.
    */
   concrete: boolean
   /**
@@ -980,13 +1039,15 @@ export interface MoveLog {
    */
   line: string
   /** One answer per step of the loop, by step id. Steps you skipped are absent. */
-  answers: Partial<Record<MoveStepId, string>>
+  answers: Record<MoveStepId, string>
   /**
-   * The quiet pass's verdict on each point of the technique. Absent until one is
-   * pressed, and a point nobody pressed is absent rather than `equal` — not yet judged
-   * is a different answer from judged level.
+   * What a `chips` step judged, by step and then by point.
+   *
+   * Keyed by step as well as by point because the loop may hold two of them, and a point
+   * nobody pressed is absent rather than `equal` — not yet judged is a different answer
+   * from judged level.
    */
-  technique?: Partial<Record<TechniquePointId, TechniqueVerdict>>
+  verdicts?: Record<MoveStepId, Record<string, TechniqueVerdict>>
   /** How long you spent on it, in minutes. Yours to write; nothing times you. */
   minutes?: number
   /**
@@ -1007,15 +1068,19 @@ export interface MoveLog {
  * The steps, plus two things that are failures and are not steps.
  *
  * `gate` is the branch going the wrong way: a quiet position you read as having
- * something concrete in it, or a tactic you had and talked yourself out of. It has no
- * box on the form because it is a chip rather than a question, and it is very likely the
- * most interesting row this will ever produce — so leaving it out of the vocabulary
- * would force the most structural failure in the method to be filed as something else.
+ * something concrete in it, or a tactic you had and talked yourself out of. It is not a
+ * step of its own, and it is very likely the most interesting row this will ever produce
+ * — so leaving it out of the vocabulary would force the most structural failure in the
+ * method to be filed as something else.
  *
  * `none` is the escape hatch, and it earns its place the same way the review form's
  * "hard to find" does: it is the conclusion you reach *after* trying to name the step
  * and finding there is not one. It is stored and then left out of every tally, so a move
  * nothing would have caught can never read as a step that failed.
+ *
+ * A step's own id is the third kind, which is why this is a plain string: the vocabulary
+ * is whatever the loop currently holds, so a filing is read against the steps rather than
+ * against a union, and one naming a step you have since removed reads as unfiled.
  */
 export type MoveFailureId = MoveStepId | 'gate' | 'none'
 
@@ -1320,6 +1385,16 @@ export interface ModelGame {
   description: string
   /** The game: its PGN, moves, opening ply, orientation and per-move commentary. */
   line: PatternLine
+  /**
+   * Your record on guessing the game's moves, keyed by the move's own ply.
+   *
+   * A map, like `drills` on a game and on a guide, because the drill writes one key at a
+   * time with a `merge` and the editor has no copy of it — so one answered move never
+   * clears the rest, and saving the game never clears any of them. Absent until the game
+   * has been drilled, which is the difference between a game you cannot remember and one
+   * nobody has asked you about.
+   */
+  drills?: Record<string, DrillStat>
   createdAt: number
   /** When any device last saved it, for the draft comparison a plan makes. */
   updatedAt?: number

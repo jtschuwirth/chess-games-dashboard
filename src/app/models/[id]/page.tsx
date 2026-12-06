@@ -12,6 +12,9 @@ import { clearDraft, draftSuperseded, readDraft, writeDraft } from '@/lib/draft'
 import { deleteModelGame, getModelGames, updateModelGame } from '@/lib/firestore'
 import { commentAt as setComment, moveLabel } from '@/lib/movetree'
 import { commentedNodes, lineOrientation } from '@/lib/pattern'
+import Panel from '@/components/Section'
+import { modelDrill, recallOf, weakMoves } from '@/lib/model-drill'
+import { withFrom } from '@/lib/nav'
 import { useLineEditor } from '@/lib/use-line-editor'
 import {
   PGN_RESULTS,
@@ -23,7 +26,7 @@ import {
   modelGameLabel,
   plyLabel,
 } from '@/lib/model-game'
-import type { NewModelGame, PatternLine } from '@/types/chess'
+import type { DrillStat, ModelGame, NewModelGame, PatternLine } from '@/types/chess'
 
 const INPUT =
   'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
@@ -39,6 +42,14 @@ function GameBody({ userId, gameId, openPly }: { userId: string; gameId: string;
   const [game, setGame] = useState<NewModelGame | null>(null)
   /** The game as Firestore last confirmed it, which is what "unsaved" is measured against. */
   const [stored, setStored] = useState<NewModelGame | null>(null)
+  /**
+   * Your record on guessing this game's moves, read but never written here.
+   *
+   * It is not part of `NewModelGame` and must not become part of the working copy: the
+   * editor has no business holding it, and a save that round-tripped it would write back
+   * whatever it had when the page loaded. The drill writes it a key at a time.
+   */
+  const [drills, setDrills] = useState<Record<string, DrillStat>>({})
   const [missing, setMissing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -81,6 +92,7 @@ function GameBody({ userId, gameId, openPly }: { userId: string; gameId: string;
         }
 
         setStored(body)
+        setDrills(found.drills ?? {})
         setLoadError(null)
       })
       .catch(caught => {
@@ -156,6 +168,17 @@ function GameBody({ userId, gameId, openPly }: { userId: string; gameId: string;
     }
   }
 
+  /*
+    The drill is built from the **stored** game rather than the working copy, since that
+    is what has been drilled: re-pointing the board in an unsaved edit must not re-file
+    what you already answered.
+  */
+  const recallGame: ModelGame = { ...(stored ?? game), id: gameId, drills }
+  const drill = modelDrill(recallGame)
+  const recall = drill ? recallOf(recallGame, drill) : null
+  const weak = recall ? weakMoves(recall.moves) : []
+  const here = `/models/${gameId}`
+
   return (
     <div className="flex flex-col gap-4">
       <BackLink fallback={{ href: '/models', label: 'Model games' }} />
@@ -174,6 +197,20 @@ function GameBody({ userId, gameId, openPly }: { userId: string; gameId: string;
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
+          {/*
+            The other thing you do with a model game: be put back in the position it is
+            marked to start from and asked what was played. It is a link rather than a
+            control on this page, because a drill with the moves beside it is not a drill.
+          */}
+          {drill && (
+            <Link
+              href={withFrom(`/models/${gameId}/drill`, here)}
+              title="Guess the moves from where the game is marked to start"
+              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
+            >
+              Guess the moves
+            </Link>
+          )}
           <button
             onClick={() => (confirming ? remove() : setConfirming(true))}
             className={`text-xs transition-colors ${
@@ -202,6 +239,57 @@ function GameBody({ userId, gameId, openPly }: { userId: string; gameId: string;
       {error && <p className="text-xs text-red-400">{error}</p>}
 
       <GameEditor game={game} onChange={setGame} openPly={openPly} />
+
+      {/*
+        What the drill has found out, which is the point of keeping the record: not a
+        score but **where** the game stops being remembered. Everything here is derived
+        from the per-move attempts, so nothing is stored twice and a run abandoned half
+        way still counts for the moves it answered.
+      */}
+      {recall && recall.runs > 0 && (
+        <Panel
+          id="model-recall"
+          title="Recall"
+          meta={
+            <span className="tabular-nums">
+              {recall.lastFound} of {recall.asked} last time · {recall.share}% over{' '}
+              {recall.runs} run{recall.runs === 1 ? '' : 's'}
+            </span>
+          }
+          actions={
+            <Link
+              href={withFrom(`/models/${gameId}/drill`, here)}
+              className="text-xs text-zinc-500 hover:text-zinc-200"
+            >
+              Again →
+            </Link>
+          }
+        >
+          {weak.length === 0 ? (
+            <p className="text-sm text-zinc-600">
+              Every move you have been asked, you have found. Nothing to come back to.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11px] uppercase tracking-wide text-zinc-600">
+                The moves you miss
+              </span>
+              {weak.map(move => (
+                <div key={move.ply} className="flex items-baseline gap-3">
+                  <span className="w-24 shrink-0 text-sm text-zinc-200">{move.label}</span>
+                  <span className="text-xs text-zinc-500 tabular-nums">
+                    {move.stat?.correct} of {move.stat?.attempts}
+                  </span>
+                  {/* missed last time is the thing a rate cannot say, so it is said */}
+                  {move.stat?.lastCorrect === false && (
+                    <span className="text-xs text-rose-400">missed last time</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </Panel>
+      )}
     </div>
   )
 }

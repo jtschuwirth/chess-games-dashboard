@@ -2,14 +2,14 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { METHOD_PASSES, FAILURE_IDS, FAILURE_LABEL, stepAnswered, techniqueSummary } from '@/lib/daily'
+import { failureIds, failureLabel, sortSteps, stepAnswered, stepTitle, techniqueSummary } from '@/lib/daily'
 import { calibration, failureTally, reviewRows } from '@/lib/daily-review'
 import { STANDING_LABEL } from '@/lib/bands'
 import { formatEval, markColor } from '@/lib/review'
 import { STANDING_INK } from '@/lib/verdict'
 import { withFrom } from '@/lib/nav'
 import type { Calibration } from '@/lib/daily-review'
-import type { DailyGame, GameRecord, MoveFailureId, MoveLog } from '@/types/chess'
+import type { DailyGame, GameRecord, MoveFailureId, MoveLog, MoveStep } from '@/types/chess'
 
 const INPUT =
   'bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
@@ -60,6 +60,7 @@ function CalibrationRow({ name, figures }: { name: string; figures: Calibration 
  * which is why the empty states here are links to that button rather than a second one.
  */
 export default function DailyReviewPanel({
+  steps,
   game,
   record,
   onFile,
@@ -67,6 +68,8 @@ export default function DailyReviewPanel({
   bringing,
   error,
 }: {
+  /** The loop the game was played through, which is the filing vocabulary. */
+  steps: MoveStep[]
   game: DailyGame
   /** The game document this became, once it has been brought in. */
   record: GameRecord | null
@@ -127,7 +130,7 @@ export default function DailyReviewPanel({
 
   const rows = reviewRows(game, record.analysis)
   const split = calibration(rows)
-  const tally = failureTally(Object.values(game.logs))
+  const tally = failureTally(steps, Object.values(game.logs))
   const wanted = rows.filter(row => row.wants)
   const shown = showAll ? rows : wanted
 
@@ -228,7 +231,7 @@ export default function DailyReviewPanel({
                     )}
                     <span className="ml-auto text-xs shrink-0">
                       {log?.failed ? (
-                        <span className="text-zinc-400">{FAILURE_LABEL[log.failed]}</span>
+                        <span className="text-zinc-400">{failureLabel(steps, log.failed)}</span>
                       ) : (
                         <span className="text-amber-400/80">not filed</span>
                       )}
@@ -243,14 +246,16 @@ export default function DailyReviewPanel({
                         </p>
                       ) : (
                         <div className="flex flex-col gap-2">
-                          {METHOD_PASSES.flatMap(pass => pass.steps)
-                            .filter(step => stepAnswered(log, step.id))
+                          {sortSteps(steps)
+                            .filter(step => stepAnswered(log, step))
                             .map(step => (
                               <div key={step.id} className="flex flex-col">
-                                <span className="text-[11px] text-zinc-500">{step.label}</span>
-                                {step.id === 'technique' && log.technique && (
+                                <span className="text-[11px] text-zinc-500">
+                                  {stepTitle(step)}
+                                </span>
+                                {step.kind === 'chips' && (
                                   <span className="text-xs text-zinc-300">
-                                    {techniqueSummary(log.technique)}
+                                    {techniqueSummary(step, log.verdicts?.[step.id])}
                                   </span>
                                 )}
                                 {log.answers[step.id] && (
@@ -287,9 +292,9 @@ export default function DailyReviewPanel({
                           className={INPUT}
                         >
                           <option value="">not filed yet</option>
-                          {FAILURE_IDS.map(id => (
+                          {failureIds(steps).map(id => (
                             <option key={id} value={id}>
-                              {FAILURE_LABEL[id]}
+                              {failureLabel(steps, id)}
                             </option>
                           ))}
                         </select>
