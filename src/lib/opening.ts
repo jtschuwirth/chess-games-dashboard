@@ -504,3 +504,67 @@ export function normalizeOpening(raw: Omit<OpeningLine, 'keys'>): OpeningLine {
 
   return read
 }
+
+/* ---------------------------------------------------- one level under a branch */
+
+export interface SubvariationBucket {
+  /** Root first, ending at the sub-variation the game is counted under. */
+  chain: OpeningNode[]
+  /**
+   * The game went no deeper than the branch itself — it reached the line one level
+   * under the selection and none of the saved lines under that.
+   */
+  rest: boolean
+  /** It reached the bucket's line by a move order that is not the line's own. */
+  transposed: boolean
+}
+
+/**
+ * Which sub-variation of which branch a game belongs to, seen from the selection.
+ *
+ * The breakdown table answers "which branch" — one level under the selection. This
+ * answers the question one level further in: which line *inside* each branch it went
+ * to, so a branch that reads −10 overall can say that it is −30 in one sub-variation and
+ * +20 in the rest. Two levels, never the full chain: cut at the leaf, every row is one
+ * game, and a list of one-game rows says nothing about anything.
+ *
+ * **Placed by where it ended, not by how it got there.** The deepest saved line the game
+ * reached inside the selection — its tree path, not its route — so two games that end
+ * in the same Catalan sub-variation from an English and from a Queen's Gambit move order
+ * are one row, and stay one row until the selection is the line just above the point
+ * where they part. How many came in by transposition is said on the row instead.
+ *
+ * Null when the game reached nothing inside the selection.
+ */
+export function subvariationBucket(
+  nodes: OpeningNode[],
+  selection: OpeningNode[],
+  arrivals: Arrival[],
+): SubvariationBucket | null {
+  const prefix = selection.map(node => node.opening.id)
+  let deepest: { path: OpeningNode[]; ply: number } | null = null
+
+  for (const arrival of arrivals) {
+    const path = findPath(nodes, arrival.node.opening.id)
+    if (!prefix.every((id, index) => path[index]?.opening.id === id)) continue
+    if (
+      !deepest ||
+      path.length > deepest.path.length ||
+      (path.length === deepest.path.length && arrival.ply > deepest.ply)
+    ) {
+      deepest = { path, ply: arrival.ply }
+    }
+  }
+
+  if (!deepest || deepest.path.length <= selection.length) return null
+
+  const chain = deepest.path.slice(0, selection.length + 2)
+  const at = chain[chain.length - 1]
+  const reached = arrivals.find(arrival => arrival.node.opening.id === at.opening.id)
+
+  return {
+    chain,
+    rest: chain.length < selection.length + 2,
+    transposed: !reached || !reached.played,
+  }
+}

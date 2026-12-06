@@ -2,26 +2,24 @@
 
 import { useState } from 'react'
 import Chip from '@/components/Chip'
-import OpeningRoute from '@/components/OpeningRoute'
+import ColorDot from '@/components/ColorDot'
 import Panel from '@/components/Section'
 import { formatDelta, type EloTally } from '@/lib/rating-change'
-import type { RouteStep } from '@/lib/opening'
+import type { OpeningColor } from '@/types/chess'
 
 export interface EloRow {
   key: string
-  /**
-   * How these games got where they ended, drawn the way a game row draws it.
-   *
-   * The row is the **route**, not the destination. Named by where a line is saved, a
-   * game that played 1.e4 c6 2.Nf3 and transposed into `4.Nf3` read as
-   * `Caro Kann › Exchange Variation › 4.Nf3` — a move order it never played — and was
-   * added up with the games that did. The two are different things to fix, and on the
-   * real account the transposed one was nineteen games of twenty.
-   */
-  route: RouteStep[]
-  /** For the games that reached no saved line at all. */
-  name?: string
-  /** The moves of the line they ended in, for when even the names do not say. */
+  /** The lines above the branch — the selection and what it sits in — drawn quietly. */
+  lead: string[]
+  /** The branch and the sub-variation under it, which is what the row is about. */
+  names: string[]
+  /** The side the line is saved for, as the dot. */
+  color?: OpeningColor
+  /** The games went no further than the branch: none of its sub-variations. */
+  rest?: boolean
+  /** How many of the games reached the line by a move order that is not its own. */
+  transposed: number
+  /** The moves of the line, for when even the names do not say. */
   moves?: string
   tally: EloTally
   onSelect?: () => void
@@ -42,19 +40,22 @@ function tone(net: number): string {
 }
 
 /**
- * Where the rating went, line by line: the number to prioritise by.
+ * Where the rating went, one level inside each branch: the number to prioritise by.
  *
- * A score of 45% in one line and 52% in another says which line is worse and not what it
+ * A score of 45% in one line and 52% in another says which is worse and not what it
  * cost — a line you play twice a month at 40% bleeds less than one you play daily at
- * 48%. The sum of what each game did to your rating is that cost, in the unit you
- * actually care about, so the list is sorted by it, worst first.
+ * 48%. The sum of what each game did to your rating is that cost, so the list is sorted
+ * by it, worst first.
  *
- * **Each game counts once, under the route it took to the last saved line it reached.**
- * Summed over a subtree instead, the Caro-Kann would always top the list for containing
- * everything under it, and the list would say which opening you play most rather than
- * where it goes wrong. And keyed by the destination alone, a transposition would be
- * filed under a move order it never played. The breakdown table below keeps the subtree
- * totals for the other question.
+ * **It reads one level deeper than the breakdown table, and no deeper.** The table says
+ * what each branch under the selection has done; this says which sub-variation inside
+ * each branch did it — a branch at −10 that is −30 in one line and +20 in the rest. It
+ * was the full chain to each game's last line once, and that is a list of one-game rows,
+ * which is a list of anecdotes. Choosing a line moves both a level in.
+ *
+ * **A game is placed by the line it ended in, not by the move order that got it
+ * there**, so transpositions into one sub-variation are one row, with how many arrived
+ * that way said underneath.
  *
  * Only inside one pool, because a rating only adds up inside its own — the panel says so
  * and offers the presses that get there rather than a sum that would mean nothing.
@@ -82,7 +83,7 @@ export default function EloPanel({
 
   if (!pool || !total) {
     return (
-      <Panel id="elo" title="Rating by opening" meta="one site and one time class">
+      <Panel id="elo" title="Rating by sub-variation" meta="one site and one time class">
         <div className="flex flex-col gap-2 text-xs text-zinc-500">
           <p>A rating only adds up inside its own pool.</p>
           {sites.length > 1 && (
@@ -117,7 +118,7 @@ export default function EloPanel({
   return (
     <Panel
       id="elo"
-      title="Rating by opening"
+      title="Rating by sub-variation"
       meta={
         <>
           {pool} ·{' '}
@@ -150,23 +151,33 @@ export default function EloPanel({
                 return (
                   <tr key={row.key} className="hover:bg-zinc-800/60 transition-colors">
                     <td className="px-5 py-2.5 min-w-0">
-                      {row.route.length > 0 ? (
-                        row.onSelect ? (
-                          <button
-                            onClick={row.onSelect}
-                            className="text-left hover:underline decoration-zinc-600"
+                      <button
+                        onClick={row.onSelect}
+                        disabled={!row.onSelect}
+                        className="text-left enabled:hover:underline decoration-zinc-600"
+                      >
+                        {row.color && <ColorDot color={row.color} className="mr-1.5 -mt-px" />}
+                        {[...row.lead, ...row.names].map((name, index) => (
+                          <span key={index}>
+                            {index > 0 && <span className="text-zinc-700"> › </span>}
+                            <span className={index < row.lead.length ? 'text-zinc-500' : 'text-zinc-100'}>
+                              {name}
+                            </span>
+                          </span>
+                        ))}
+                        {row.rest && <span className="text-zinc-500"> · no sub-variation</span>}
+                      </button>
+                      <div className="text-[11px] text-zinc-600 mt-0.5 flex gap-2 flex-wrap">
+                        {row.moves && <span className="font-mono">{row.moves}</span>}
+                        {row.transposed > 0 && (
+                          <span
+                            className="text-zinc-400"
+                            title="Games that reached this line by a move order that is not its own"
                           >
-                            <OpeningRoute steps={row.route} className="text-zinc-100" />
-                          </button>
-                        ) : (
-                          <OpeningRoute steps={row.route} className="text-zinc-100" />
-                        )
-                      ) : (
-                        <span className="text-zinc-400">{row.name}</span>
-                      )}
-                      {row.moves && (
-                        <div className="text-[11px] text-zinc-600 mt-0.5 font-mono">{row.moves}</div>
-                      )}
+                            → {row.transposed} transposed in
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td
                       className="px-3 py-2.5 text-right text-zinc-400"

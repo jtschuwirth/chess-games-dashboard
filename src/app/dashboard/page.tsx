@@ -30,6 +30,7 @@ import {
   openingLabel,
   openingRoute,
   routeSteps,
+  subvariationBucket,
   type OpeningNode,
   type RouteStep,
 } from '@/lib/opening'
@@ -43,7 +44,14 @@ import {
   type Filters,
 } from '@/lib/dashboard-filters'
 import { computeClockStats, computePhases, controlsByClass, timeControlsIn } from '@/lib/clocks'
-import { eloTally, formatDelta, ratingChanges, ratingPool } from '@/lib/rating-change'
+import {
+  eloByPool,
+  eloTally,
+  formatDelta,
+  poolColumns,
+  ratingChanges,
+  ratingPool,
+} from '@/lib/rating-change'
 import { computeSplit, computeStats } from '@/lib/stats'
 import {
   COLOR_LABEL,
@@ -200,6 +208,9 @@ function DashboardBody({ userId }: { userId: string }) {
     [pool, scoped, changes],
   )
 
+  /** One Elo column per pool in the slice, so blitz and rapid sit side by side. */
+  const columns = useMemo(() => poolColumns(scoped, changes), [scoped, changes])
+
   const split = useMemo(() => computeSplit(scoped), [scoped])
   const clock = useMemo(() => computeClockStats(scoped), [scoped])
   const phases = useMemo(() => computePhases(scoped), [scoped])
@@ -242,7 +253,7 @@ function DashboardBody({ userId }: { userId: string }) {
         stats: computeStats(matching),
         think: matchingClock.medianPerMove,
         blundersPerGame: blunderRate(matching),
-        elo: pool ? eloTally(matching, changes) : null,
+        elo: eloByPool(matching, changes, columns),
         onSelect: () => patch({ opening: node.opening.id }),
       }
     })
@@ -290,7 +301,7 @@ function DashboardBody({ userId }: { userId: string }) {
       stats: computeStats(games),
       think: computeClockStats(games).medianPerMove,
       blundersPerGame: blunderRate(games),
-      elo: pool ? eloTally(games, changes) : null,
+      elo: eloByPool(games, changes, columns),
       onSelect: () => patch({ opening: node.opening.id, arrival: 'transposed' }),
     }))
 
@@ -308,65 +319,74 @@ function DashboardBody({ userId }: { userId: string }) {
         stats: computeStats(stayed),
         think: restClock.medianPerMove,
         blundersPerGame: blunderRate(stayed),
-        elo: pool ? eloTally(stayed, changes) : null,
+        elo: eloByPool(stayed, changes, columns),
         onSelect: current ? undefined : () => patch({ opening: UNCLASSIFIED_OPENING }),
       })
     }
 
     return rows
-  }, [scoped, current, tree, positionKeys, patch, unclassifiedView, pool, changes])
+  }, [scoped, current, tree, positionKeys, patch, unclassifiedView, columns, changes])
 
   /**
-   * Each game under the route it took to the last saved line it reached — the same
-   * route its own row in the list draws — so a game counts once, and a transposition is
-   * its own row rather than being filed under a move order it never played.
+   * Each game one level inside the branch it belongs to, seen from the selection — the
+   * breakdown table's rows, opened up by one — placed by the line it ended in rather than
+   * the move order it took, so transpositions into one line are one row.
    */
   const eloRows = useMemo<EloRow[]>(() => {
     if (!pool) return []
 
-    const byRoute = new Map<
+    const selection = path
+    const byLine = new Map<
       string,
-      { route: RouteStep[]; node: OpeningNode | null; played: boolean; games: GameRecord[] }
+      { chain: OpeningNode[]; rest: boolean; transposed: number; games: GameRecord[] }
     >()
+
     for (const game of scoped) {
       const arrivals = openingRoute(tree, game, positionKeys.get(game.id) ?? new Map())
-      const last = arrivals.length > 0 ? arrivals[arrivals.length - 1] : null
-      const route = routeSteps(arrivals)
-      const key = last
-        ? route.map(step => (step.transposed ? '→' : '›') + step.name).join('') + '#' + last.node.opening.id
-        : UNCLASSIFIED_OPENING
-      const entry = byRoute.get(key) ?? {
-        route,
-        node: last?.node ?? null,
-        // whether the line it ended in was played in its own move order, which is what
-        // the Arrived filter asks of the line this row opens
-        played: last?.played ?? false,
+      const bucket = subvariationBucket(tree, selection, arrivals)
+      const key = bucket
+        ? bucket.chain.map(node => node.opening.id).join('>') + (bucket.rest ? ':rest' : '')
+        : 'none'
+      const entry = byLine.get(key) ?? {
+        chain: bucket?.chain ?? [],
+        rest: bucket?.rest ?? false,
+        transposed: 0,
         games: [],
       }
+      if (bucket?.transposed) entry.transposed++
       entry.games.push(game)
-      byRoute.set(key, entry)
+      byLine.set(key, entry)
     }
 
-    const rows: EloRow[] = [...byRoute.entries()].map(([key, entry]) => {
-      const { node, played } = entry
+    const rows: EloRow[] = [...byLine.entries()].map(([key, entry]) => {
+      const { chain } = entry
+      const node = chain.length > 0 ? chain[chain.length - 1] : null
+      const names = chain.slice(selection.length).map(entry => entry.opening.name)
       return {
         key,
-        route: entry.route,
-        name: node ? undefined : 'Not in a saved opening',
+        lead: (chain.length > 0 ? chain : selection)
+          .slice(0, selection.length)
+          .map(entry => entry.opening.name),
+        names:
+          names.length > 0
+            ? names
+            : [current ? 'no saved line under it' : 'Not in a saved opening'],
+        color: (chain.length > 0 ? chain : selection).find(entry => entry.opening.color !== 'any')
+          ?.opening.color,
+        rest: entry.rest,
+        transposed: entry.transposed,
         moves: node ? formatMoves(node.opening.moves) : undefined,
         tally: eloTally(entry.games, changes),
-        // to the line, narrowed to how these games got there
-        onSelect: () =>
-          patch(
-            node
-              ? { opening: node.opening.id, arrival: played ? 'played' : 'transposed' }
-              : { opening: UNCLASSIFIED_OPENING, arrival: null },
-          ),
+        onSelect: node
+          ? () => patch({ opening: node.opening.id, arrival: null })
+          : current
+            ? undefined
+            : () => patch({ opening: UNCLASSIFIED_OPENING, arrival: null }),
       }
     })
 
     return rows.sort((a, b) => a.tally.net - b.tally.net || b.tally.counted - a.tally.counted)
-  }, [pool, scoped, tree, positionKeys, changes, patch])
+  }, [pool, scoped, tree, positionKeys, changes, patch, path, current])
 
   /** What the sum could not count, said once, with what would fix it. */
   const eloNote = useMemo(() => {
@@ -533,7 +553,7 @@ function DashboardBody({ userId }: { userId: string }) {
           }
           rows={breakdown}
           up={up}
-          showElo={pool !== null}
+          eloColumns={columns}
         />
       ) : (
         current &&

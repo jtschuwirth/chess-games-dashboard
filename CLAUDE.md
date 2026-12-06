@@ -67,8 +67,8 @@ the patterns those studies are made of, and the model games showing them played.
    under their class, and the class is a chip of its own that turns all of them on. The
    less used filters sit under **More**, which opens itself when one is set, and the
    heading carries a removable pill per filter. When the slice is one site and one time
-   class, **Rating by opening** adds up what each line has done to your rating, worst
-   first, and the breakdown table grows an Elo column. Read overall / as White / as Black stats, the clock KPI, and the game phase
+   class, **Rating by sub-variation** adds up what each line one level inside each
+   branch has done to your rating, worst first, and the breakdown table grows an Elo column per pool — blitz beside rapid. Read overall / as White / as Black stats, the clock KPI, and the game phase
    analysis, a table of what kind of games these were — which doubles as a filter, since
    clicking a row narrows the slice to it — plus a table breaking the slice down by
    sub-variation. Every game row says how it got where it got — `Caro Kann › Exchange
@@ -3161,16 +3161,31 @@ src/
   one.** `ratingPool` asks the games themselves whether they share a site and a class,
   which is what "every control picked falls in one class" comes to and also covers the
   account with only one class. Otherwise the panel offers the presses that get there.
-  **Each game counts once, under the route it took** — the same `routeSteps` its own
-  row in the game list draws, ending at the last saved line it reached. Summed over a
-  subtree the root always tops the list and says what you play most rather than where
-  it goes wrong; keyed by the destination alone, a transposition is filed under a move
-  order it never played. The first version did the second: `Caro Kann › Exchange
-  Variation › 4.Nf3` was twenty games, nineteen of which went 1.e4 c6 2.Nf3 and never
-  stood in the Exchange Variation — and that move order was the account's worst row at
-  −57, invisible inside a row that read as something else. A row opens its line with
-  Arrived set to how it got there. The breakdown table keeps subtree sums in its Elo
-  column, which is the other question.
+  **It reads one level deeper than the breakdown table, and no deeper.** The table is
+  the branches under the selection; *Rating by sub-variation* is the sub-variations
+  inside each branch, so a branch at −10 can say it is −30 in one line and +20 in the
+  rest. `subvariationBucket` places each game at the deepest saved line it reached
+  inside the selection and cuts that chain two levels below it. The first two versions
+  read the full chain to the leaf, and a list cut at the leaf is a list of one-game
+  rows — anecdotes rather than a ranking.
+
+  **A game is placed by the line it ended in, not by the move order that got it there.**
+  The second version keyed rows by route, which split one Catalan sub-variation into an
+  English row and a Queen's Gambit row; by tree path they are one row until the
+  selection is the line just above the point where they part. How many came in by
+  transposition is a count on the row. (The first version keyed by destination *and*
+  drew the destination's saved parents, which filed nineteen 1.e4 c6 2.Nf3 games under
+  the Exchange Variation's move order — the count on the row is what that should have
+  said.)
+
+- **The breakdown table has an Elo column per pool, not one sum.** With 3+2 and 15+10
+  both on, it reads `Elo blitz` beside `Elo rapid`, because the question is whether the
+  lines that cost rating at one clock are the ones that cost it at the other — a sum
+  would answer neither, and is not a number anyway across two pools. `poolColumns` lists
+  the pools in the slice that have any change to add (uploads nobody filled in get no
+  column of dashes), labelled by class alone when they share a site and by both when
+  they do not. The table's columns do not wait for a single pool; Rating by
+  sub-variation still does, since it ranks by one figure.
 
 - **The Control row is two widths of one question.** A class chip stands for every
   control rated in it — read off the games by majority, since the two sites file clocks

@@ -116,3 +116,60 @@ export function parseDeltaInput(raw: string): number | null | undefined {
   if (!/^[+-]?\d{1,4}$/.test(text)) return undefined
   return Number(text)
 }
+
+const CLASS_ORDER: TimeClass[] = ['bullet', 'blitz', 'rapid', 'classical', 'daily']
+const SITE_NAME: Record<Source, string> = { chesscom: 'Chess.com', lichess: 'Lichess', upload: 'Uploaded' }
+
+export interface PoolColumn {
+  /** `source|timeClass`, the pool a rating belongs to. */
+  key: string
+  /** The class alone when every pool is on one site, the site and the class otherwise. */
+  label: string
+}
+
+export function poolKeyOf(game: GameRecord): string {
+  return `${game.source}|${game.timeClass}`
+}
+
+/**
+ * The pools a slice covers that have a rating change to add up, fastest class first.
+ *
+ * One column per pool rather than one sum, because the question is whether the lines
+ * you lose rating in at blitz are the ones you lose it in at rapid — and a sum across
+ * the two would answer neither. A pool with no change at all (uploads nobody filled in)
+ * gets no column: a column of dashes is a column of nothing.
+ */
+export function poolColumns(games: GameRecord[], changes: Map<string, RatingChange>): PoolColumn[] {
+  const pools = new Map<string, { source: Source; timeClass: TimeClass }>()
+  for (const game of games) {
+    if (changes.has(game.id)) pools.set(poolKeyOf(game), { source: game.source, timeClass: game.timeClass })
+  }
+
+  const sites = new Set([...pools.values()].map(pool => pool.source))
+  return [...pools.entries()]
+    .sort(
+      ([, a], [, b]) =>
+        a.source.localeCompare(b.source) ||
+        CLASS_ORDER.indexOf(a.timeClass) - CLASS_ORDER.indexOf(b.timeClass),
+    )
+    .map(([key, pool]) => ({
+      key,
+      label: sites.size > 1 ? `${SITE_NAME[pool.source]} ${pool.timeClass}` : pool.timeClass,
+    }))
+}
+
+/** The tally in each pool, for one row of games. */
+export function eloByPool(
+  games: GameRecord[],
+  changes: Map<string, RatingChange>,
+  columns: PoolColumn[],
+): Record<string, EloTally> {
+  const result: Record<string, EloTally> = {}
+  for (const column of columns) {
+    result[column.key] = eloTally(
+      games.filter(game => poolKeyOf(game) === column.key),
+      changes,
+    )
+  }
+  return result
+}
