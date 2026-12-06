@@ -113,11 +113,12 @@ export function newStudy(fields: {
  * Tags in the shape they are stored and compared in: trimmed, deduplicated, lower-cased
  * and in order.
  *
- * Lower-cased because there is no vocabulary document to hold one spelling — the picker
- * reads the tags off the studies themselves, so `Opening` and `opening` typed a month
- * apart would be two rows describing one thing and neither count would be true about
- * either. That is the free-text box's own lesson from the review form, answered here by
- * making the string canonical rather than by fixing the list.
+ * What is stored is the **id** of a tag in `lib/study-tags.ts`, which for a word adopted
+ * off a study is the word itself — so the canonical form is what the vocabulary matches
+ * against and what a `?tag=` link carries. Lower-cased and de-spaced for that reason: the
+ * ids minted by the maintainer are already in this shape, and a word typed before the
+ * vocabulary existed has to arrive as the same string every time or `Opening` and
+ * `opening` would be two tags describing one thing.
  */
 export function readTags(raw: unknown): string[] {
   const list = Array.isArray(raw) ? raw : []
@@ -143,18 +144,6 @@ export function toggleTag(study: NewStudyRecord, tag: string): NewStudyRecord {
       ? study.tags.filter(entry => entry !== clean)
       : readTags([...study.tags, clean]),
   }
-}
-
-/**
- * Every tag in use, which is what the picker offers.
- *
- * Derived rather than stored, the rule `timeControlsIn` already follows: there is no list
- * to add a tag to, so writing one on a study is the whole of adding it and it appears in
- * the finder at once. The cost is the one a free vocabulary always has — a tag taken off
- * the last study carrying it stops being offered — and that is the honest outcome.
- */
-export function studyTagsIn(studies: StudyRecord[]): string[] {
-  return [...new Set(studies.flatMap(study => study.tags))].sort()
 }
 
 /**

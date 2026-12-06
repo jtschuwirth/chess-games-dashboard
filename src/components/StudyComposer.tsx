@@ -17,6 +17,7 @@ import {
   getOpenings,
   getPatterns,
   getSectionTemplates,
+  getStudyTags,
   updateStudyRecord,
 } from '@/lib/firestore'
 import { buildOpeningTree, openingRoute, routeSteps, type RouteStep } from '@/lib/opening'
@@ -29,7 +30,8 @@ import {
   moveSection,
   sectionCount,
 } from '@/lib/study-sections'
-import { studyRecordBody, studyRecordChanged, studyTagsIn, toggleTag } from '@/lib/studies'
+import { studyTagName, type StudyTag } from '@/lib/study-tags'
+import { studyRecordBody, studyRecordChanged, toggleTag } from '@/lib/studies'
 import type {
   GameRecord,
   ModelGame,
@@ -86,13 +88,14 @@ export default function StudyComposer({
   const [patterns, setPatterns] = useState<PatternRecord[]>([])
   const [openings, setOpenings] = useState<OpeningLine[]>([])
   const [models, setModels] = useState<ModelGame[]>([])
+  /** The words a study can be filed under, which is what the chips offer. */
+  const [vocabulary, setVocabulary] = useState<StudyTag[]>([])
   /** null while the thousand game documents are still being read. */
   const [games, setGames] = useState<GameRecord[] | null>(null)
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [adding, setAdding] = useState(false)
-  const [tagDraft, setTagDraft] = useState('')
   const [restored, setRestored] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -112,8 +115,9 @@ export default function StudyComposer({
       getPatterns(userId),
       getOpenings(userId, { fresh: true }),
       getModelGames(userId),
+      getStudyTags(userId),
     ])
-      .then(([loadedTemplates, loadedPatterns, loadedOpenings, loadedModels]) => {
+      .then(([loadedTemplates, loadedPatterns, loadedOpenings, loadedModels, loadedTags]) => {
         if (!live) return
 
         const body = studyRecordBody(found)
@@ -145,6 +149,7 @@ export default function StudyComposer({
         setPatterns(loadedPatterns)
         setOpenings(loadedOpenings)
         setModels(loadedModels)
+        setVocabulary(loadedTags)
         setLoadError(null)
       })
       .catch(caught => {
@@ -293,8 +298,22 @@ export default function StudyComposer({
     [templates],
   )
 
-  /** Every tag already in use, which is what the picker offers. */
-  const known = useMemo(() => studyTagsIn(studies), [studies])
+  /**
+   * What the picker offers: the vocabulary, then anything this study carries that is not
+   * in it.
+   *
+   * The second half is not a loophole, it is what keeps the screen honest while the list
+   * is half written — a word typed on this study before the maintainer existed is real,
+   * and a picker that could not draw it would be a tag you could neither read nor take
+   * off. Adopting it is a press on the maintainer.
+   */
+  const known = useMemo(
+    () => [
+      ...vocabulary.map(tag => tag.id),
+      ...(study?.tags ?? []).filter(tag => !vocabulary.some(entry => entry.id === tag)),
+    ],
+    [vocabulary, study],
+  )
 
   async function commit() {
     if (!study) return
@@ -429,44 +448,50 @@ export default function StudyComposer({
       </div>
 
       {/*
-        The tags: what this study is about, in your own words. Free text rather than a
-        kind, because a study is an opening *and* a structure often enough that picking
-        one was picking wrong. The chips are every tag already in use, so a vocabulary
-        grows by being used rather than by being declared.
+        The tags: what this study is about. A list you maintain rather than a box you
+        type into — a tag is what the finder narrows by, and a vocabulary you extend by
+        typing is one where `isolani` and `isolated pawn` are two rows describing one
+        thing. The words are offered; adding one is a deliberate act, on the maintainer.
       */}
       {editing ? (
         <FilterGrid>
-          <FilterRow label="Tags" title="What this study is about. Any word you like.">
-            {study.tags.map(tag => (
-              <Chip
-                key={tag}
-                active
-                onClick={() => edit(current => toggleTag(current, tag))}
-                title="Take this tag off"
-              >
-                {tag}
-              </Chip>
-            ))}
-            {known
-              .filter(tag => !study.tags.includes(tag))
-              .map(tag => (
-                <Chip key={tag} active={false} onClick={() => edit(current => toggleTag(current, tag))}>
-                  {tag}
-                </Chip>
-              ))}
-            <input
-              value={tagDraft}
-              onChange={event => setTagDraft(event.target.value)}
-              onKeyDown={event => {
-                if (event.key !== 'Enter') return
-                event.preventDefault()
-                const tag = tagDraft
-                setTagDraft('')
-                edit(current => toggleTag(current, tag))
-              }}
-              placeholder="new tag, then Enter"
-              className="bg-zinc-950 border border-zinc-800 rounded-full px-3 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600 w-40"
-            />
+          <FilterRow
+            label="Tags"
+            title="What this study is about, from the words you maintain."
+          >
+            {known.length === 0 ? (
+              <span className="text-xs text-zinc-600">
+                No tags yet —{' '}
+                <Link href="/studies/tags" className="text-zinc-400 hover:text-zinc-100 underline">
+                  write the vocabulary
+                </Link>
+              </span>
+            ) : (
+              <>
+                {known.map(tag => (
+                  <Chip
+                    key={tag}
+                    active={study.tags.includes(tag)}
+                    onClick={() => edit(current => toggleTag(current, tag))}
+                    title={
+                      // a word carried from before the vocabulary existed says so rather
+                      // than looking like a tag you could pick on the next study
+                      vocabulary.some(entry => entry.id === tag)
+                        ? undefined
+                        : 'Not in your vocabulary — adopt it on the tags page'
+                    }
+                  >
+                    {studyTagName(tag, vocabulary)}
+                  </Chip>
+                ))}
+                <Link
+                  href="/studies/tags"
+                  className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
+                >
+                  edit the tags
+                </Link>
+              </>
+            )}
           </FilterRow>
         </FilterGrid>
       ) : (
@@ -476,10 +501,10 @@ export default function StudyComposer({
               <Link
                 key={tag}
                 href={`/studies?tag=${encodeURIComponent(tag)}`}
-                title={`Every study tagged ${tag}`}
+                title={`Every study tagged ${studyTagName(tag, vocabulary)}`}
                 className="text-[11px] uppercase tracking-wide px-2 py-0.5 rounded-full border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
               >
-                {tag}
+                {studyTagName(tag, vocabulary)}
               </Link>
             ))}
           </div>

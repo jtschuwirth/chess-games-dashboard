@@ -28,11 +28,12 @@ the patterns those studies are made of, and the model games showing them played.
    existed.
 4. `/studies` — what you know, written up once and pointed at from everywhere else. A
    study is created **blank**: a name and a line saying what it is for. What it is about
-   is **tags** you type — any word, offered back from every tag already in use — and what
+   is **tags** you pick, from a list you keep at `/studies/tags` — renaming one renames
+   it on every study carrying it, and removing one takes it off them — and what
    it holds is the **sections** you add to it, so an endgame study carries no empty
    Openings panel and a study that wants two overviews has two.
-   A section is its own document, set up at `/studies/templates` (top right of the
-   studies list): its name, its prompt and the knobs its kind offers, shared by every
+   A section is its own document, set up at `/studies/templates` (both are top right of
+   the studies list): its name, its prompt and the knobs its kind offers, shared by every
    study using it — so rewording one rewords it everywhere, and improving the studies is
    improving a section rather than editing each of them. What a section is *made of* is
    the part that is code: a list of lines, a paragraph, **boards**, saved **openings**,
@@ -190,6 +191,7 @@ src/
 │   ├── studies/page.tsx        # Studies: the finder, the legacy tab, and a blank one
 │   ├── studies/[id]/page.tsx   # One study: composed of sections, or the fixed panels
 │   ├── studies/templates/page.tsx # The sections a study can be made of
+│   ├── studies/tags/page.tsx   # The words a study can be filed under
 │   ├── models/page.tsx         # Model games: the list, and a pasted PGN
 │   ├── models/[id]/page.tsx    # One model game: the board and the commentary
 │   ├── models/[id]/drill/page.tsx # Guess the next move, from the marked start
@@ -260,6 +262,7 @@ src/
 │   ├── study.ts                # a write-up's body: the ideas, the links, the sections
 │   ├── studies.ts              # the study document: tags, the links, the panels
 │   ├── study-sections.ts       # the section kinds, and the section you set up
+│   ├── study-tags.ts           # the words a study is filed under: ids, names, adoption
 │   ├── model-game.ts           # a game somebody else played: headers, commentary, plies
 │   ├── model-drill.ts          # guess the next move: the deal, and what is remembered
 │   ├── movetree.ts             # the branch model: one tree behind every board
@@ -1518,21 +1521,39 @@ src/
   control to take it off: what is in it is prose somebody wrote, and a definition deleted
   elsewhere must not take it with it.
 
-- **`kind` and `color` became tags, and the tags are derived.** Four values and three,
-  chosen before anything had been written: a study is an opening *and* a structure often
-  enough that picking one was picking wrong, and the fifth thing you want to say had
-  nowhere to go. `tags` is free text, canonicalised on the way in — trimmed, lower-cased,
-  deduplicated — because there is no vocabulary document to hold one spelling, and
-  `Opening` and `opening` typed a month apart would be two rows describing one thing with
-  neither count true about either. That is the review form's free-text lesson answered by
-  making the string canonical rather than by fixing the list.
+- **`kind` and `color` became tags, and the tags are a list you keep.** Four values and
+  three, chosen before anything had been written: a study is an opening *and* a structure
+  often enough that picking one was picking wrong, and the fifth thing you want to say had
+  nowhere to go.
 
-  `studyTagsIn` reads the vocabulary **off the studies themselves**, the rule
-  `timeControlsIn` already follows: there is no list to add a tag to, so writing one on a
-  study is the whole of adding it and it is in the finder at once. The cost is the one a
-  free vocabulary always has — a tag taken off the last study carrying it stops being
-  offered — and that is the honest outcome. The Tags row narrows by **all** of them rather
-  than any, because two tags is how a list gets shorter.
+  The first answer was free text with the vocabulary read **off the studies themselves**,
+  the rule `timeControlsIn` follows: there was no list to add a tag to, so writing one on
+  a study was the whole of adding it. That is the review form's free-text lesson answered
+  halfway — canonicalising the string fixes the *spelling* and not the *choice*, and
+  `isolani` and `isolated pawn` typed a month apart are still two rows of the finder
+  describing one thing, with neither count true about either. A tag is what the finder
+  narrows by, and a list you extend by typing is a list that drifts.
+
+  So `lib/study-tags.ts` is the vocabulary and `/studies/tags` is where it is kept, the
+  bargain the review tags and the section templates already make. A tag is an **id that
+  cannot change and a name that can**, so renaming one renames it on every study already
+  carrying it with nothing rewritten; removing one is the mirror image and genuinely
+  destructive, so the ✕ says how many studies it would strip it from and nothing is
+  written — not the vocabulary, not one study — until Save.
+
+  **There is no seed.** The review vocabulary ships with one because the ways a move goes
+  wrong are much the same for everybody; what your studies are about is not. What there is
+  instead is **adoption**: a word on a study that the list does not offer is listed with
+  its count and taken into the vocabulary in one press, **keeping the word as its id** —
+  the seeded-tag trick one collection along, so every study already carrying it points at
+  the new entry with nothing migrated and the `?tag=` links stay readable.
+
+  An unfiled word is still **drawn** wherever it is carried — the study's own picker and
+  the finder's Tags row — because those studies are real and a filter that cannot name
+  them lies about the list. The finder offers only tags something carries, since a word on
+  no study is a dead chip; the study form offers the whole vocabulary, since that is where
+  a word is first used. It narrows by **all** of them rather than any, because two tags is
+  how a list gets shorter.
 
   `kind` and `color` are **left on the document, inert**, like `ignored` and `study` on an
   opening before them: the legacy studies are still filed under them and still drawn by
@@ -3854,8 +3875,8 @@ src/
   Everything above that — how many there are, what they ask, what order they come in,
   which group they read as — is yours.
 
-  **The groups are derived rather than stored**, the rule `studyTagsIn` and
-  `timeControlsIn` already follow: consecutive steps sharing a name read under one
+  **The groups are derived rather than stored**, the rule `timeControlsIn` already
+  follows: consecutive steps sharing a name read under one
   heading, so naming a group is the whole of making one and there is no list to keep in
   step with the steps that name it.
 

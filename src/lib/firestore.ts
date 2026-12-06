@@ -34,6 +34,7 @@ import { normalizePlan } from './plan'
 import { normalizeGuide } from './exercise'
 import { moveStepBody, normalizeDailyGame, normalizeMoveStep, sortSteps } from './daily'
 import { normalizeStudyRecord, studyRecordBody } from './studies'
+import { normalizeStudyTags, studyTagsBody, type StudyTag } from './study-tags'
 import { normalizeSectionTemplate, sectionTemplateBody } from './study-sections'
 import { modelGameBody, normalizeModelGame } from './model-game'
 import {
@@ -982,6 +983,74 @@ export async function updateStudyRecord(
 
 export async function deleteStudyRecord(userId: string, studyId: string): Promise<void> {
   await deleteDoc(doc(db, 'users', userId, STUDIES, studyId))
+}
+
+/* ------------------------------------------------------- study tag vocabulary */
+
+/**
+ * The words a study can be filed under, off the user document.
+ *
+ * One field rather than a collection, because it is one list of tens of strings read on
+ * every studies screen: a document per tag would be a read per tag to answer a question
+ * one read already answers. It is the shape the review vocabulary already takes, in the
+ * same document.
+ *
+ * Read **fresh** by default, like the studies themselves: a tag added on a phone and a
+ * study tagged with it on a laptop must not disagree about whether the word exists, and
+ * a cache-first read of the user document is exactly how that happens.
+ */
+export async function getStudyTags(userId: string, options?: ReadOptions): Promise<StudyTag[]> {
+  const data = (await getProfileDoc(userId, { fresh: true, ...options })) as {
+    studyTags?: unknown
+  } | null
+  return normalizeStudyTags(data?.studyTags)
+}
+
+/**
+ * The vocabulary, written whole.
+ *
+ * An array field is replaced by a write rather than merged, which is the one shape where
+ * Firestore's merge does what is wanted here with no `deleteField` dance — so a tag you
+ * removed actually goes. The `merge` is about the rest of the document: the profile, the
+ * analysis settings and the review vocabulary are fields of it and none of them is this
+ * screen's to touch.
+ */
+export async function saveStudyTags(userId: string, tags: StudyTag[]): Promise<StudyTag[]> {
+  const next = studyTagsBody(tags)
+  await setDoc(doc(db, 'users', userId), { studyTags: next }, { merge: true })
+  return next
+}
+
+/**
+ * Take a tag off every study carrying it.
+ *
+ * Removing a word from the vocabulary has to mean removing it, or the finder goes on
+ * offering a tag that is not in the list and the only way to be rid of it is to open each
+ * study and unpick it by hand. So the removal cascades, and the control that calls it says
+ * how many studies it will touch first — this is the one write here that cannot be undone
+ * by writing the tag back.
+ *
+ * Only `tags` is rewritten, and only on the studies that actually carry it: a handful
+ * rather than all of them.
+ */
+export async function removeStudyTagEverywhere(
+  userId: string,
+  studies: StudyRecord[],
+  tagId: string,
+): Promise<number> {
+  const affected = studies.filter(study => study.tags.includes(tagId))
+
+  await Promise.all(
+    affected.map(study =>
+      setDoc(
+        doc(db, 'users', userId, STUDIES, study.id),
+        { tags: study.tags.filter(tag => tag !== tagId), updatedAt: Date.now() },
+        { merge: true },
+      ),
+    ),
+  )
+
+  return affected.length
 }
 
 /* --------------------------------------------------- study section templates */

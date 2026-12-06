@@ -1,0 +1,177 @@
+/**
+ * The tag vocabulary a study is filed under, which belongs to the account rather than to
+ * the code.
+ *
+ * Tags replaced `kind` and `color` because a study is an opening *and* a structure often
+ * enough that picking one was picking wrong. What they were given instead was free text,
+ * canonicalised on the way in, with the vocabulary read off the studies themselves — so
+ * writing a word on a study was the whole of adding it.
+ *
+ * That is the review form's own lesson wearing the other hat. A tag is what the finder
+ * narrows by, and a list of words you extend by typing is a list that drifts: `isolani`
+ * and `isolated pawn` typed a month apart are two rows describing one thing, and
+ * lower-casing the string answers the spelling and not the choice. A vocabulary is fixed
+ * at the moment you use it, and you are the one who fixes it: the maintainer at
+ * `/studies/tags` is where it is edited, and what you save is stored on your own user
+ * document.
+ *
+ * There is **no seed**. The review vocabulary ships with one because the ways a move goes
+ * wrong are much the same for everybody; what your studies are about is not, so the list
+ * starts at whatever is already on them and grows by a deliberate act.
+ */
+
+import type { StudyRecord } from '@/types/chess'
+
+/**
+ * One tag: a name you can change and an id you cannot.
+ *
+ * Studies store the **id**, so renaming a tag renames it on every study already carrying
+ * it with nothing rewritten — the name is looked up at the point of display and nowhere
+ * else. The same split the review vocabulary makes, and for the same reason: a word in a
+ * list is exactly the kind of thing you fix the spelling of.
+ */
+export interface StudyTag {
+  /** Stable for the life of the tag. What a study stores and what a `?tag=` link carries. */
+  id: string
+  /** What it is called now. Changing it reaches every study at once. */
+  name: string
+}
+
+/** Enough for any vocabulary worth reading, and a ceiling on the document's size. */
+export const MAX_STUDY_TAGS = 120
+
+/** What a tag on a study that the vocabulary does not offer is filed under. */
+export const UNFILED_STUDY_TAG = 'Not in your vocabulary'
+
+/**
+ * An id for a tag you have just added.
+ *
+ * Random rather than spelled out of the name, which is the whole point of the split: an
+ * id derived from the name would change with it and orphan every study carrying the old
+ * one. Lower-case by construction, because a stored tag is canonicalised by `readTags`
+ * and an id it would rewrite is an id no study could match. Called from an event handler
+ * and never from a render, which is what the purity rule asks.
+ */
+export function newStudyTagId(): string {
+  return `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+}
+
+/**
+ * A stored vocabulary in the shape the rest of the code expects.
+ *
+ * Two shapes are read: the one written here, and a plain string — which is what a
+ * hand-edited document is most likely to hold and what a word adopted off a study means,
+ * since a tag was its own identity before this existed. A bare string becomes
+ * `{ id: s, name: s }`, so the two shapes describe the same vocabulary. Normalise on
+ * read, never migrate.
+ *
+ * Ids are de-duplicated and trimmed; **names are left exactly as typed**, because the
+ * editor writes through this on every keystroke and a half-typed name must not be
+ * rearranged under the cursor — the phase editor's lesson. The order is yours: it is the
+ * order the chips are offered in, so sorting here would take that away.
+ */
+export function normalizeStudyTags(raw: unknown): StudyTag[] {
+  if (!Array.isArray(raw)) return []
+
+  const seen = new Set<string>()
+  const out: StudyTag[] = []
+
+  for (const entry of raw) {
+    const tag =
+      typeof entry === 'string'
+        ? { id: entry.trim(), name: entry.trim() }
+        : entry && typeof entry === 'object'
+          ? {
+              id: String((entry as StudyTag).id ?? '').trim(),
+              name: String((entry as StudyTag).name ?? '').trim(),
+            }
+          : null
+
+    if (!tag || tag.id.length === 0) continue
+    if (seen.has(tag.id) || seen.size >= MAX_STUDY_TAGS) continue
+
+    seen.add(tag.id)
+    // a tag whose name was cleared still has to be pickable, and its id is what it was
+    out.push({ id: tag.id, name: tag.name.length > 0 ? tag.name : tag.id })
+  }
+
+  return out
+}
+
+/** The vocabulary in the shape Firestore will take: trimmed, with nothing half-written. */
+export function studyTagsBody(tags: StudyTag[]): StudyTag[] {
+  return normalizeStudyTags(tags.map(tag => ({ id: tag.id, name: tag.name.trim() })))
+}
+
+/** Whether the working copy says anything the stored one does not. */
+export function studyTagsChanged(working: StudyTag[], stored: StudyTag[]): boolean {
+  return JSON.stringify(studyTagsBody(working)) !== JSON.stringify(studyTagsBody(stored))
+}
+
+/** Every tag id the vocabulary offers. */
+export function studyTagIds(tags: StudyTag[]): Set<string> {
+  return new Set(tags.map(tag => tag.id))
+}
+
+/**
+ * What to call a stored tag on screen.
+ *
+ * Falls back to the id, which is never a placeholder: a tag adopted off a study is the
+ * word it started as, so an id with no entry still reads as the thing it meant. That is
+ * what makes it safe to draw a tag the vocabulary has never heard of rather than hiding
+ * one a study is carrying.
+ */
+export function studyTagName(id: string, tags: StudyTag[]): string {
+  return tags.find(tag => tag.id === id)?.name ?? id
+}
+
+/** How many studies carry each tag — what the maintainer counts before it removes one. */
+export function studyTagUsage(studies: StudyRecord[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const study of studies) {
+    for (const id of new Set(study.tags)) counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  return counts
+}
+
+/**
+ * Tags a study carries that the vocabulary does not offer, commonest first.
+ *
+ * Every tag written before the maintainer existed lands here, which is what makes the
+ * list editable without a migration: adopting one keeps the word as its id, so every
+ * study already carrying it points at the new entry from the moment it is saved. The
+ * review maintainer's `UNFILED` row, one collection along.
+ */
+export function unfiledStudyTags(studies: StudyRecord[], tags: StudyTag[]): string[] {
+  const known = studyTagIds(tags)
+  const counts = studyTagUsage(studies)
+  return [...counts.keys()]
+    .filter(id => !known.has(id))
+    .sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || a.localeCompare(b))
+}
+
+/** The vocabulary with a word adopted off a study: the word is the id, so nothing moves. */
+export function adoptStudyTag(tags: StudyTag[], word: string): StudyTag[] {
+  const clean = word.trim().toLowerCase().replace(/\s+/g, ' ')
+  if (clean.length === 0 || tags.some(tag => tag.id === clean)) return tags
+  return [...tags, { id: clean, name: clean }]
+}
+
+/**
+ * The tags the finder offers: the vocabulary in the order you arranged it, then whatever
+ * is on a study and not in it.
+ *
+ * In use only. The finder narrows a list of studies, so a word no study carries offers
+ * nothing but a dead chip — the vocabulary is where unused words live, and the study form
+ * is where they are picked. A word on a study that the list has never heard of is still
+ * drawn, because those studies are real and a filter that cannot name them is a filter
+ * that lies about the list; it is how this stays honest while the vocabulary is half
+ * written.
+ */
+export function offeredStudyTags(studies: StudyRecord[], tags: StudyTag[]): string[] {
+  const inUse = studyTagUsage(studies)
+  return [
+    ...tags.map(tag => tag.id).filter(id => inUse.has(id)),
+    ...unfiledStudyTags(studies, tags),
+  ]
+}

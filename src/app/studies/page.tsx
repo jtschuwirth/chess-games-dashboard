@@ -8,8 +8,9 @@ import ColorDot from '@/components/ColorDot'
 import { FilterGrid, FilterRow } from '@/components/FilterPanel'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
-import { getStudies, saveStudyRecord } from '@/lib/firestore'
+import { getStudies, getStudyTags, saveStudyRecord } from '@/lib/firestore'
 import { sectionCount } from '@/lib/study-sections'
+import { offeredStudyTags, studyTagName, type StudyTag } from '@/lib/study-tags'
 import {
   NO_STUDY_FILTERS,
   STUDY_KINDS,
@@ -25,7 +26,6 @@ import {
   studyFiltersActive,
   studyRecordBody,
   studySize,
-  studyTagsIn,
   type StudyFilters,
 } from '@/lib/studies'
 import type { StudyRecord } from '@/types/chess'
@@ -48,8 +48,9 @@ type Tab = 'sections' | 'legacy'
  *
  * So a narrowed list is a link, and Back from a study returns to the slice you came from.
  * An unknown kind is dropped on read rather than passed through, so a hand-typed URL
- * cannot invent a category; a tag is free text and so cannot be unknown — anything typed
- * is a tag, which is exactly what the vocabulary being derived means.
+ * cannot invent a category. A tag is not checked against the vocabulary: it is an id, and
+ * one the list no longer offers may still be on studies — dropping it would empty the
+ * slice the link was written for rather than narrow it.
  */
 function readFilters(params: URLSearchParams | ReturnType<typeof useSearchParams>): StudyFilters {
   return {
@@ -102,6 +103,8 @@ function sectionLine(study: StudyRecord): string {
 function StudiesBody({ userId }: { userId: string }) {
   const searchParams = useSearchParams()
   const [studies, setStudies] = useState<StudyRecord[] | null>(null)
+  /** The words a study can be filed under, which is what the Tags row is drawn from. */
+  const [vocabulary, setVocabulary] = useState<StudyTag[]>([])
   const [tab, setTab] = useState<Tab>(() =>
     searchParams.get('tab') === 'legacy' ? 'legacy' : 'sections',
   )
@@ -123,10 +126,11 @@ function StudiesBody({ userId }: { userId: string }) {
   useEffect(() => {
     let live = true
 
-    getStudies(userId)
-      .then(loaded => {
+    Promise.all([getStudies(userId), getStudyTags(userId)])
+      .then(([loaded, tags]) => {
         if (!live) return
         setStudies(loaded)
+        setVocabulary(tags)
         setError(null)
       })
       .catch(caught => {
@@ -196,7 +200,7 @@ function StudiesBody({ userId }: { userId: string }) {
    * one you can press twice without looking. What the slice has none of is disabled
    * instead, and the count is the tooltip rather than a digit on every chip.
    */
-  const tags = useMemo(() => studyTagsIn(composed), [composed])
+  const tags = useMemo(() => offeredStudyTags(composed, vocabulary), [composed, vocabulary])
 
   const tagCounts = useMemo(
     () =>
@@ -247,6 +251,12 @@ function StudiesBody({ userId }: { userId: string }) {
           section improved once is improved on every study carrying it.
         </p>
         <div className="flex items-center gap-3 shrink-0">
+          <Link
+            href="/studies/tags"
+            className="px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
+          >
+            Tags
+          </Link>
           <Link
             href="/studies/templates"
             className="px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
@@ -401,7 +411,7 @@ function StudiesBody({ userId }: { userId: string }) {
                               }
                               title={`${tagCounts.get(tag) ?? 0} of them`}
                             >
-                              {tag}
+                              {studyTagName(tag, vocabulary)}
                             </Chip>
                           ))}
                         </FilterRow>
