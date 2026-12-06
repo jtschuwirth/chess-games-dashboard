@@ -30,7 +30,7 @@ import {
   openingLabel,
   openingRoute,
   routeSteps,
-  subvariationBucket,
+  groupBySubvariation,
   type OpeningNode,
   type RouteStep,
 } from '@/lib/opening'
@@ -328,64 +328,52 @@ function DashboardBody({ userId }: { userId: string }) {
   }, [scoped, current, tree, positionKeys, patch, unclassifiedView, columns, changes])
 
   /**
-   * Each game one level inside the branch it belongs to, seen from the selection — the
-   * breakdown table's rows, opened up by one — placed by the line it ended in rather than
-   * the move order it took, so transpositions into one line are one row.
+   * Each game at the most specific line under the selection that still holds five of
+   * them — deep where you play a line often, folded into its parent where you do not —
+   * placed by the line it ended in rather than the move order it took.
    */
   const eloRows = useMemo<EloRow[]>(() => {
     if (!pool) return []
 
-    const selection = path
-    const byLine = new Map<
-      string,
-      { chain: OpeningNode[]; rest: boolean; transposed: number; games: GameRecord[] }
-    >()
+    const byId = new Map(scoped.map(game => [game.id, game]))
+    const { rows, leftover } = groupBySubvariation(
+      tree,
+      path,
+      scoped.map(game => ({
+        id: game.id,
+        arrivals: openingRoute(tree, game, positionKeys.get(game.id) ?? new Map()),
+      })),
+    )
+    const gamesOf = (ids: string[]) => ids.map(id => byId.get(id)).filter(game => game !== undefined)
 
-    for (const game of scoped) {
-      const arrivals = openingRoute(tree, game, positionKeys.get(game.id) ?? new Map())
-      const bucket = subvariationBucket(tree, selection, arrivals)
-      const key = bucket
-        ? bucket.chain.map(node => node.opening.id).join('>') + (bucket.rest ? ':rest' : '')
-        : 'none'
-      const entry = byLine.get(key) ?? {
-        chain: bucket?.chain ?? [],
-        rest: bucket?.rest ?? false,
-        transposed: 0,
-        games: [],
-      }
-      if (bucket?.transposed) entry.transposed++
-      entry.games.push(game)
-      byLine.set(key, entry)
-    }
-
-    const rows: EloRow[] = [...byLine.entries()].map(([key, entry]) => {
-      const { chain } = entry
-      const node = chain.length > 0 ? chain[chain.length - 1] : null
-      const names = chain.slice(selection.length).map(entry => entry.opening.name)
+    const result: EloRow[] = rows.map(row => {
+      const node = row.chain[row.chain.length - 1]
       return {
-        key,
-        lead: (chain.length > 0 ? chain : selection)
-          .slice(0, selection.length)
-          .map(entry => entry.opening.name),
-        names:
-          names.length > 0
-            ? names
-            : [current ? 'no saved line under it' : 'Not in a saved opening'],
-        color: (chain.length > 0 ? chain : selection).find(entry => entry.opening.color !== 'any')
-          ?.opening.color,
-        rest: entry.rest,
-        transposed: entry.transposed,
-        moves: node ? formatMoves(node.opening.moves) : undefined,
-        tally: eloTally(entry.games, changes),
-        onSelect: node
-          ? () => patch({ opening: node.opening.id, arrival: null })
-          : current
-            ? undefined
-            : () => patch({ opening: UNCLASSIFIED_OPENING, arrival: null }),
+        key: node.opening.id,
+        lead: row.chain.slice(0, path.length).map(entry => entry.opening.name),
+        names: row.chain.slice(path.length).map(entry => entry.opening.name),
+        color: row.chain.find(entry => entry.opening.color !== 'any')?.opening.color,
+        rest: row.rest,
+        transposed: row.transposed,
+        moves: formatMoves(node.opening.moves),
+        tally: eloTally(gamesOf(row.gameIds), changes),
+        onSelect: () => patch({ opening: node.opening.id, arrival: null }),
       }
     })
 
-    return rows.sort((a, b) => a.tally.net - b.tally.net || b.tally.counted - a.tally.counted)
+    if (leftover.length > 0) {
+      result.push({
+        key: 'none',
+        lead: path.map(entry => entry.opening.name),
+        names: [current ? 'no saved line under it' : 'Not in a saved opening'],
+        color: path.find(entry => entry.opening.color !== 'any')?.opening.color,
+        transposed: 0,
+        tally: eloTally(gamesOf(leftover), changes),
+        onSelect: current ? undefined : () => patch({ opening: UNCLASSIFIED_OPENING, arrival: null }),
+      })
+    }
+
+    return result.sort((a, b) => a.tally.net - b.tally.net || b.tally.counted - a.tally.counted)
   }, [pool, scoped, tree, positionKeys, changes, patch, path, current])
 
   /** What the sum could not count, said once, with what would fix it. */

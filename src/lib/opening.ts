@@ -505,42 +505,31 @@ export function normalizeOpening(raw: Omit<OpeningLine, 'keys'>): OpeningLine {
   return read
 }
 
-/* ---------------------------------------------------- one level under a branch */
+/* ------------------------------------------- as deep as the games allow */
 
-export interface SubvariationBucket {
-  /** Root first, ending at the sub-variation the game is counted under. */
+/** The fewest games a row of the rating table may hold, unless it is a whole branch. */
+export const MIN_ROW_GAMES = 5
+
+export interface SubvariationRow {
+  /** Root first, ending at the line the row is about. */
   chain: OpeningNode[]
+  /** The games counted under it. */
+  gameIds: string[]
+  /** How many of them reached the line by a move order that is not its own. */
+  transposed: number
   /**
-   * The game went no deeper than the branch itself — it reached the line one level
-   * under the selection and none of the saved lines under that.
+   * Some line under this one has a row of its own, so this one holds what is left —
+   * the games that stopped here and the ones in sub-variations too small to stand.
    */
   rest: boolean
-  /** It reached the bucket's line by a move order that is not the line's own. */
-  transposed: boolean
 }
 
-/**
- * Which sub-variation of which branch a game belongs to, seen from the selection.
- *
- * The breakdown table answers "which branch" — one level under the selection. This
- * answers the question one level further in: which line *inside* each branch it went
- * to, so a branch that reads −10 overall can say that it is −30 in one sub-variation and
- * +20 in the rest. Two levels, never the full chain: cut at the leaf, every row is one
- * game, and a list of one-game rows says nothing about anything.
- *
- * **Placed by where it ended, not by how it got there.** The deepest saved line the game
- * reached inside the selection — its tree path, not its route — so two games that end
- * in the same Catalan sub-variation from an English and from a Queen's Gambit move order
- * are one row, and stay one row until the selection is the line just above the point
- * where they part. How many came in by transposition is said on the row instead.
- *
- * Null when the game reached nothing inside the selection.
- */
-export function subvariationBucket(
+/** The deepest saved line a game reached inside the selection, as its tree path. */
+function deepestInside(
   nodes: OpeningNode[],
   selection: OpeningNode[],
   arrivals: Arrival[],
-): SubvariationBucket | null {
+): OpeningNode[] | null {
   const prefix = selection.map(node => node.opening.id)
   let deepest: { path: OpeningNode[]; ply: number } | null = null
 
@@ -556,15 +545,78 @@ export function subvariationBucket(
     }
   }
 
-  if (!deepest || deepest.path.length <= selection.length) return null
+  return deepest && deepest.path.length > selection.length ? deepest.path : null
+}
 
-  const chain = deepest.path.slice(0, selection.length + 2)
-  const at = chain[chain.length - 1]
-  const reached = arrivals.find(arrival => arrival.node.opening.id === at.opening.id)
+/**
+ * The selection's games, each at the most specific line that still has enough of them.
+ *
+ * Two answers were wrong first. Every game at its leaf is a list of one-game rows —
+ * anecdotes, not a ranking. Every game cut two levels down is a ranking of lines too
+ * broad to act on: the Exchange Variation at −3 over sixty games hid a move order at −57.
+ *
+ * So the tree is walked **from the leaves up**: a line becomes a row once it holds
+ * `MIN_ROW_GAMES`, and what is too small to stand is handed to its parent, which counts
+ * it with the games that stopped there. A deep line you play often is named; a stray
+ * one-off is folded into the line above it. The branch one level under the selection is
+ * the floor — it is a row whatever is left, because handing it up would mix it with the
+ * other branches, and those are already the rows of the table below.
+ *
+ * **A game is placed by the line it ended in, not by the move order that got it there**,
+ * so transpositions into one line are one row, with how many came in that way counted.
+ *
+ * `leftover` is the games that reached nothing under the selection.
+ */
+export function groupBySubvariation(
+  nodes: OpeningNode[],
+  selection: OpeningNode[],
+  games: { id: string; arrivals: Arrival[] }[],
+  minimum: number = MIN_ROW_GAMES,
+): { rows: SubvariationRow[]; leftover: string[] } {
+  const ending = new Map<string, { id: string; arrivals: Arrival[] }[]>()
+  const leftover: string[] = []
 
-  return {
-    chain,
-    rest: chain.length < selection.length + 2,
-    transposed: !reached || !reached.played,
+  for (const game of games) {
+    const path = deepestInside(nodes, selection, game.arrivals)
+    if (!path) {
+      leftover.push(game.id)
+      continue
+    }
+    const at = path[path.length - 1].opening.id
+    ending.set(at, [...(ending.get(at) ?? []), game])
   }
+
+  const rows: SubvariationRow[] = []
+  const floor = selection.length + 1
+
+  /** What the node hands upwards: its games that did not become a row. */
+  function walk(node: OpeningNode, chain: OpeningNode[]): { id: string; arrivals: Arrival[] }[] {
+    let carved = false
+    const held = [...(ending.get(node.opening.id) ?? [])]
+
+    for (const child of node.children) {
+      const before = rows.length
+      held.push(...walk(child, [...chain, child]))
+      if (rows.length > before) carved = true
+    }
+
+    if (held.length === 0) return []
+    if (held.length < minimum && chain.length > floor) return held
+
+    rows.push({
+      chain,
+      gameIds: held.map(game => game.id),
+      transposed: held.filter(game => {
+        const reached = game.arrivals.find(arrival => arrival.node.opening.id === node.opening.id)
+        return !reached || !reached.played
+      }).length,
+      rest: carved,
+    })
+    return []
+  }
+
+  const roots = selection.length > 0 ? selection[selection.length - 1].children : nodes
+  for (const root of roots) walk(root, [...selection, root])
+
+  return { rows, leftover }
 }

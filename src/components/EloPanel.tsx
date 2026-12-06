@@ -15,7 +15,10 @@ export interface EloRow {
   names: string[]
   /** The side the line is saved for, as the dot. */
   color?: OpeningColor
-  /** The games went no further than the branch: none of its sub-variations. */
+  /**
+   * A line under this one has a row of its own, so this row is what is left: the games
+   * that stopped here and the ones in sub-variations too small to stand alone.
+   */
   rest?: boolean
   /** How many of the games reached the line by a move order that is not its own. */
   transposed: number
@@ -47,11 +50,11 @@ function tone(net: number): string {
  * 48%. The sum of what each game did to your rating is that cost, so the list is sorted
  * by it, worst first.
  *
- * **It reads one level deeper than the breakdown table, and no deeper.** The table says
- * what each branch under the selection has done; this says which sub-variation inside
- * each branch did it — a branch at −10 that is −30 in one line and +20 in the rest. It
- * was the full chain to each game's last line once, and that is a list of one-game rows,
- * which is a list of anecdotes. Choosing a line moves both a level in.
+ * **As deep as the games allow, and no deeper.** Each line is a row once it holds five
+ * games; a sub-variation with fewer is folded into the line above it. So a move order
+ * you play every week is named on its own, and a one-off is not a row of its own —
+ * the full chain to every leaf was a list of one-game rows, and a fixed two levels hid
+ * a −57 move order inside a branch reading −3.
  *
  * **A game is placed by the line it ended in, not by the move order that got it
  * there**, so transpositions into one sub-variation are one row, with how many arrived
@@ -165,7 +168,14 @@ export default function EloPanel({
                             </span>
                           </span>
                         ))}
-                        {row.rest && <span className="text-zinc-500"> · no sub-variation</span>}
+                        {row.rest && (
+                          <span
+                            className="text-zinc-500"
+                            title="The sub-variations with rows of their own are counted there; this is the rest"
+                          >
+                            {' '}· other lines
+                          </span>
+                        )}
                       </button>
                       <div className="text-[11px] text-zinc-600 mt-0.5 flex gap-2 flex-wrap">
                         {row.moves && <span className="font-mono">{row.moves}</span>}

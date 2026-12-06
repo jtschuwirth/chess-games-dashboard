@@ -67,8 +67,8 @@ the patterns those studies are made of, and the model games showing them played.
    under their class, and the class is a chip of its own that turns all of them on. The
    less used filters sit under **More**, which opens itself when one is set, and the
    heading carries a removable pill per filter. When the slice is one site and one time
-   class, **Rating by sub-variation** adds up what each line one level inside each
-   branch has done to your rating, worst first, and the breakdown table grows an Elo column per pool — blitz beside rapid. Read overall / as White / as Black stats, the clock KPI, and the game phase
+   class, **Rating by sub-variation** adds up what each line has done to your rating —
+   as deep as a line holds five games — worst first, and the breakdown table grows an Elo column per pool — blitz beside rapid. Read overall / as White / as Black stats, the clock KPI, and the game phase
    analysis, a table of what kind of games these were — which doubles as a filter, since
    clicking a row narrows the slice to it — plus a table breaking the slice down by
    sub-variation. Every game row says how it got where it got — `Caro Kann › Exchange
@@ -3161,13 +3161,17 @@ src/
   one.** `ratingPool` asks the games themselves whether they share a site and a class,
   which is what "every control picked falls in one class" comes to and also covers the
   account with only one class. Otherwise the panel offers the presses that get there.
-  **It reads one level deeper than the breakdown table, and no deeper.** The table is
-  the branches under the selection; *Rating by sub-variation* is the sub-variations
-  inside each branch, so a branch at −10 can say it is −30 in one line and +20 in the
-  rest. `subvariationBucket` places each game at the deepest saved line it reached
-  inside the selection and cuts that chain two levels below it. The first two versions
-  read the full chain to the leaf, and a list cut at the leaf is a list of one-game
-  rows — anecdotes rather than a ranking.
+  **It goes as deep as the games allow: a line is a row once it holds five.**
+  `groupBySubvariation` places each game at the deepest saved line it reached inside
+  the selection and walks the tree from the leaves up; a line with fewer than
+  `MIN_ROW_GAMES` hands its games to its parent, which counts them with the games that
+  stopped there and reads `· other lines` once anything under it has a row of its own.
+  The branch one level under the selection is the floor and is a row whatever is left,
+  since handing it up would mix it with the other branches. Two fixed depths were tried
+  first and both were wrong: cut at the leaf it was a list of one-game rows, and cut two
+  levels down the Exchange Variation read −3 over sixty games while the 4.Nf3 move
+  order inside it was −52 over twenty-three. Walking up from the leaves names that line
+  and folds the one-offs.
 
   **A game is placed by the line it ended in, not by the move order that got it there.**
   The second version keyed rows by route, which split one Catalan sub-variation into an
