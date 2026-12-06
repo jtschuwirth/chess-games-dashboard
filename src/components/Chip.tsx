@@ -4,8 +4,11 @@ export default function Chip({
   disabled,
   children,
   title,
+  partial,
 }: {
   active: boolean
+  /** Some of what this chip stands for is on and some is not — a class with one of its controls picked. */
+  partial?: boolean
   onClick: () => void
   disabled?: boolean
   children: React.ReactNode
@@ -20,7 +23,9 @@ export default function Chip({
       className={`px-3 py-1 text-xs rounded-full border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
         active
           ? 'bg-zinc-200 text-zinc-900 border-zinc-200'
-          : 'border-zinc-700 text-zinc-400 hover:border-zinc-500'
+          : partial
+            ? 'bg-zinc-800 text-zinc-100 border-zinc-400 hover:border-zinc-300'
+            : 'border-zinc-700 text-zinc-400 hover:border-zinc-500'
       }`}
     >
       {children}

@@ -63,7 +63,12 @@ the patterns those studies are made of, and the model games showing them played.
    `/mistakes`, which the page links to carrying the slice. Sync games sits at the top, folded, so bringing in new games does not
    mean leaving the page. The Opening dropdown picks "All games", any saved line, or "Not in a saved
    opening" as the last entry; narrow further by site, colour, time format, date window and your
-   own rating band — the Control chips list the clocks you have actually played. Read overall / as White / as Black stats, the clock KPI, and the game phase
+   own rating band — the Control chips list the clocks you have actually played, grouped
+   under their class, and the class is a chip of its own that turns all of them on. The
+   less used filters sit under **More**, which opens itself when one is set, and the
+   heading carries a removable pill per filter. When the slice is one site and one time
+   class, **Rating by opening** adds up what each line has done to your rating, worst
+   first, and the breakdown table grows an Elo column. Read overall / as White / as Black stats, the clock KPI, and the game phase
    analysis, a table of what kind of games these were — which doubles as a filter, since
    clicking a row narrows the slice to it — plus a table breaking the slice down by
    sub-variation. Every game row says how it got where it got — `Caro Kann › Exchange
@@ -214,7 +219,7 @@ src/
 │       └── export/route.ts     # read-only JSON export, API-key gated
 ├── components/                 # PageShell, SyncPanel, OpeningForm, StatBlockCard,
 │                               # AnalyseButton,
-│                               # VariationTable, GameRow, OpeningRoute, Chip, Board,
+│                               # VariationTable, EloPanel, GameRow, OpeningRoute, Chip, Board,
 │                               # PieceSprites,
 │                               # MoveList, ReviewEditor, ReviewPanel, DrillCard,
 │                               # MoveTreeBoard, MoveNoteCard, ProposedMoves, TagPicker,
@@ -244,6 +249,7 @@ src/
 │   ├── drill.ts                # drill cards, the pass rule, what is sticking
 │   ├── board.ts                # replay, board squares, SAN parsing for the game view
 │   ├── ratings.ts              # reconstructs pre-game ratings, Elo expectation
+│   ├── rating-change.ts        # what each game did to your rating, and when it adds up
 │   ├── clocks.ts               # per-move time, timeout KPI, phases, mistakes by phase
 │   ├── engine.ts               # Stockfish 19 lite in a worker, queued, FEN-cached
 │   ├── engine-protocol.ts      # what an evaluation is, shared by both engines
@@ -3136,6 +3142,44 @@ src/
   reader knowing where the game came from. **Lichess games synced before this carry the pre-game
   number and cannot be repaired at read time — the diff was never stored — so they need a
   re-sync**, the same as the clock alignment fix.
+- **A game's rating change is stored where a site says it, entered where only you know
+  it, and derived where neither.** Lichess reports the exact change and `ratingAfter`
+  used to add it to the rating and throw it away; it is kept as `ratingChange` now, so a
+  re-sync backfills it. An uploaded game — mostly over the board — has a box on its
+  page, because a federation's list is not in any PGN. chess.com reports only the
+  rating after, so its change is derived on read by `ratingChanges`: this game's rating
+  minus the one before it in the same pool, from `withRatingsBefore`, over **all** the
+  games, since the predecessor is usually outside the slice. A lichess game with no
+  stored change is left out rather than derived, because what it stored was the rating
+  going *in*, and the difference of two of those is the previous game's change.
+
+  `ratingChange` is optional and **absent rather than null**: a re-paste of an upload
+  merges onto the same document, and a null there would wipe the figure you typed.
+  Clearing the box is a `deleteField`.
+
+- **A rating only adds up inside its pool, so the sum appears only where the slice is
+  one.** `ratingPool` asks the games themselves whether they share a site and a class,
+  which is what "every control picked falls in one class" comes to and also covers the
+  account with only one class. Otherwise the panel offers the presses that get there.
+  **Each game counts once, at the deepest saved line it reached** — the last arrival on
+  its route — because summed over a subtree the root always tops the list and says what
+  you play most rather than where it goes wrong. The breakdown table keeps subtree sums
+  in its Elo column, which is the other question.
+
+- **The Control row is two widths of one question.** A class chip stands for every
+  control rated in it — read off the games by majority, since the two sites file clocks
+  by different formulas — and lights half-way when only some are on; the controls stay
+  beside it, because 10+0 and 15+10 are both rapid and play nothing alike. A class with
+  one control is one chip. Nothing about it is stored: the query string still holds
+  controls, so a class is exactly the set it stands for, and an old link still reads.
+
+- **The filter panel says what the slice is before you open it.** It grew to eleven
+  rows of equal weight; the five used on every visit stay out and the rest are under
+  **More**, which is forced open while any of them is set so nothing narrowing the slice
+  can be out of sight. The heading is a removable pill per filter — it said `· narrowed`,
+  which tells you something is on and not what — and the full-width link to the mistakes
+  page became an action on the Results panel.
+
 - **Stored ratings are POST-game, on both providers.** `userRating` / `opponentRating` already
   include the result of that very game, so bucketing by rating difference sorts wins into
   "weaker opponent" and losses into "stronger opponent" by construction — it produced a completely

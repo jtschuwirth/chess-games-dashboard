@@ -1,4 +1,5 @@
 import Panel from '@/components/Section'
+import { formatDelta, type EloTally } from '@/lib/rating-change'
 import type { StatBlock } from '@/lib/stats'
 
 /** The "go up one level" control shown as the table's first row. */
@@ -16,6 +17,8 @@ export interface VariationRow {
   think?: number | null
   /** Blunders per analysed game, null when none are analysed. */
   blundersPerGame?: number | null
+  /** What these games did to your rating, when the slice is one pool. */
+  elo?: EloTally | null
   /** Omitted for the catch-all row, which has no variation to drill into. */
   onSelect?: () => void
 }
@@ -47,10 +50,13 @@ export default function VariationTable({
   caption,
   rows,
   up,
+  showElo,
 }: {
   title: string
   caption?: string
   rows: VariationRow[]
+  /** The slice is one site and one class, so the rating adds up and gets a column. */
+  showElo?: boolean
   /** Climbs back out of the variation you drilled into. */
   up?: UpLink
 }) {
@@ -69,6 +75,14 @@ export default function VariationTable({
               <th className="text-right font-medium px-3 py-2.5">D</th>
               <th className="text-right font-medium px-3 py-2.5">L</th>
               <th className="text-right font-medium px-3 py-2.5">Score</th>
+              {showElo && (
+                <th
+                  className="text-right font-medium px-3 py-2.5"
+                  title="Rating gained or lost over these games, in this pool"
+                >
+                  Elo
+                </th>
+              )}
               <th className="text-right font-medium px-3 py-2.5">s/move</th>
               <th className="text-right font-medium px-3 py-2.5" title="Blunders per analysed game">
                 ??/game
@@ -79,7 +93,7 @@ export default function VariationTable({
           <tbody className="divide-y divide-zinc-800">
             {up && (
               <tr className="bg-zinc-900 hover:bg-zinc-800 transition-colors">
-                <td colSpan={9} className="px-5 py-2.5">
+                <td colSpan={showElo ? 10 : 9} className="px-5 py-2.5">
                   <button
                     onClick={up.onSelect}
                     className="flex items-center gap-2 text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
@@ -116,6 +130,26 @@ export default function VariationTable({
                   <Tally count={row.stats.losses} pct={row.stats.lossPct} />
                 </td>
                 <td className="px-3 py-3 text-right text-zinc-300">{row.stats.score}%</td>
+                {showElo && (
+                  <td
+                    className={`px-3 py-3 text-right font-medium ${
+                      !row.elo || row.elo.counted === 0
+                        ? 'text-zinc-600'
+                        : row.elo.net > 0
+                          ? 'text-emerald-400'
+                          : row.elo.net < 0
+                            ? 'text-red-400'
+                            : 'text-zinc-400'
+                    }`}
+                    title={
+                      row.elo
+                        ? `${row.elo.counted} of ${row.elo.games} games carry a rating change`
+                        : undefined
+                    }
+                  >
+                    {row.elo && row.elo.counted > 0 ? formatDelta(row.elo.net) : '—'}
+                  </td>
+                )}
                 <td className="px-3 py-3 text-right text-zinc-400">
                   {row.think === null || row.think === undefined ? '—' : `${row.think}s`}
                 </td>

@@ -7,6 +7,7 @@ import { useAnalysisQueue } from '@/components/AnalyseButton'
 import GameRow from '@/components/GameRow'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import ClockPanel from '@/components/ClockPanel'
+import EloPanel, { type EloRow, type PoolChoice } from '@/components/EloPanel'
 import RatingPanel from '@/components/RatingPanel'
 import Panel from '@/components/Section'
 import FilterPanel from '@/components/FilterPanel'
@@ -41,10 +42,12 @@ import {
   writeFilters,
   type Filters,
 } from '@/lib/dashboard-filters'
-import { computeClockStats, computePhases, timeControlsIn } from '@/lib/clocks'
+import { computeClockStats, computePhases, controlsByClass, timeControlsIn } from '@/lib/clocks'
+import { eloTally, formatDelta, ratingChanges, ratingPool } from '@/lib/rating-change'
 import { computeSplit, computeStats } from '@/lib/stats'
 import {
   COLOR_LABEL,
+  SOURCE_LABEL,
   type GameRecord,
   type OpeningLine,
   type UserProfile,
@@ -52,14 +55,6 @@ import {
 
 /** Built once: the names are a table, not a reading of the games. */
 const PAGE_SIZE = 50
-
-/**
- * `both` means both sites you play on. Uploaded games are a separate question — they are
- * games you brought in to study, not your record — so they only appear when asked for.
- */
-
-
-
 
 /** Blunders per analysed game, or null when none of them have been analysed. */
 function blunderRate(games: GameRecord[]): number | null {
@@ -196,6 +191,15 @@ function DashboardBody({ userId }: { userId: string }) {
     [search],
   )
 
+  /** Every game's rating change, over all the games: a derived one needs its predecessor. */
+  const changes = useMemo(() => ratingChanges(games ?? []), [games])
+  /** The one site and class the slice covers, which is when its rating adds up. */
+  const pool = useMemo(() => ratingPool(scoped), [scoped])
+  const eloTotal = useMemo(
+    () => (pool ? eloTally(scoped, changes) : null),
+    [pool, scoped, changes],
+  )
+
   const split = useMemo(() => computeSplit(scoped), [scoped])
   const clock = useMemo(() => computeClockStats(scoped), [scoped])
   const phases = useMemo(() => computePhases(scoped), [scoped])
@@ -238,6 +242,7 @@ function DashboardBody({ userId }: { userId: string }) {
         stats: computeStats(matching),
         think: matchingClock.medianPerMove,
         blundersPerGame: blunderRate(matching),
+        elo: pool ? eloTally(matching, changes) : null,
         onSelect: () => patch({ opening: node.opening.id }),
       }
     })
@@ -285,6 +290,7 @@ function DashboardBody({ userId }: { userId: string }) {
       stats: computeStats(games),
       think: computeClockStats(games).medianPerMove,
       blundersPerGame: blunderRate(games),
+      elo: pool ? eloTally(games, changes) : null,
       onSelect: () => patch({ opening: node.opening.id, arrival: 'transposed' }),
     }))
 
@@ -302,12 +308,74 @@ function DashboardBody({ userId }: { userId: string }) {
         stats: computeStats(stayed),
         think: restClock.medianPerMove,
         blundersPerGame: blunderRate(stayed),
+        elo: pool ? eloTally(stayed, changes) : null,
         onSelect: current ? undefined : () => patch({ opening: UNCLASSIFIED_OPENING }),
       })
     }
 
     return rows
-  }, [scoped, current, tree, positionKeys, patch, unclassifiedView])
+  }, [scoped, current, tree, positionKeys, patch, unclassifiedView, pool, changes])
+
+  /**
+   * Each game at the deepest saved line it reached — the last arrival on its route — so
+   * a game is counted once and where it ended up rather than once per ancestor.
+   */
+  const eloRows = useMemo<EloRow[]>(() => {
+    if (!pool) return []
+
+    const byLine = new Map<string, { node: OpeningNode | null; games: GameRecord[] }>()
+    for (const game of scoped) {
+      const route = openingRoute(tree, game, positionKeys.get(game.id) ?? new Map())
+      const node = route.length > 0 ? route[route.length - 1].node : null
+      const key = node ? node.opening.id : UNCLASSIFIED_OPENING
+      const entry = byLine.get(key) ?? { node, games: [] }
+      entry.games.push(game)
+      byLine.set(key, entry)
+    }
+
+    const rows: EloRow[] = [...byLine.entries()].map(([key, { node, games: lineGames }]) => {
+      const above = node ? findPath(tree, node.opening.id).slice(0, -1) : []
+      return {
+        key,
+        name: node ? openingLabel(node.opening) : 'Not in a saved opening',
+        under: above.length > 0 ? above.map(entry => entry.opening.name).join(' › ') : undefined,
+        tally: eloTally(lineGames, changes),
+        onSelect: () => patch({ opening: key, arrival: null }),
+      }
+    })
+
+    return rows.sort((a, b) => a.tally.net - b.tally.net || b.tally.counted - a.tally.counted)
+  }, [pool, scoped, tree, positionKeys, changes, patch])
+
+  /** What the sum could not count, said once, with what would fix it. */
+  const eloNote = useMemo(() => {
+    if (!pool || !eloTotal) return null
+    const missing = eloTotal.games - eloTotal.counted
+    if (missing === 0) return null
+    const games = `${missing} game${missing === 1 ? '' : 's'}`
+    if (pool.source === 'lichess') return `${games} synced before the change was kept — sync Lichess again to count them`
+    if (pool.source === 'upload') return `${games} with no rating change entered — set it on the game`
+    return `${games} with no earlier game in the pool to measure from`
+  }, [pool, eloTotal])
+
+  /** The presses that get to one pool, when the slice spans several. */
+  const poolChoices = useMemo(() => {
+    const sources = [...new Set(scoped.map(game => game.source))]
+    const sites: PoolChoice[] = sources.map(source => ({
+      key: source,
+      label: SOURCE_LABEL[source],
+      onPick: () => patch({ source }),
+    }))
+    const present = new Set(scoped.map(game => game.timeClass))
+    const classes: PoolChoice[] = controlsByClass(availableControls)
+      .filter(group => present.has(group.timeClass))
+      .map(group => ({
+        key: group.timeClass,
+        label: group.timeClass,
+        onPick: () => patch({ timeControls: group.controls.map(control => control.key) }),
+      }))
+    return { sites, classes }
+  }, [scoped, availableControls, patch])
 
   if (loadError) {
     return (
@@ -378,23 +446,43 @@ function DashboardBody({ userId }: { userId: string }) {
         arrivals={arrivals}
       />
 
-      {/*
-        The slice travels with the link: "what went wrong in these games" is the same
-        question asked of the same set, so arriving there with the filters cleared would
-        mean setting them twice.
-      */}
-      <Link
-        href={`/mistakes${search}`}
-        className="flex items-center justify-between gap-3 px-5 py-3 bg-zinc-900 border border-zinc-800 rounded-xl hover:border-zinc-700 transition-colors"
+      <Panel
+        id="results"
+        title="Results"
+        meta={
+          eloTotal && eloTotal.counted > 0 ? (
+            <span className="tabular-nums">
+              {split.overall.score}% ·{' '}
+              <span
+                className={
+                  eloTotal.net > 0
+                    ? 'text-emerald-400'
+                    : eloTotal.net < 0
+                      ? 'text-red-400'
+                      : 'text-zinc-400'
+                }
+              >
+                {formatDelta(eloTotal.net)} Elo
+              </span>
+            </span>
+          ) : (
+            `${split.overall.score}%`
+          )
+        }
+        actions={
+          /*
+            The slice travels with the link: "what went wrong in these games" is the same
+            question asked of the same set. It was a full-width card of its own between the
+            filters and the figures, which is a lot of page for one link.
+          */
+          <Link
+            href={`/mistakes${search}`}
+            className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
+          >
+            What went wrong →
+          </Link>
+        }
       >
-        <span className="text-sm text-zinc-200">
-          What went wrong
-          <span className="text-zinc-600"> · the engine&rsquo;s marks, your tags, and where they land</span>
-        </span>
-        <span className="text-xs text-zinc-500 shrink-0">Mistakes →</span>
-      </Link>
-
-      <Panel id="results" title="Results">
         <div className="grid gap-3 md:grid-cols-3">
           <StatBlockCard label="Overall" stats={split.overall} />
           <StatBlockCard label={COLOR_LABEL.white} stats={split.white} />
@@ -402,24 +490,13 @@ function DashboardBody({ userId }: { userId: string }) {
         </div>
       </Panel>
 
-      <ClockPanel stats={clock} totalGames={scoped.length} />
-
-      <RatingPanel
-        history={history}
-        from={sinceTimestamp(filters.since)}
-        source={filters.source}
-      />
-
-      <ShapePanel
-        games={scoped}
-        active={shape}
-        onPick={value => patch({ shape: value })}
-      />
-
-      <ThinkPanel
-        phases={phases}
-        endedIn={endedIn}
-        onPickPhase={label => patch({ endedIn: endedIn === label ? null : label })}
+      <EloPanel
+        pool={pool ? `${SOURCE_LABEL[pool.source]} ${pool.timeClass}` : null}
+        total={eloTotal}
+        rows={eloRows}
+        note={eloNote}
+        sites={poolChoices.sites}
+        classes={poolChoices.classes}
       />
 
       {breakdown.length > 0 ? (
@@ -435,6 +512,7 @@ function DashboardBody({ userId }: { userId: string }) {
           }
           rows={breakdown}
           up={up}
+          showElo={pool !== null}
         />
       ) : (
         current &&
@@ -457,6 +535,27 @@ function DashboardBody({ userId }: { userId: string }) {
           </div>
         )
       )}
+
+
+      <RatingPanel
+        history={history}
+        from={sinceTimestamp(filters.since)}
+        source={filters.source}
+      />
+
+      <ClockPanel stats={clock} totalGames={scoped.length} />
+
+      <ShapePanel
+        games={scoped}
+        active={shape}
+        onPick={value => patch({ shape: value })}
+      />
+
+      <ThinkPanel
+        phases={phases}
+        endedIn={endedIn}
+        onPickPhase={label => patch({ endedIn: endedIn === label ? null : label })}
+      />
 
       <Panel
         id="games"
@@ -489,6 +588,7 @@ function DashboardBody({ userId }: { userId: string }) {
                   userId={userId}
                   game={game}
                   route={routesByGame.get(game.id) ?? []}
+                  change={changes.get(game.id)}
                   href={hrefFor(game)}
                 />
               ))}

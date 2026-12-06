@@ -375,6 +375,24 @@ export async function setGameControl(
   )
 }
 
+/**
+ * What an uploaded game did to your rating, which only you can know — an over-the-board
+ * game's rating change is on a federation's list, not in its PGN. Null clears it, and is
+ * a `deleteField` rather than a stored null, so an upload nobody filled in carries
+ * nothing at all.
+ */
+export async function setGameRatingChange(
+  userId: string,
+  gameId: string,
+  delta: number | null,
+): Promise<void> {
+  await setDoc(
+    doc(db, 'users', userId, 'games', gameId),
+    { ratingChange: delta === null ? deleteField() : delta },
+    { merge: true },
+  )
+}
+
 export async function saveReview(
   userId: string,
   gameId: string,

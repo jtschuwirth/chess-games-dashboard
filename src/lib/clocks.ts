@@ -1,7 +1,7 @@
 import { settings, type AnalysisSettings } from './settings'
 import { computeStats, type StatBlock } from './stats'
 import { isFlagged } from './termination'
-import type { GameRecord } from '@/types/chess'
+import type { GameRecord, TimeClass } from '@/types/chess'
 
 /** How many of the user's own moves count as "the opening" for time-usage purposes. */
 export const OPENING_MOVES = 10
@@ -115,16 +115,44 @@ export function parseControlInput(raw: string): string | null {
 }
 
 /** Controls present in a set of games, fastest first, with how many games each has. */
-export function timeControlsIn(games: GameRecord[]): { key: string; label: string; games: number }[] {
+export interface ControlOption {
+  key: string
+  label: string
+  games: number
+  /**
+   * The class the sites file this control under, by majority of the games carrying it.
+   *
+   * Read off the games rather than computed from the clock, because the sites do not
+   * agree on a formula — lichess weighs the increment forty times, chess.com does not —
+   * and the class a game was *rated in* is the one its rating pool belongs to.
+   */
+  timeClass: TimeClass
+}
+
+export function timeControlsIn(games: GameRecord[]): ControlOption[] {
   const counts = new Map<string, number>()
+  const classes = new Map<string, Map<TimeClass, number>>()
 
   for (const game of games) {
     const key = timeControlKey(game.timeControl)
-    if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+    if (!key) continue
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+    const byClass = classes.get(key) ?? new Map<TimeClass, number>()
+    byClass.set(game.timeClass, (byClass.get(game.timeClass) ?? 0) + 1)
+    classes.set(key, byClass)
   }
 
   return [...counts.entries()]
-    .map(([key, count]) => ({ key, label: formatTimeControl(key), games: count }))
+    .map(([key, count]) => {
+      const byClass = [...(classes.get(key) ?? new Map<TimeClass, number>()).entries()]
+      byClass.sort((a, b) => b[1] - a[1])
+      return {
+        key,
+        label: formatTimeControl(key),
+        games: count,
+        timeClass: byClass[0]?.[0] ?? 'classical',
+      }
+    })
     .sort((a, b) => {
       const [baseA, incA] = a.key.split('+').map(Number)
       const [baseB, incB] = b.key.split('+').map(Number)
@@ -545,4 +573,38 @@ export function computeClockStats(games: GameRecord[]): ClockStats {
     medianPerMove: usages.length > 0 ? median(usages.map(u => u.medianPerMove)) : null,
     medianOpeningShare: usages.length > 0 ? median(usages.map(u => u.openingShare)) : null,
   }
+}
+
+/**
+ * The controls on offer, grouped under the class each one is rated in, fastest first.
+ *
+ * The Control row is two widths of one question: 10+0 and 15+10 are both rapid and play
+ * nothing alike, so each is its own chip — and "all my rapid" is the question asked
+ * most, so the class is a chip too, standing for every control filed under it.
+ */
+export function controlsByClass(
+  options: ControlOption[],
+): { timeClass: TimeClass; controls: ControlOption[]; games: number }[] {
+  const order: TimeClass[] = ['bullet', 'blitz', 'rapid', 'classical', 'daily']
+  return order
+    .map(timeClass => {
+      const controls = options.filter(option => option.timeClass === timeClass)
+      return {
+        timeClass,
+        controls,
+        games: controls.reduce((sum, option) => sum + option.games, 0),
+      }
+    })
+    .filter(group => group.controls.length > 0)
+}
+
+/**
+ * Pressing a class: every one of its controls on, or — when they already all are — off.
+ * The other classes' controls are left exactly as they were, so a class composes with a
+ * control picked by hand from another one.
+ */
+export function toggleClass(selected: string[], classKeys: string[]): string[] {
+  const all = classKeys.every(key => selected.includes(key))
+  if (all) return selected.filter(key => !classKeys.includes(key))
+  return [...selected, ...classKeys.filter(key => !selected.includes(key))]
 }

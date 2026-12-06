@@ -102,6 +102,9 @@ function normalize(game: LichessGame, username: string): SyncedGame | null {
     opponentIsBot: opponent.aiLevel !== undefined,
     opponentRating: ratingAfter(opponent),
     userRating: ratingAfter(me),
+    // the exact change, which `ratingAfter` used to add and throw away; absent on a casual
+    // game, and left out rather than set to undefined so nothing downstream has to know
+    ...(me.ratingDiff !== undefined ? { ratingChange: me.ratingDiff } : {}),
     eco: game.opening?.eco ?? null,
     openingName: game.opening?.name ?? null,
     moves,

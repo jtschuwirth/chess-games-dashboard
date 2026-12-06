@@ -3,6 +3,7 @@ import AnalyseButton from '@/components/AnalyseButton'
 import OpeningRoute from '@/components/OpeningRoute'
 import StatusTag from '@/components/StatusTag'
 import { ENGINE_DEPTH, isStale } from '@/lib/analysis'
+import { formatDelta, type RatingChange } from '@/lib/rating-change'
 import { hasReview, trainableMistakes } from '@/lib/review'
 import { tagName } from '@/lib/tags'
 import type { RouteStep } from '@/lib/opening'
@@ -26,6 +27,7 @@ export default function GameRow({
   game,
   route,
   href,
+  change,
 }: {
   /** Whose games these are, for the analysis the row can start. */
   userId: string
@@ -34,6 +36,8 @@ export default function GameRow({
   route: RouteStep[]
   /** The game view, carrying the current filters so Back returns to this list. */
   href: string
+  /** What the game did to your rating, when it is known. */
+  change?: RatingChange
 }) {
   const reviewed = hasReview(game)
   const tags = trainableMistakes(game.review).flatMap(mistake =>
@@ -48,6 +52,22 @@ export default function GameRow({
           <span className={`text-sm font-bold ${RESULT_COLOR[game.result]}`}>
             {RESULT_LABEL[game.result]}
           </span>
+          {change && (
+            <div
+              className={`text-xs tabular-nums ${
+                change.delta > 0 ? 'text-emerald-500/80' : change.delta < 0 ? 'text-red-500/80' : 'text-zinc-500'
+              }`}
+              title={
+                change.origin === 'derived'
+                  ? 'Rating change, worked out from the game before it in the same pool'
+                  : change.origin === 'entered'
+                    ? 'Rating change you entered'
+                    : 'Rating change, as the site reported it'
+              }
+            >
+              {formatDelta(change.delta)}
+            </div>
+          )}
         </div>
 
         <div className="flex-1 min-w-0">

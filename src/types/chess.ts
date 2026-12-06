@@ -51,6 +51,14 @@ export interface SyncedGame {
   opponentIsBot: boolean
   opponentRating: number | null
   userRating: number | null
+  /**
+   * What this game did to your rating, when somebody said so: lichess reports it, and on
+   * an uploaded game it is what you typed in. Absent everywhere else — chess.com reports
+   * only the rating after, so its change is derived on read by `ratingChanges` — and
+   * absent rather than null, so a re-paste of an upload cannot merge a null over the
+   * figure you entered by hand.
+   */
+  ratingChange?: number
   eco: string | null
   openingName: string | null
   /** Full move list in SAN. */

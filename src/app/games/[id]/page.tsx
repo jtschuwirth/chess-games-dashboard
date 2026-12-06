@@ -44,7 +44,8 @@ import {
 import { opponentMoves } from '@/lib/analysis'
 import { onAnalysed } from '@/lib/analysis-queue'
 import { readFilters, writeFilters } from '@/lib/dashboard-filters'
-import { getGames, getOpenings, getPatterns, getTagGroups, saveVariations, setGameControl } from '@/lib/firestore'
+import { getGames, getOpenings, getPatterns, getTagGroups, saveVariations, setGameControl, setGameRatingChange } from '@/lib/firestore'
+import { formatDelta, parseDeltaInput, ratingChanges } from '@/lib/rating-change'
 import { buildOpeningTree, openingRoute, routeSteps } from '@/lib/opening'
 import { patternTags } from '@/lib/pattern'
 import { positionKeyMap, scopeGames } from '@/lib/scope'
@@ -144,6 +145,99 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
  * Shown only on an upload. A synced game's clock is what the site reported, and an
  * editable row there would invite correcting a fact rather than supplying a missing one.
  */
+/**
+ * What the game did to your rating: the site's figure, one worked out from the game
+ * before it, or — on an upload — a box, because the change after an over-the-board game
+ * is on a federation's list and in no PGN. Saved when the box is left, like every other
+ * typed value here, and cleared by emptying it.
+ */
+function RatingFact({
+  userId,
+  game,
+  games,
+  onSet,
+}: {
+  userId: string
+  game: GameRecord
+  games: GameRecord[]
+  onSet: (delta: number | null) => void
+}) {
+  const change = useMemo(() => ratingChanges(games).get(game.id), [games, game.id])
+  const [error, setError] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  const tone = !change
+    ? 'text-zinc-500'
+    : change.delta > 0
+      ? 'text-emerald-400'
+      : change.delta < 0
+        ? 'text-red-400'
+        : 'text-zinc-300'
+
+  if (game.source !== 'upload') {
+    return (
+      <Fact
+        label="Rating"
+        value={
+          <span
+            className={`tabular-nums ${tone}`}
+            title={
+              change?.origin === 'derived'
+                ? 'Worked out from the rating after the game before it, in the same pool'
+                : undefined
+            }
+          >
+            {game.userRating ?? '—'}
+            {change && ` (${formatDelta(change.delta)})`}
+          </span>
+        }
+      />
+    )
+  }
+
+  async function commit(raw: string) {
+    const delta = parseDeltaInput(raw)
+    if (delta === undefined) {
+      setError(true)
+      return
+    }
+    if (delta === (game.ratingChange ?? null)) return
+    setSaving(true)
+    try {
+      await setGameRatingChange(userId, game.id, delta)
+      onSet(delta)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col">
+      <span
+        className="text-xs uppercase tracking-wide text-zinc-500"
+        title="What this game did to your rating — +8, −12 — for an over-the-board game the site cannot report"
+      >
+        Rating change
+      </span>
+      <input
+        key={`${game.id}:${game.ratingChange ?? ''}`}
+        defaultValue={game.ratingChange === undefined ? '' : formatDelta(game.ratingChange)}
+        onChange={() => setError(false)}
+        onBlur={event => commit(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Enter') event.currentTarget.blur()
+        }}
+        disabled={saving}
+        placeholder="+8"
+        aria-label="Rating change from this game"
+        className={`w-20 bg-zinc-950 border rounded-md px-2 py-0.5 text-sm tabular-nums outline-none transition-colors ${tone} ${
+          error ? 'border-red-500/60' : 'border-zinc-800 focus:border-zinc-600'
+        }`}
+      />
+    </div>
+  )
+}
+
 function ControlRow({
   userId,
   game,
@@ -757,6 +851,22 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
             }
           />
           <Fact label="Ended by" value={endingOf(game)} />
+          <RatingFact
+            userId={userId}
+            game={game}
+            games={games ?? []}
+            onSet={delta =>
+              setGames(current =>
+                (current ?? []).map(entry => {
+                  if (entry.id !== gameId) return entry
+                  const next = { ...entry }
+                  if (delta === null) delete next.ratingChange
+                  else next.ratingChange = delta
+                  return next
+                }),
+              )
+            }
+          />
         </div>
 
         {/* only on a game you brought in: a synced one's clock is what the site reported */}
