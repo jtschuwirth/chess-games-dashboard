@@ -126,7 +126,11 @@ function StudiesBody({ userId }: { userId: string }) {
   useEffect(() => {
     let live = true
 
-    Promise.all([getStudies(userId), getStudyTags(userId)])
+    // the device's copy first, the server's behind it — see `readLive`
+    Promise.all([
+      getStudies(userId, { onFresh: fresh => live && setStudies(fresh) }),
+      getStudyTags(userId, { onFresh: fresh => live && setVocabulary(fresh) }),
+    ])
       .then(([loaded, tags]) => {
         if (!live) return
         setStudies(loaded)
@@ -482,9 +486,9 @@ function StudiesBody({ userId }: { userId: string }) {
                             study.tags.map(tag => (
                               <span
                                 key={tag}
-                                className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded-full border border-zinc-800 text-zinc-500"
+                                className="text-[11px] px-2 py-0.5 rounded-full border border-zinc-600 bg-zinc-800 text-zinc-200"
                               >
-                                {tag}
+                                {studyTagName(tag, vocabulary)}
                               </span>
                             ))
                           )}

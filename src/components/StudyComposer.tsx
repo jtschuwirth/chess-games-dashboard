@@ -111,11 +111,12 @@ export default function StudyComposer({
     let live = true
 
     Promise.all([
-      getSectionTemplates(userId),
-      getPatterns(userId),
-      getOpenings(userId, { fresh: true }),
-      getModelGames(userId),
-      getStudyTags(userId),
+      // the device's copy first, the server's behind it — see `readLive`
+      getSectionTemplates(userId, { onFresh: fresh => live && setTemplates(fresh) }),
+      getPatterns(userId, { onFresh: fresh => live && setPatterns(fresh) }),
+      getOpenings(userId, { onFresh: fresh => live && setOpenings(fresh) }),
+      getModelGames(userId, { onFresh: fresh => live && setModels(fresh) }),
+      getStudyTags(userId, { onFresh: fresh => live && setVocabulary(fresh) }),
     ])
       .then(([loadedTemplates, loadedPatterns, loadedOpenings, loadedModels, loadedTags]) => {
         if (!live) return
@@ -502,7 +503,7 @@ export default function StudyComposer({
                 key={tag}
                 href={`/studies?tag=${encodeURIComponent(tag)}`}
                 title={`Every study tagged ${studyTagName(tag, vocabulary)}`}
-                className="text-[11px] uppercase tracking-wide px-2 py-0.5 rounded-full border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
+                className="text-[11px] px-2 py-0.5 rounded-full border border-zinc-600 bg-zinc-800 text-zinc-200 hover:text-white hover:border-zinc-400 transition-colors"
               >
                 {studyTagName(tag, vocabulary)}
               </Link>

@@ -103,6 +103,65 @@ async function readDocs(query: Query, options?: ReadOptions): Promise<QuerySnaps
   return getDocs(query)
 }
 
+/**
+ * A read that answers from the device and then from the server.
+ *
+ * The studies pages read half a dozen small collections fresh, because they are written
+ * on one device and opened on another and a cache-first read shows whatever this device
+ * last saw. That was right about correctness and cost a round trip per collection on
+ * every page — the list, a study, back to the list — for documents that had almost never
+ * changed.
+ *
+ * So a caller that can take a second answer passes `onFresh`: it is handed the device's
+ * copy at once, the server is read behind it, and `onFresh` fires only if the two
+ * differ. Your own writes are already in the device's copy — Firestore applies a write
+ * locally before it is acknowledged — so there is nothing here to invalidate; the only
+ * thing it can be behind on is another device, and that is what the second read is for.
+ * A partial cache, which is what made `readDocs` untrustworthy for these, is corrected
+ * by the same read rather than believed.
+ *
+ * A caller passing no `onFresh` gets exactly what it got before: one answer, from the
+ * server unless it asked otherwise.
+ */
+export interface LiveReadOptions<T> extends ReadOptions {
+  /** Called with the server's answer, when it differs from the one returned. */
+  onFresh?: (value: T) => void
+}
+
+function revalidate<T>(seen: T, load: () => Promise<T>, onFresh: (value: T) => void): void {
+  const before = JSON.stringify(seen)
+  load()
+    .then(fresh => {
+      if (JSON.stringify(fresh) !== before) onFresh(fresh)
+    })
+    // the device's copy is already on screen; a failed second read leaves it there
+    .catch(() => {})
+}
+
+async function readLive<T>(
+  target: Query,
+  map: (snapshot: QuerySnapshot) => T,
+  options: LiveReadOptions<T> | undefined,
+  freshByDefault: boolean,
+  emptyIsAnAnswer = true,
+): Promise<T> {
+  const onFresh = options?.onFresh
+  if (onFresh && !options?.fresh) {
+    try {
+      const cached = await getDocsFromCache(target)
+      // empty is usually an answer — no model games yet — and the server corrects it if not
+      if (emptyIsAnAnswer || !cached.empty) {
+        const value = map(cached)
+        revalidate(value, async () => map(await getDocs(target)), onFresh)
+        return value
+      }
+    } catch {
+      // no IndexedDB — fall through to the server
+    }
+  }
+  return map(await readDocs(target, { fresh: options?.fresh ?? freshByDefault }))
+}
+
 const EMPTY_PROFILE: UserProfile = {
   chesscomUsername: null,
   lichessUsername: null,
@@ -581,11 +640,18 @@ export async function dismissVerdict(
  * visible gain. The code says opening; only the id remembers.
  */
 
-export async function getOpenings(userId: string, options?: ReadOptions): Promise<OpeningLine[]> {
+export async function getOpenings(
+  userId: string,
+  options?: LiveReadOptions<OpeningLine[]>,
+): Promise<OpeningLine[]> {
   const ref = collection(db, 'users', userId, 'patterns')
-  const snapshot = await readDocs(query(ref, orderBy('name')), options)
-  // the one place a stored line becomes the shape the rest of the code expects
-  return snapshot.docs.map(d => normalizeOpening({ ...d.data(), id: d.id } as OpeningLine))
+  return readLive(
+    query(ref, orderBy('name')),
+    // the one place a stored line becomes the shape the rest of the code expects
+    snapshot => snapshot.docs.map(d => normalizeOpening({ ...d.data(), id: d.id } as OpeningLine)),
+    options,
+    false,
+  )
 }
 
 export async function saveOpening(userId: string, opening: NewOpeningLine): Promise<string> {
@@ -640,12 +706,16 @@ const PATTERNS = 'thematicPatterns'
  */
 export async function getPatterns(
   userId: string,
-  options?: ReadOptions,
+  options?: LiveReadOptions<PatternRecord[]>,
 ): Promise<PatternRecord[]> {
   const ref = collection(db, 'users', userId, PATTERNS)
-  const snapshot = await readDocs(query(ref, orderBy('name')), { fresh: true, ...options })
-  // the one place a stored pattern becomes the shape the rest of the code expects
-  return snapshot.docs.map(d => normalizePattern({ ...d.data(), id: d.id } as PatternRecord))
+  return readLive(
+    query(ref, orderBy('name')),
+    // the one place a stored pattern becomes the shape the rest of the code expects
+    snapshot => snapshot.docs.map(d => normalizePattern({ ...d.data(), id: d.id } as PatternRecord)),
+    options,
+    true,
+  )
 }
 
 export async function savePattern(userId: string, pattern: NewPattern): Promise<string> {
@@ -964,11 +1034,18 @@ const MODELS = 'modelGames'
  */
 export async function getStudies(
   userId: string,
-  options?: ReadOptions,
+  options?: LiveReadOptions<StudyRecord[]>,
 ): Promise<StudyRecord[]> {
   const ref = collection(db, 'users', userId, STUDIES)
-  const snapshot = await readDocs(query(ref, orderBy('name')), { fresh: true, ...options })
-  return snapshot.docs.map(d => normalizeStudyRecord({ ...d.data(), id: d.id } as StudyRecord))
+  return readLive(
+    query(ref, orderBy('name')),
+    snapshot =>
+      snapshot.docs.map(d => normalizeStudyRecord({ ...d.data(), id: d.id } as StudyRecord)),
+    options,
+    true,
+    // a study page opened on a cold device would otherwise say the study does not exist
+    false,
+  )
 }
 
 export async function saveStudyRecord(userId: string, study: NewStudyRecord): Promise<string> {
@@ -1017,11 +1094,25 @@ export async function deleteStudyRecord(userId: string, studyId: string): Promis
  * study tagged with it on a laptop must not disagree about whether the word exists, and
  * a cache-first read of the user document is exactly how that happens.
  */
-export async function getStudyTags(userId: string, options?: ReadOptions): Promise<StudyTag[]> {
-  const data = (await getProfileDoc(userId, { fresh: true, ...options })) as {
-    studyTags?: unknown
-  } | null
-  return normalizeStudyTags(data?.studyTags)
+export async function getStudyTags(
+  userId: string,
+  options?: LiveReadOptions<StudyTag[]>,
+): Promise<StudyTag[]> {
+  const read = (data: Record<string, unknown> | null) => normalizeStudyTags(data?.studyTags)
+  const onFresh = options?.onFresh
+  if (onFresh && !options?.fresh) {
+    try {
+      const cached = await getDocFromCache(doc(db, 'users', userId))
+      if (cached.exists()) {
+        const value = read(cached.data())
+        revalidate(value, async () => read(await getProfileDoc(userId, { fresh: true })), onFresh)
+        return value
+      }
+    } catch {
+      // not on the device yet — fall through to the server
+    }
+  }
+  return read(await getProfileDoc(userId, { fresh: options?.fresh ?? true }))
 }
 
 /**
@@ -1140,13 +1231,18 @@ const SECTION_TEMPLATES = 'studySections'
  */
 export async function getSectionTemplates(
   userId: string,
-  options?: ReadOptions,
+  options?: LiveReadOptions<StudySectionTemplate[]>,
 ): Promise<StudySectionTemplate[]> {
   const ref = collection(db, 'users', userId, SECTION_TEMPLATES)
-  const snapshot = await readDocs(query(ref, orderBy('createdAt')), { fresh: true, ...options })
-  return snapshot.docs
-    .map(d => normalizeSectionTemplate({ ...d.data(), id: d.id }))
-    .filter((template): template is StudySectionTemplate => template !== null)
+  return readLive(
+    query(ref, orderBy('createdAt')),
+    snapshot =>
+      snapshot.docs
+        .map(d => normalizeSectionTemplate({ ...d.data(), id: d.id }))
+        .filter((template): template is StudySectionTemplate => template !== null),
+    options,
+    true,
+  )
 }
 
 export async function saveSectionTemplate(
@@ -1189,14 +1285,15 @@ export async function deleteSectionTemplate(
 /** Read from the server for the studies reason — there are a handful, written anywhere. */
 export async function getModelGames(
   userId: string,
-  options?: ReadOptions,
+  options?: LiveReadOptions<ModelGame[]>,
 ): Promise<ModelGame[]> {
   const ref = collection(db, 'users', userId, MODELS)
-  const snapshot = await readDocs(query(ref, orderBy('createdAt', 'desc')), {
-    fresh: true,
-    ...options,
-  })
-  return snapshot.docs.map(d => normalizeModelGame({ ...d.data(), id: d.id } as ModelGame))
+  return readLive(
+    query(ref, orderBy('createdAt', 'desc')),
+    snapshot => snapshot.docs.map(d => normalizeModelGame({ ...d.data(), id: d.id } as ModelGame)),
+    options,
+    true,
+  )
 }
 
 export async function saveModelGame(userId: string, game: NewModelGame): Promise<string> {

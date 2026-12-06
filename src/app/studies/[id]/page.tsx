@@ -166,9 +166,9 @@ function StudyDocBody({
       are: these are documents written on a laptop and opened on a phone.
     */
     Promise.all([
-      getPatterns(userId),
-      getOpenings(userId, { fresh: true }),
-      getModelGames(userId),
+      getPatterns(userId, { onFresh: fresh => live && setPatterns(fresh) }),
+      getOpenings(userId, { onFresh: fresh => live && setOpenings(fresh) }),
+      getModelGames(userId, { onFresh: fresh => live && setModels(fresh) }),
     ])
       .then(([loadedPatterns, loadedOpenings, loadedModels]) => {
         if (!live) return
@@ -1236,7 +1236,7 @@ function StudyRouter({ userId, studyId }: { userId: string; studyId: string }) {
   useEffect(() => {
     let live = true
 
-    getStudies(userId)
+    getStudies(userId, { onFresh: fresh => live && setStudies(fresh) })
       .then(loaded => {
         if (!live) return
         setStudies(loaded)

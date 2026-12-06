@@ -1478,6 +1478,30 @@ src/
   you write on a phone and open on a laptop must not come from the laptop's cache. The
   dashboard's hot path keeps the cache-first default.
 
+- **The studies pages answer from the device and then from the server.** Reading fresh
+  was right about correctness and cost a round trip per collection on every page: half a
+  second back to the list and a second into a study, for documents that had almost never
+  changed. `readLive` keeps the correctness and drops the wait. A caller passing `onFresh`
+  gets the device's copy at once, the server is read behind it, and `onFresh` fires only
+  when the two differ — measured on the dev server, 503 ms → 211 ms back to the list and
+  996 ms → 77 ms into a study.
+
+  **There is nothing to invalidate**, which is why it is not an in-memory cache. Firestore
+  applies a write to the device's copy before the server acknowledges it, so your own
+  saves are already there; the only thing it can be behind on is another device, and that
+  is exactly what the second read catches. A partial cache — the reason these were made
+  fresh in the first place — is corrected by the same read rather than believed.
+
+  **An empty copy is an answer, except for the studies themselves.** No model games yet
+  is the usual meaning of an empty collection, and waiting on the server for it would put
+  the round trip back on every account that has none. An empty list of studies on a study
+  page would mean *this study does not exist* for as long as the server took, so that one
+  read still waits.
+
+  A caller passing no `onFresh` gets what it always got. The tags and templates pages
+  are left that way on purpose: they edit against a baseline, and a baseline that changed
+  under you half way through an edit is the wrong kind of fresh.
+
 - **A study is the sections you gave it, and a section is a document.** The study page
   was ten panels in one order on every study, which is the right answer exactly once —
   for the study it was designed against. An endgame study carried an empty Openings
