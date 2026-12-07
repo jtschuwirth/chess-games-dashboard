@@ -33,6 +33,7 @@
  */
 import { colorAt, fromPgn, mainLine, START_FEN, toPgn, type MoveTree } from './movetree'
 import type {
+  CalcLine,
   Color,
   DailyGame,
   MoveFailureId,
@@ -50,7 +51,7 @@ import type {
 
 /* ------------------------------------------------------------- the loop */
 
-export const MOVE_STEP_KINDS: MoveStepKind[] = ['text', 'gate', 'eval', 'chips']
+export const MOVE_STEP_KINDS: MoveStepKind[] = ['text', 'calc', 'gate', 'eval', 'chips']
 
 /**
  * What each kind of step is, said where it is chosen.
@@ -76,6 +77,9 @@ export const MOVE_STEP_KIND: Record<
   chips: {
     label: 'Points judged',
     about: 'a verdict on each of a few named points, highest first',
+  },  calc: {
+    label: 'Calculation',
+    about: 'the lines you calculated as text, with sub-variations, each marked holds or rejected',
   },
 }
 
@@ -140,7 +144,8 @@ export function moveStepBody(step: NewMoveStep): NewMoveStep {
   const checklist = (step.checklist ?? []).map(line => line.trim()).filter(Boolean)
   if (checklist.length > 0) body.checklist = checklist
 
-  if (step.kind === 'chips') {
+  // kept whatever the kind, so a step switched away from points and back keeps them
+  {
     const points = (step.points ?? [])
       .map(point => ({ id: point.id, label: point.label.trim() }))
       .filter(point => point.label.length > 0)
@@ -190,7 +195,9 @@ export function normalizeMoveStep(raw: unknown): MoveStep | null {
     if (checklist.length > 0) step.checklist = checklist
   }
 
-  if (kind === 'chips' && Array.isArray(stored.points)) {
+  // read whatever the kind: a step switched away from points keeps its list, so
+  // switching it back finds the verdicts already pressed against those ids
+  if (Array.isArray(stored.points)) {
     const points = stored.points.filter(
       (point): point is MoveStepPoint =>
         !!point && typeof point.id === 'string' && typeof point.label === 'string',
@@ -507,6 +514,7 @@ export function stepAnswered(log: MoveLog, step: MoveStep): boolean {
   if ((log.answers[step.id] ?? '').trim().length > 0) return true
   if (step.kind === 'chips') return Object.keys(log.verdicts?.[step.id] ?? {}).length > 0
   if (step.kind === 'eval') return log.evaluation !== null || log.line.trim().length > 0
+  if (step.kind === 'calc') return calcHasContent(log.calculations?.[step.id] ?? [])
   return step.kind === 'gate'
 }
 
@@ -529,6 +537,130 @@ export function withVerdict(
   const next: MoveLog = { ...log, verdicts }
   if (Object.keys(verdicts).length === 0) delete next.verdicts
   return next
+}
+
+/* --------------------------------------------------------- calculated lines */
+
+/** A line with nothing in it yet, under a fresh id. */
+export function newCalcLine(): CalcLine {
+  return { id: Math.random().toString(36).slice(2, 10), text: '' }
+}
+
+function calcLineHasContent(line: CalcLine): boolean {
+  return (
+    line.text.trim().length > 0 ||
+    (line.why ?? '').trim().length > 0 ||
+    line.verdict !== undefined ||
+    (line.children ?? []).some(calcLineHasContent)
+  )
+}
+
+/** Whether any line of a calculation says anything. */
+export function calcHasContent(lines: CalcLine[]): boolean {
+  return lines.some(calcLineHasContent)
+}
+
+/**
+ * The tree with one line changed, found by id wherever it sits.
+ *
+ * `update` returns the new line, or null to remove it — its sub-variations go with it,
+ * because they are only variations *of* it. An emptied `children` or `why` is deleted
+ * rather than left behind, the rule every optional field here follows.
+ */
+export function withCalcLine(
+  lines: CalcLine[],
+  id: string,
+  update: (line: CalcLine) => CalcLine | null,
+): CalcLine[] {
+  const next: CalcLine[] = []
+  for (const line of lines) {
+    if (line.id === id) {
+      const changed = update(line)
+      if (changed) next.push(tidyCalcLine(changed))
+      continue
+    }
+    if (line.children) {
+      next.push(tidyCalcLine({ ...line, children: withCalcLine(line.children, id, update) }))
+    } else {
+      next.push(line)
+    }
+  }
+  return next
+}
+
+/**
+ * The tree with a line inserted straight after another, as its next sibling.
+ *
+ * What Enter does in a line: the next thing you calculate is usually the next candidate
+ * at the same depth, not a reply to the one you just wrote.
+ */
+export function insertCalcLineAfter(
+  lines: CalcLine[],
+  afterId: string,
+  inserted: CalcLine,
+): CalcLine[] {
+  const at = lines.findIndex(line => line.id === afterId)
+  if (at !== -1) return [...lines.slice(0, at + 1), inserted, ...lines.slice(at + 1)]
+  return lines.map(line =>
+    line.children
+      ? { ...line, children: insertCalcLineAfter(line.children, afterId, inserted) }
+      : line,
+  )
+}
+
+function tidyCalcLine(line: CalcLine): CalcLine {
+  const tidy: CalcLine = { ...line }
+  if (!tidy.verdict) delete tidy.verdict
+  if (tidy.why === undefined || tidy.why.length === 0) delete tidy.why
+  if (!tidy.children || tidy.children.length === 0) delete tidy.children
+  return tidy
+}
+
+/** The log with one step's lines replaced, and the field left out once nothing is in it. */
+export function withCalculation(log: MoveLog, stepId: MoveStepId, lines: CalcLine[]): MoveLog {
+  const calculations = { ...log.calculations }
+  if (lines.length === 0) delete calculations[stepId]
+  else calculations[stepId] = lines
+
+  const next: MoveLog = { ...log, calculations }
+  if (Object.keys(calculations).length === 0) delete next.calculations
+  return next
+}
+
+/** How many lines a calculation holds, sub-variations included, and how many were ruled out. */
+export function calcCounts(lines: CalcLine[]): { lines: number; rejected: number; holds: number } {
+  const counts = { lines: 0, rejected: 0, holds: 0 }
+  const walk = (list: CalcLine[]) => {
+    for (const line of list) {
+      if (!calcLineHasContent(line)) continue
+      counts.lines += 1
+      if (line.verdict === 'rejected') counts.rejected += 1
+      if (line.verdict === 'holds') counts.holds += 1
+      walk(line.children ?? [])
+    }
+  }
+  walk(lines)
+  return counts
+}
+
+/** Stored lines in the shape the code expects; a line saying nothing at all is dropped. */
+function readCalcLines(raw: unknown): CalcLine[] {
+  if (!Array.isArray(raw)) return []
+  const lines: CalcLine[] = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue
+    const stored = entry as Partial<CalcLine>
+    const line: CalcLine = {
+      id: typeof stored.id === 'string' && stored.id.length > 0 ? stored.id : newCalcLine().id,
+      text: typeof stored.text === 'string' ? stored.text : '',
+    }
+    if (stored.verdict === 'holds' || stored.verdict === 'rejected') line.verdict = stored.verdict
+    if (typeof stored.why === 'string' && stored.why.length > 0) line.why = stored.why
+    const children = readCalcLines(stored.children)
+    if (children.length > 0) line.children = children
+    if (calcLineHasContent(line)) lines.push(line)
+  }
+  return lines
 }
 
 export function emptyLog(ply: number): MoveLog {
@@ -565,6 +697,7 @@ export function logHasContent(log: MoveLog): boolean {
     log.evaluation !== null ||
     log.line.trim().length > 0 ||
     Object.values(log.verdicts ?? {}).some(points => Object.keys(points).length > 0) ||
+    Object.values(log.calculations ?? {}).some(calcHasContent) ||
     Object.values(log.answers).some(answer => (answer ?? '').trim().length > 0)
   )
 }
@@ -732,6 +865,14 @@ function normalizeLog(raw: unknown, ply: number): MoveLog | null {
     if (Object.keys(read).length > 0) verdicts[stepId] = read
   }
   if (Object.keys(verdicts).length > 0) log.verdicts = verdicts
+
+  const calculations: Record<string, CalcLine[]> = {}
+  const storedCalculations = (entry.calculations ?? {}) as Record<string, unknown>
+  for (const [stepId, lines] of Object.entries(storedCalculations)) {
+    const read = readCalcLines(lines)
+    if (read.length > 0) calculations[stepId] = read
+  }
+  if (Object.keys(calculations).length > 0) log.calculations = calculations
 
   if (typeof entry.minutes === 'number') log.minutes = entry.minutes
   if (typeof entry.failed === 'string' && entry.failed.length > 0) log.failed = entry.failed

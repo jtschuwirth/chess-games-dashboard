@@ -90,19 +90,7 @@ export default function MethodCard({
                         ))}
                       </ol>
                     )}
-                    {checklist.length > 0 && (
-                      <ul className="flex flex-col gap-0.5 text-zinc-400">
-                        {checklist.map((line, at) => (
-                          <li key={at} className="flex gap-2">
-                            <span
-                              aria-hidden="true"
-                              className="mt-[0.45rem] w-1 h-1 rounded-full bg-zinc-600 shrink-0"
-                            />
-                            <span className="min-w-0">{line}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                    <StepChecklist lines={checklist} />
                   </div>
                 </li>
               )
@@ -111,5 +99,29 @@ export default function MethodCard({
         </div>
       ))}
     </div>
+  )
+}
+
+/**
+ * A step's checklist, one thing to look for to a line.
+ *
+ * Exported because the form draws the same list under the box it belongs to — the method
+ * card and the form reading a checklist two different ways would be the drift the two
+ * share step documents to avoid.
+ */
+export function StepChecklist({ lines }: { lines: string[] }) {
+  if (lines.length === 0) return null
+  return (
+    <ul className="flex flex-col gap-0.5 text-xs text-zinc-400">
+      {lines.map((line, at) => (
+        <li key={at} className="flex gap-2">
+          <span
+            aria-hidden="true"
+            className="mt-[0.45rem] w-1 h-1 rounded-full bg-zinc-600 shrink-0"
+          />
+          <span className="min-w-0">{line}</span>
+        </li>
+      ))}
+    </ul>
   )
 }

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { CalcLinesView } from '@/components/CalcLines'
 import { failureIds, failureLabel, sortSteps, stepAnswered, stepTitle, techniqueSummary } from '@/lib/daily'
 import { calibration, failureTally, reviewRows } from '@/lib/daily-review'
 import { STANDING_LABEL } from '@/lib/bands'
@@ -257,6 +258,11 @@ export default function DailyReviewPanel({
                                   <span className="text-xs text-zinc-300">
                                     {techniqueSummary(step, log.verdicts?.[step.id])}
                                   </span>
+                                )}
+                                {step.kind === 'calc' && log.calculations?.[step.id] && (
+                                  <div className="pt-1">
+                                    <CalcLinesView lines={log.calculations[step.id]} />
+                                  </div>
                                 )}
                                 {log.answers[step.id] && (
                                   <span className="text-xs text-zinc-300 whitespace-pre-wrap">

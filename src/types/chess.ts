@@ -957,8 +957,11 @@ export type MoveStepId = string
  * - `chips` asks for a verdict on each of a few named points, the technique's shape: the
  *   points are the step's own list, in the order they rank, and the highest one each side
  *   leads on is what the position is played for.
+ * - `calc` asks for the lines you calculated, as text: a line, the sub-variations under
+ *   it, and whether each one holds or was rejected and why. Nothing is played on a board
+ *   and nothing is analysed — it is there to order the thinking, not to check it.
  */
-export type MoveStepKind = 'text' | 'gate' | 'eval' | 'chips'
+export type MoveStepKind = 'text' | 'gate' | 'eval' | 'chips' | 'calc'
 
 /**
  * When a step is asked.
@@ -1005,6 +1008,27 @@ export interface MoveStep {
 }
 
 export type NewMoveStep = Omit<MoveStep, 'id'>
+
+/** What you concluded about a calculated line. */
+export type CalcVerdict = 'holds' | 'rejected'
+
+/**
+ * One line written under a `calc` step, and the sub-variations branching off it.
+ *
+ * Text and nothing else: `27. e6 Rc7` is written the way you would say it, and the tree
+ * is what makes it readable — a sub-variation sits under the line it branches from rather
+ * than in brackets inside it. Optional fields are absent rather than undefined, since an
+ * undefined value rejects the whole document.
+ */
+export interface CalcLine {
+  /** Minted once, so editing one line of a tree never re-keys its neighbours. */
+  id: string
+  text: string
+  verdict?: CalcVerdict
+  /** Why it holds or why it was rejected. */
+  why?: string
+  children?: CalcLine[]
+}
 
 /** Who is better at one point a `chips` step judges. */
 export type TechniqueVerdict = 'white' | 'equal' | 'black'
@@ -1058,6 +1082,8 @@ export interface MoveLog {
    * from judged level.
    */
   verdicts?: Record<MoveStepId, Record<string, TechniqueVerdict>>
+  /** What a `calc` step holds, by step: the lines calculated, as a tree. */
+  calculations?: Record<MoveStepId, CalcLine[]>
   /** How long you spent on it, in minutes. Yours to write; nothing times you. */
   minutes?: number
   /**

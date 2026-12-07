@@ -147,9 +147,11 @@ the patterns those studies are made of, and the model games showing them played.
    The loop is **yours**, written at `/daily/steps`: each step is its own document — the
    question, what goes in the box, the checklist under it, the group it reads under and
    where it sits — so rewording one rewords it on the form, on the method card and in the
-   post-mortem's vocabulary at once, with nothing deployed. What stays in code is the four
+   post-mortem's vocabulary at once, with nothing deployed. What stays in code is the five
    kinds of step (a written answer, the **gate**, the **evaluation** with the line it is
-   the value of, and a few named **points** judged for one side or the other) and the two
+   the value of, a few named **points** judged for one side or the other, and a
+   **calculation** — lines written as text with sub-variations under them, each marked
+   holds or rejected with a reason) and the two
    branches: in book most of the loop is off, and the steps you marked *only when quiet*
    are asked only where the gate came back no. An account with no loop can start from the
    method the app shipped with — the book pass, Azel Chua's burger in three steps, his five
@@ -234,7 +236,7 @@ src/
 │                               # PlanDayCard, PlanWeekCard, PlanTemplateCard,
 │                               # TemplateEditor,
 │                               # PlanForm, PlanRatings,
-│                               # MethodCard, MoveLogForm, DailyReviewPanel,
+│                               # MethodCard, MoveLogForm, DailyReviewPanel, CalcLines,
 │                               # AnalysisSettingsPanel, VerdictPanel, ShapePanel, EvalGraph,
 │                               # GameShapePanel, ClockPanel, ThinkPanel, ConfigNotice,
 │                               # HomeNav, NavMenu, BackLink, ColorDot,
@@ -4053,6 +4055,22 @@ src/
   empty collection rather than written on first load — seeding somebody's own collection
   unasked is a write nobody pressed, and it is a starting point rather than the answer,
   which is the whole reason these are documents.
+
+  **A calculation is lines of text in a tree, and nothing plays them.** Written in one
+  box a calculation was a paragraph with brackets in it — which line is the main one,
+  which is a reply to which, which you threw out all had to be parsed back out of it.
+  A `calc` step stores `calculations[stepId]` on the log: `CalcLine`s, each a text, an
+  optional `holds` / `rejected` with the reason, and its sub-variations as `children`.
+  The rule down a line's left is its verdict, so the lines you ruled out read as ruled
+  out at a glance. No board and no engine, deliberately: the point is to order the
+  thinking, and a board would be a second copy of the line to keep in step with the
+  text. Enter starts the next line at the same depth, `+ sub` a variation under it.
+
+  **A step's kind can be changed after it is in use**, which was refused while the kind
+  decided what was stored. Nothing written is lost by it: a written answer stays in its
+  box (a `calc` step still draws the box while it holds anything), and verdicts,
+  calculations and points are all kept by step id — `points` is now written and read
+  whatever the kind — so switching back finds them where they were.
 
   **The loop is saved by a button, and the order waits for it.** Each step was its own
   document saved by its own button, and the ↑ ↓ beside it wrote both documents it

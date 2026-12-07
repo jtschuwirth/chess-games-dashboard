@@ -1,6 +1,8 @@
 'use client'
 
+import CalcLines from '@/components/CalcLines'
 import Chip from '@/components/Chip'
+import { StepChecklist } from '@/components/MethodCard'
 import { FilterGrid, FilterRow } from '@/components/FilterPanel'
 import {
   formatEvalGuess,
@@ -11,6 +13,7 @@ import {
   techniqueLead,
   VERDICT_WORD,
   VERDICTS,
+  withCalculation,
   withVerdict,
 } from '@/lib/daily'
 import {
@@ -283,18 +286,36 @@ export default function MoveLogForm({
               */}
               {step.kind === 'eval' && !inBook && renderEvaluation()}
               {step.kind === 'gate' && renderGate()}
+              {step.kind === 'calc' && step.prompt && (
+                <p className="text-[11px] text-zinc-500">{step.prompt}</p>
+              )}
+              {step.kind === 'calc' && (
+                <CalcLines
+                  lines={log.calculations?.[step.id] ?? []}
+                  onChange={lines =>
+                    onChange(current => withCalculation(current, step.id, lines))
+                  }
+                />
+              )}
 
-              <textarea
-                id={`${log.ply}-${step.id}`}
-                value={log.answers[step.id] ?? ''}
-                onChange={event => setAnswer(step.id, event.target.value)}
-                rows={step.kind === 'text' && step.checklist ? 3 : 2}
-                placeholder={step.prompt}
-                className={`${INPUT} resize-y`}
-              />
+              {/*
+                A calculation is its lines, so it has no box of its own — unless the step
+                was a written answer before its kind was changed and something is still
+                written there, which must not quietly vanish.
+              */}
+              {(step.kind !== 'calc' || (log.answers[step.id] ?? '').length > 0) && (
+                <textarea
+                  id={`${log.ply}-${step.id}`}
+                  value={log.answers[step.id] ?? ''}
+                  onChange={event => setAnswer(step.id, event.target.value)}
+                  rows={step.kind === 'text' && step.checklist ? 3 : 2}
+                  placeholder={step.prompt}
+                  className={`${INPUT} resize-y`}
+                />
+              )}
               {/* a chips step's checklist is the rows above it */}
               {step.checklist && step.kind !== 'chips' && (
-                <p className="text-[11px] text-zinc-600">{step.checklist.join(' · ')}</p>
+                <StepChecklist lines={step.checklist} />
               )}
             </div>
           ))}

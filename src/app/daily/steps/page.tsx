@@ -571,20 +571,24 @@ function Editor({
   return (
     <div className="flex flex-col gap-3">
       <FilterGrid>
-        {kindEditable && (
-          <FilterRow label="What it is">
-            {MOVE_STEP_KINDS.map(kind => (
-              <Chip
-                key={kind}
-                active={step.kind === kind}
-                onClick={() => onChange({ ...newMoveStep(kind, step.order, step.createdAt), ...pick(step), kind })}
-                title={MOVE_STEP_KIND[kind].about}
-              >
-                {MOVE_STEP_KIND[kind].label}
-              </Chip>
-            ))}
-          </FilterRow>
-        )}
+        <FilterRow label="What it is">
+          {MOVE_STEP_KINDS.map(kind => (
+            <Chip
+              key={kind}
+              active={step.kind === kind}
+              onClick={() =>
+                onChange({
+                  ...step,
+                  kind,
+                  ...(kind === 'chips' && !step.points ? { points: [] } : {}),
+                })
+              }
+              title={MOVE_STEP_KIND[kind].about}
+            >
+              {MOVE_STEP_KIND[kind].label}
+            </Chip>
+          ))}
+        </FilterRow>
 
         <FilterRow label="Asked">
           {MOVE_STEP_WHENS.map(when => (
@@ -599,12 +603,16 @@ function Editor({
         </FilterRow>
       </FilterGrid>
 
-      {!kindEditable && (
-        <p className="text-[11px] text-zinc-600">
-          {MOVE_STEP_KIND[step.kind].label} — {MOVE_STEP_KIND[step.kind].about}. A
-          different kind is a different step.
-        </p>
-      )}
+      {/*
+        The kind can be changed on a step already in use, and nothing written under it is
+        lost by doing so: a written answer stays in its box, and lines, verdicts and points
+        are kept by step id — so switching back finds them where they were.
+      */}
+      <p className="text-[11px] text-zinc-500">
+        {MOVE_STEP_KIND[step.kind].label} — {MOVE_STEP_KIND[step.kind].about}.
+        {!kindEditable &&
+          ' Changing it keeps what moves already wrote under it; switch back and it is there.'}
+      </p>
 
       <div className="flex flex-col gap-1.5">
         <label className="text-xs uppercase tracking-wide text-zinc-500">
@@ -709,17 +717,6 @@ function Editor({
       )}
     </div>
   )
-}
-
-/** The fields a step keeps when its kind changes under it, on a new step. */
-function pick(step: NewMoveStep): Partial<NewMoveStep> {
-  return {
-    title: step.title,
-    prompt: step.prompt,
-    when: step.when,
-    ...(step.group === undefined ? {} : { group: step.group }),
-    ...(step.checklist === undefined ? {} : { checklist: step.checklist }),
-  }
 }
 
 export default function MoveStepsPage() {
