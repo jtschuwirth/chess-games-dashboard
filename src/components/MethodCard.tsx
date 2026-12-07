@@ -55,29 +55,58 @@ export default function MethodCard({
             </div>
           )}
 
-          <ol className="flex flex-col gap-1.5">
-            {group.steps.map((step, index) => (
-              <li key={step.id} className="text-xs text-zinc-300 flex gap-2">
-                <span className="text-zinc-600 font-mono shrink-0">
-                  {position + 1}.{index + 1}
-                </span>
-                <span className="min-w-0">
-                  {stepTitle(step)}
-                  {step.when !== 'always' && (
-                    <span className="text-zinc-500"> · {MOVE_STEP_WHEN[step.when]}</span>
-                  )}
-                  {step.kind === 'chips' && step.points && step.points.length > 0 && (
-                    <span className="text-zinc-600">
-                      {' '}
-                      — {step.points.map(point => point.label.toLowerCase()).join(' · ')}
+          <ol className="flex flex-col gap-2">
+            {group.steps.map((step, index) => {
+              const points =
+                step.kind === 'chips' ? (step.points ?? []).filter(point => point.label) : []
+              const checklist = step.checklist ?? []
+              return (
+                <li key={step.id} className="text-xs text-zinc-200 flex gap-2">
+                  <span className="text-zinc-600 font-mono shrink-0">
+                    {position + 1}.{index + 1}
+                  </span>
+                  <div className="min-w-0 flex flex-col gap-1">
+                    <span>
+                      <span className="font-medium text-zinc-100">{stepTitle(step)}</span>
+                      {step.when !== 'always' && (
+                        <span className="text-zinc-500"> · {MOVE_STEP_WHEN[step.when]}</span>
+                      )}
                     </span>
-                  )}
-                  {step.checklist && (
-                    <span className="text-zinc-600"> — {step.checklist.join(' · ')}</span>
-                  )}
-                </span>
-              </li>
-            ))}
+                    {/*
+                      The points are a hierarchy, so they are numbered; the checklist is a
+                      list of things to look for, so it is bulleted. Either way one to a
+                      line, a step brighter than the condition beside the title — they are
+                      what the step actually asks you to do.
+                    */}
+                    {points.length > 0 && (
+                      <ol className="flex flex-col gap-0.5 text-zinc-400">
+                        {points.map((point, rank) => (
+                          <li key={point.id} className="flex gap-2">
+                            <span className="text-zinc-600 font-mono w-3 shrink-0 text-right">
+                              {rank + 1}
+                            </span>
+                            <span className="min-w-0">{point.label}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                    {checklist.length > 0 && (
+                      <ul className="flex flex-col gap-0.5 text-zinc-400">
+                        {checklist.map((line, at) => (
+                          <li key={at} className="flex gap-2">
+                            <span
+                              aria-hidden="true"
+                              className="mt-[0.45rem] w-1 h-1 rounded-full bg-zinc-600 shrink-0"
+                            />
+                            <span className="min-w-0">{line}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
           </ol>
         </div>
       ))}
