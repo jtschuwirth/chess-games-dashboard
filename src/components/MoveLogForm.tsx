@@ -135,7 +135,12 @@ export default function MoveLogForm({
     )
   }
 
-  /** The number and the line it is the value of. */
+  /**
+   * The number. It used to come with a box for the line it was the value of, which went:
+   * the calculation step is where lines are written now, and a second place for the same
+   * line is a second copy to keep in step. A line already stored is still read back by
+   * the post-mortem.
+   */
   function renderEvaluation() {
     return (
       <div className="flex flex-wrap items-end gap-4">
@@ -158,16 +163,6 @@ export default function MoveLogForm({
             placeholder="+0.40"
             aria-label="What I think the position is worth, from White's side"
             className={`${INPUT} w-28 font-mono`}
-          />
-        </label>
-
-        <label className="flex flex-col gap-1.5 flex-1 min-w-[16rem]">
-          <span className="text-xs text-zinc-300">of the position after</span>
-          <input
-            value={log.line}
-            onChange={event => onChange(current => ({ ...current, line: event.target.value }))}
-            placeholder="Nd5 Bxe7 Qxe7 — the line the number is the value of"
-            className={INPUT}
           />
         </label>
       </div>
@@ -286,7 +281,7 @@ export default function MoveLogForm({
               */}
               {step.kind === 'eval' && !inBook && renderEvaluation()}
               {step.kind === 'gate' && renderGate()}
-              {step.kind === 'calc' && step.prompt && (
+              {(step.kind === 'calc' || step.kind === 'reminder') && step.prompt && (
                 <p className="text-[11px] text-zinc-500">{step.prompt}</p>
               )}
               {step.kind === 'calc' && (
@@ -299,11 +294,13 @@ export default function MoveLogForm({
               )}
 
               {/*
-                A calculation is its lines, so it has no box of its own — unless the step
-                was a written answer before its kind was changed and something is still
-                written there, which must not quietly vanish.
+                A calculation is its lines and a reminder asks for nothing, so neither has
+                a box of its own — unless the step was a written answer before its kind
+                was changed and something is still written there, which must not quietly
+                vanish.
               */}
-              {(step.kind !== 'calc' || (log.answers[step.id] ?? '').length > 0) && (
+              {((step.kind !== 'calc' && step.kind !== 'reminder') ||
+                (log.answers[step.id] ?? '').length > 0) && (
                 <textarea
                   id={`${log.ply}-${step.id}`}
                   value={log.answers[step.id] ?? ''}

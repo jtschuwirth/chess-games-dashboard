@@ -51,7 +51,14 @@ import type {
 
 /* ------------------------------------------------------------- the loop */
 
-export const MOVE_STEP_KINDS: MoveStepKind[] = ['text', 'calc', 'gate', 'eval', 'chips']
+export const MOVE_STEP_KINDS: MoveStepKind[] = [
+  'text',
+  'calc',
+  'gate',
+  'eval',
+  'chips',
+  'reminder',
+]
 
 /**
  * What each kind of step is, said where it is chosen.
@@ -72,7 +79,7 @@ export const MOVE_STEP_KIND: Record<
   },
   eval: {
     label: 'The evaluation',
-    about: 'what the position is worth, and the line that figure is the value of',
+    about: 'what the position is worth, as a number from White’s side',
   },
   chips: {
     label: 'Points judged',
@@ -80,6 +87,10 @@ export const MOVE_STEP_KIND: Record<
   },  calc: {
     label: 'Calculation',
     about: 'the lines you calculated as text, with sub-variations, each marked holds or rejected',
+  },
+  reminder: {
+    label: 'A reminder',
+    about: 'nothing to write — a step you do, like playing the move',
   },
 }
 
@@ -713,7 +724,10 @@ export function logProgress(
   log: MoveLog,
   inBook = false,
 ): { asked: number; answered: number } {
-  const asked = stepsFor(steps, log.concrete, inBook).filter(step => step.kind !== 'gate')
+  // a reminder asks for nothing, so it cannot be left unanswered either
+  const asked = stepsFor(steps, log.concrete, inBook).filter(
+    step => step.kind !== 'gate' && step.kind !== 'reminder',
+  )
   return { asked: asked.length, answered: asked.filter(step => stepAnswered(log, step)).length }
 }
 

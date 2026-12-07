@@ -960,8 +960,10 @@ export type MoveStepId = string
  * - `calc` asks for the lines you calculated, as text: a line, the sub-variations under
  *   it, and whether each one holds or was rejected and why. Nothing is played on a board
  *   and nothing is analysed — it is there to order the thinking, not to check it.
+ * - `reminder` asks for nothing: it is a step you do rather than write up, like "play
+ *   the move", and it is on the form so the loop reads in the order it is run.
  */
-export type MoveStepKind = 'text' | 'gate' | 'eval' | 'chips' | 'calc'
+export type MoveStepKind = 'text' | 'gate' | 'eval' | 'chips' | 'calc' | 'reminder'
 
 /**
  * When a step is asked.

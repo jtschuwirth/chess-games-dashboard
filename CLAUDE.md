@@ -147,11 +147,11 @@ the patterns those studies are made of, and the model games showing them played.
    The loop is **yours**, written at `/daily/steps`: each step is its own document — the
    question, what goes in the box, the checklist under it, the group it reads under and
    where it sits — so rewording one rewords it on the form, on the method card and in the
-   post-mortem's vocabulary at once, with nothing deployed. What stays in code is the five
-   kinds of step (a written answer, the **gate**, the **evaluation** with the line it is
-   the value of, a few named **points** judged for one side or the other, and a
-   **calculation** — lines written as text with sub-variations under them, each marked
-   holds or rejected with a reason) and the two
+   post-mortem's vocabulary at once, with nothing deployed. What stays in code is the six
+   kinds of step (a written answer, the **gate**, the **evaluation**, a few named
+   **points** judged for one side or the other, a **calculation** — lines written as
+   text with sub-variations under them, each marked holds or rejected with a reason —
+   and a **reminder**, which asks for nothing, like *play the move*) and the two
    branches: in book most of the loop is off, and the steps you marked *only when quiet*
    are asked only where the gate came back no. An account with no loop can start from the
    method the app shipped with — the book pass, Azel Chua's burger in three steps, his five
@@ -4065,6 +4065,16 @@ src/
   out at a glance. No board and no engine, deliberately: the point is to order the
   thinking, and a board would be a second copy of the line to keep in step with the
   text. Enter starts the next line at the same depth, `+ sub` a variation under it.
+
+  **A reminder is a step with no box.** "Play the move" is part of the loop and has
+  nothing to write under it; a textarea there is an empty field asking to be filled. A
+  `reminder` draws its title and nothing else, and is left out of `logProgress` the way
+  the gate is, since a step that asks for nothing cannot be left unanswered.
+
+  **The evaluation lost its line box** once the calculation step existed: the lines are
+  written there, and a second place for the same line is a second copy to keep in step.
+  `line` is still on the log and still read back by the post-mortem for what was
+  written before.
 
   **A step's kind can be changed after it is in use**, which was refused while the kind
   decided what was stored. Nothing written is lost by it: a written answer stays in its
