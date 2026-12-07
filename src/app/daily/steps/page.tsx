@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ComponentProps } from 'react'
 import Link from 'next/link'
 import BackLink from '@/components/BackLink'
 import Chip from '@/components/Chip'
+import DragHandle from '@/components/DragHandle'
 import { FilterGrid, FilterRow } from '@/components/FilterPanel'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
@@ -27,6 +28,8 @@ import {
   sortSteps,
   stepTitle,
 } from '@/lib/daily'
+import { moveIdTo } from '@/lib/reorder'
+import { LIFTED, useReorder } from '@/lib/use-reorder'
 import type { DailyGame, MoveStep, NewMoveStep } from '@/types/chess'
 
 const INPUT =
@@ -51,7 +54,10 @@ const INPUT =
  * four kinds — and the two branches: book, and the gate.
  */
 function StepsBody({ userId }: { userId: string }) {
-  const [steps, setSteps] = useState<MoveStep[] | null>(null)
+  /** The loop as the server last confirmed it, which is what "unsaved" is measured against. */
+  const [stored, setStored] = useState<MoveStep[] | null>(null)
+  /** The loop as it stands on screen: every edit, and the order it is in. */
+  const [working, setWorking] = useState<MoveStep[]>([])
   const [games, setGames] = useState<DailyGame[]>([])
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState<NewMoveStep | null>(null)
@@ -72,7 +78,9 @@ function StepsBody({ userId }: { userId: string }) {
     Promise.all([getMoveSteps(userId), getDailyGames(userId)])
       .then(([loadedSteps, loadedGames]) => {
         if (!live) return
-        setSteps(loadedSteps)
+        const ordered = sortSteps(loadedSteps)
+        setStored(ordered)
+        setWorking(ordered)
         setGames(loadedGames)
         setLoadError(null)
       })
@@ -100,8 +108,52 @@ function StepsBody({ userId }: { userId: string }) {
     return counts
   }, [games])
 
+  const baseline = useMemo(
+    () => new Map((stored ?? []).map(step => [step.id, step])),
+    [stored],
+  )
+
+  /**
+   * What is still only on this screen.
+   *
+   * Derived against the baseline rather than held as a flag, the exercise sheet's lesson:
+   * a flag can only say something was touched, so dragging a step down and back up again
+   * would leave the loop claiming an unsaved order with nothing to save.
+   */
+  const changedSteps = working.filter(step => {
+    const saved = baseline.get(step.id)
+    return !saved || contentChanged(step, saved)
+  })
+  const orderChanged =
+    working.map(step => step.id).join('|') !== (stored ?? []).map(step => step.id).join('|')
+  const unsaved = orderChanged || changedSteps.length > 0
+  const untitled = working.some(step => step.title.trim().length === 0)
+
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [unsaved])
+
+  /**
+   * The order is the list's, and it waits for Save loop.
+   *
+   * Dragging used to write both documents it swapped on the spot, which left no way to
+   * tell a move that had reached the server from one still in flight. Now a drop changes
+   * the screen and nothing else, and the order goes over the wire with every other change
+   * when you press the button.
+   */
+  const reorder = useReorder(
+    working.map(step => step.id),
+    (id, to) => setWorking(current => moveIdTo(current, id, to)),
+  )
+
   /** Where a new step goes: after everything already written. */
-  const nextOrder = (steps ?? []).reduce((top, step) => Math.max(top, step.order + 1), 0)
+  const nextOrder = working.reduce(
+    (top, step, index) => Math.max(top, step.order + 1, index + 1),
+    0,
+  )
 
   async function create() {
     if (!draft || draft.title.trim().length === 0) return
@@ -110,7 +162,9 @@ function StepsBody({ userId }: { userId: string }) {
     setError(null)
     try {
       const id = await saveMoveStep(userId, draft)
-      setSteps(current => sortSteps([...(current ?? []), { ...moveStepBody(draft), id }]))
+      const step = { ...moveStepBody(draft), id }
+      setStored(current => [...(current ?? []), step])
+      setWorking(current => [...current, step])
       setDraft(null)
       setAdding(false)
     } catch (caught) {
@@ -132,7 +186,8 @@ function StepsBody({ userId }: { userId: string }) {
         const id = await saveMoveStep(userId, body)
         added.push({ ...moveStepBody(body), id })
       }
-      setSteps(current => sortSteps([...(current ?? []), ...added]))
+      setStored(current => sortSteps([...(current ?? []), ...added]))
+      setWorking(current => sortSteps([...current, ...added]))
     } catch (caught) {
       setError(errorText(caught, 'Could not add the method.'))
     } finally {
@@ -140,17 +195,26 @@ function StepsBody({ userId }: { userId: string }) {
     }
   }
 
-  async function save(step: MoveStep) {
-    setBusy(step.id)
+  /**
+   * One step's own fields, and not its place in the loop.
+   *
+   * The order it is written with is the **server's**, so saving a step you have also
+   * dragged leaves the drag waiting for Save loop — one button does one thing, and the
+   * step's button is about the step.
+   */
+  async function saveStep(stepId: string) {
+    const step = working.find(entry => entry.id === stepId)
+    const saved = baseline.get(stepId)
+    if (!step || !saved) return
+
+    const next: MoveStep = { ...step, order: saved.order }
+    setBusy(stepId)
     setError(null)
     try {
-      const savedAt = await updateMoveStep(userId, step.id, step)
-      setSteps(current =>
-        sortSteps(
-          (current ?? []).map(entry =>
-            entry.id === step.id ? { ...step, updatedAt: savedAt } : entry,
-          ),
-        ),
+      const savedAt = await updateMoveStep(userId, stepId, next)
+      const written = { ...next, ...moveStepBody(next), id: stepId, updatedAt: savedAt }
+      setStored(current =>
+        (current ?? []).map(entry => (entry.id === stepId ? written : entry)),
       )
     } catch (caught) {
       setError(errorText(caught, 'Could not save that step.'))
@@ -159,54 +223,58 @@ function StepsBody({ userId }: { userId: string }) {
     }
   }
 
-  async function remove(stepId: string) {
-    setBusy(stepId)
+  /**
+   * Everything on the screen, in the order it is drawn.
+   *
+   * Each step is given its position as its `order`, and only the documents that differ
+   * from the server's copy are written — a loop of twelve where one step moved two places
+   * is three writes, not twelve.
+   */
+  async function saveLoop() {
+    if (untitled) return
+
+    const next = working.map((step, index) => ({ ...step, order: index }))
+    const writes = next.filter(step => {
+      const saved = baseline.get(step.id)
+      return !saved || moveStepChanged(step, saved)
+    })
+
+    setBusy('all')
     setError(null)
     try {
-      await deleteMoveStep(userId, stepId)
-      setSteps(current => (current ?? []).filter(entry => entry.id !== stepId))
+      const stamps = await Promise.all(
+        writes.map(step => updateMoveStep(userId, step.id, step)),
+      )
+      const written = new Map(
+        writes.map((step, index) => [
+          step.id,
+          { ...step, ...moveStepBody(step), id: step.id, updatedAt: stamps[index] },
+        ]),
+      )
+      const settled = next.map(step => written.get(step.id) ?? step)
+      setStored(settled)
+      setWorking(settled)
     } catch (caught) {
-      setError(errorText(caught, 'Could not delete that step.'))
+      setError(errorText(caught, 'Could not save the loop.'))
     } finally {
       setBusy(null)
     }
   }
 
-  /**
-   * One step moved up or down the loop.
-   *
-   * Found **by id, never by the index the render captured**: two presses land in one
-   * React batch and the second would otherwise swap against the list as it was drawn
-   * rather than as it is — `moveExercise`'s trap, one screen along. Both documents are
-   * written, since `order` is what the loop is read in.
-   */
-  async function reorder(stepId: string, by: -1 | 1) {
-    const ordered = sortSteps(steps ?? [])
-    const at = ordered.findIndex(step => step.id === stepId)
-    const other = ordered[at + by]
-    if (at === -1 || !other) return
+  function discard() {
+    setWorking(stored ?? [])
+    setError(null)
+  }
 
-    const step = ordered[at]
-    const swapped = [
-      { ...step, order: other.order },
-      { ...other, order: step.order },
-    ]
-    // if the two share an order, nothing would move: give them their own
-    if (step.order === other.order) {
-      swapped[0].order = step.order + by
-    }
-
+  async function remove(stepId: string) {
     setBusy(stepId)
     setError(null)
     try {
-      await Promise.all(swapped.map(entry => updateMoveStep(userId, entry.id, entry)))
-      setSteps(current =>
-        sortSteps(
-          (current ?? []).map(entry => swapped.find(next => next.id === entry.id) ?? entry),
-        ),
-      )
+      await deleteMoveStep(userId, stepId)
+      setStored(current => (current ?? []).filter(entry => entry.id !== stepId))
+      setWorking(current => current.filter(entry => entry.id !== stepId))
     } catch (caught) {
-      setError(errorText(caught, 'Could not move that step.'))
+      setError(errorText(caught, 'Could not delete that step.'))
     } finally {
       setBusy(null)
     }
@@ -216,7 +284,41 @@ function StepsBody({ userId }: { userId: string }) {
     return <LoadError message={loadError} onRetry={() => setReload(count => count + 1)} />
   }
 
-  const ordered = sortSteps(steps ?? [])
+  const pending = [
+    orderChanged ? 'the order' : null,
+    changedSteps.length > 0
+      ? `${changedSteps.length} step${changedSteps.length === 1 ? '' : 's'}`
+      : null,
+  ].filter(Boolean)
+
+  const saveBar = working.length > 0 && (
+    <div className="flex items-center gap-3 flex-wrap">
+      <button
+        onClick={saveLoop}
+        disabled={!unsaved || busy !== null || untitled}
+        className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
+      >
+        {busy === 'all' ? 'Saving…' : 'Save loop'}
+      </button>
+      {unsaved ? (
+        <>
+          <span className="text-xs text-amber-400">
+            Unsaved: {pending.join(' and ')}
+            {untitled && ' — every step needs a question first'}
+          </span>
+          <button
+            onClick={discard}
+            disabled={busy !== null}
+            className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors disabled:opacity-40"
+          >
+            Discard
+          </button>
+        </>
+      ) : (
+        <span className="text-xs text-zinc-500">Everything is saved</span>
+      )}
+    </div>
+  )
 
   return (
     <div className="flex flex-col gap-4">
@@ -240,6 +342,8 @@ function StepsBody({ userId }: { userId: string }) {
           </button>
         )}
       </div>
+
+      {saveBar}
 
       {adding && draft && (
         <Panel id="movesteps-new" title="A new step">
@@ -268,11 +372,11 @@ function StepsBody({ userId }: { userId: string }) {
 
       {error && !adding && <p className="text-xs text-red-400">{error}</p>}
 
-      {steps === null ? (
+      {stored === null ? (
         <div className="py-16 flex justify-center">
           <Spinner size="w-6 h-6" />
         </div>
-      ) : ordered.length === 0 ? (
+      ) : working.length === 0 ? (
         /*
           The method as it stood when the loop became documents, offered rather than
           written on first load: seeding somebody's own collection unasked is a write
@@ -295,72 +399,90 @@ function StepsBody({ userId }: { userId: string }) {
           </button>
         </div>
       ) : (
-        ordered.map((step, index) => (
-          <StepCard
-            /*
-              Keyed by when it was last saved, so the card is a fresh one when the stored
-              copy moves under it rather than a state sync in an effect — which would
-              cascade renders and is what the purity rule forbids.
-            */
-            key={`${step.id}:${step.updatedAt ?? 0}`}
-            step={step}
-            position={index + 1}
-            first={index === 0}
-            last={index === ordered.length - 1}
-            usedBy={usage.get(step.id) ?? 0}
-            busy={busy === step.id}
-            onSave={save}
-            onMove={by => reorder(step.id, by)}
-            onRemove={() => remove(step.id)}
-          />
-        ))
+        <div className="flex flex-col gap-4">
+          {reorder.arrange(working, step => step.id).map((step, index) => {
+            const saved = baseline.get(step.id)
+            return (
+              <div
+                key={step.id}
+                {...reorder.item(step.id)}
+                className={reorder.dragging === step.id ? LIFTED : ''}
+              >
+                <StepCard
+                  step={step}
+                  position={index + 1}
+                  moved={saved !== undefined && (stored ?? []).indexOf(saved) !== working.indexOf(step)}
+                  unsaved={!saved || contentChanged(step, saved)}
+                  usedBy={usage.get(step.id) ?? 0}
+                  busy={busy === step.id || busy === 'all'}
+                  handle={reorder.handle(step.id)}
+                  onChange={next =>
+                    setWorking(current =>
+                      current.map(entry => (entry.id === step.id ? { ...next, id: step.id } : entry)),
+                    )
+                  }
+                  onSave={() => saveStep(step.id)}
+                  onRemove={() => remove(step.id)}
+                />
+              </div>
+            )
+          })}
+        </div>
       )}
 
-      {ordered.length > 0 && (
-        <p className="text-xs text-zinc-600">
-          {ordered.length} step{ordered.length === 1 ? '' : 's'} ·{' '}
-          <Link href="/daily" className="text-zinc-400 hover:text-zinc-100">
-            back to the games
-          </Link>
-        </p>
+      {working.length > 0 && (
+        <>
+          {saveBar}
+          <p className="text-xs text-zinc-600">
+            {working.length} step{working.length === 1 ? '' : 's'} ·{' '}
+            <Link href="/daily" className="text-zinc-400 hover:text-zinc-100">
+              back to the games
+            </Link>
+          </p>
+        </>
       )}
     </div>
   )
 }
 
+/** Whether a step's own fields differ, leaving its place in the loop out of it. */
+function contentChanged(a: MoveStep, b: MoveStep): boolean {
+  return moveStepChanged({ ...a, order: 0 }, { ...b, order: 0 })
+}
+
 /**
  * One step, edited where it is read.
  *
- * It holds its own working copy rather than writing through to the list, because a step
- * is saved by a button: the title, the prompt, the checklist and the condition are one
- * change to make together, and a field that saved as you typed would put a half-reworded
- * question in front of you on the next move.
+ * The working copy lives on the page rather than in the card, because Save loop has to
+ * reach every step at once; the card's own button still saves just this one. Either way
+ * nothing is written as you type — the title, the prompt, the checklist and the condition
+ * are one change to make together, and a field that saved as you typed would put a
+ * half-reworded question in front of you on the next move.
  */
 function StepCard({
   step,
   position,
-  first,
-  last,
+  moved,
+  unsaved,
   usedBy,
   busy,
+  handle,
+  onChange,
   onSave,
-  onMove,
   onRemove,
 }: {
   step: MoveStep
   position: number
-  first: boolean
-  last: boolean
+  moved: boolean
+  unsaved: boolean
   usedBy: number
   busy: boolean
-  onSave: (next: MoveStep) => void
-  onMove: (by: -1 | 1) => void
+  handle: ComponentProps<typeof DragHandle>
+  onChange: (next: NewMoveStep) => void
+  onSave: () => void
   onRemove: () => void
 }) {
-  const [working, setWorking] = useState(step)
   const [confirming, setConfirming] = useState(false)
-
-  const unsaved = moveStepChanged(working, step)
 
   return (
     <Panel
@@ -373,39 +495,22 @@ function StepCard({
           </span>
           <span>{MOVE_STEP_WHEN[step.when]}</span>
           {usedBy > 0 && <span>· on {usedBy} moves</span>}
-          {unsaved && <span className="text-amber-400">·</span>}
+          {unsaved ? (
+            <span className="text-amber-400">· unsaved</span>
+          ) : (
+            moved && <span className="text-amber-400/70">· moved</span>
+          )}
         </span>
       }
       startFolded
-      actions={
-        <span className="flex items-center gap-1">
-          {/* kept in the layout when they cannot be used, or the row would shift under
-              the cursor as a step is walked down the loop */}
-          <button
-            onClick={() => onMove(-1)}
-            disabled={first || busy}
-            aria-label="Earlier in the loop"
-            className="w-6 h-6 flex items-center justify-center text-xs text-zinc-500 hover:text-zinc-100 rounded disabled:opacity-20 transition-colors"
-          >
-            ↑
-          </button>
-          <button
-            onClick={() => onMove(1)}
-            disabled={last || busy}
-            aria-label="Later in the loop"
-            className="w-6 h-6 flex items-center justify-center text-xs text-zinc-500 hover:text-zinc-100 rounded disabled:opacity-20 transition-colors"
-          >
-            ↓
-          </button>
-        </span>
-      }
+      actions={<DragHandle {...handle} aria-label="Drag to move this step" />}
     >
-      <Editor step={working} onChange={next => setWorking({ ...next, id: step.id })} />
+      <Editor step={step} onChange={onChange} />
 
       <div className="flex items-center gap-3 flex-wrap pt-1">
         <button
-          onClick={() => onSave({ ...working, id: step.id })}
-          disabled={!unsaved || busy || working.title.trim().length === 0}
+          onClick={onSave}
+          disabled={!unsaved || busy || step.title.trim().length === 0}
           className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
         >
           {busy ? 'Saving…' : unsaved ? 'Save the step' : 'Saved'}

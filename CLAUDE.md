@@ -4054,6 +4054,17 @@ src/
   unasked is a write nobody pressed, and it is a starting point rather than the answer,
   which is the whole reason these are documents.
 
+  **The loop is saved by a button, and the order waits for it.** Each step was its own
+  document saved by its own button, and the ↑ ↓ beside it wrote both documents it
+  swapped on the spot — so a list you had just rearranged was half on the server and
+  half in flight, with nothing on screen saying which. Steps are dragged by a handle now
+  (`useReorder`, the studies pages' hook), the drop changes the screen and nothing else,
+  and **Save loop** writes every step that differs from the server's copy with its
+  position as its `order`. A step's own button stays and saves only its fields, with the
+  server's order, so it never commits a drag by accident. What is unsaved is derived
+  against that baseline — `Unsaved: the order and 1 step` above and below the list, and
+  `unsaved` or `moved` on each card — so dragging a step away and back reads as saved.
+
   The method it starts from is Azel Chua's burger **in the three steps the technique has** — count the
   material and name the imbalance, read the existing and potential threats, find the
   candidates worth calculating — with three things around it. A **book** pass in front,
