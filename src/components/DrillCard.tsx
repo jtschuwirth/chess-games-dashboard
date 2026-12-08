@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import Board from '@/components/Board'
@@ -17,6 +17,7 @@ import {
   isFault,
   markColor,
   playableMoves,
+  refutationStep,
 } from '@/lib/review'
 import {
   DRILL_LINES,
@@ -112,6 +113,31 @@ interface Reading {
   moves: { san: string | null; cp: number }[]
 }
 
+/**
+ * The engine's candidates for a position, in the shape this card reads them in.
+ *
+ * It is a function rather than only the prefetch effect because a move played before
+ * the prefetch lands still has to be judged, and `analyzeLines` is cached by FEN and
+ * line count — so asking twice costs one search.
+ */
+async function readLines(fen: string): Promise<Reading> {
+  const candidates = await analyzeLines(fen, ENGINE_DEPTH, DRILL_LINES)
+  return {
+    fen,
+    moves: candidates.moves.map(move => ({ san: sanFromUci(fen, move.uci), cp: move.cp })),
+  }
+}
+
+/** One ply of the solution, as the walk reveals it. */
+interface SolutionMove {
+  san: string
+  after: string
+  from: string
+  to: string
+  /** Whose ply it is, which alternates from your own move at the front. */
+  yours: boolean
+}
+
 /** The first step of any card: the position the game was actually in. */
 function openingStep(card: DrillCard): DrillStep {
   return { fen: card.fen, reply: null, expected: '', ply: card.ply, highlight: [] }
@@ -176,6 +202,9 @@ export default function DrillCardView({
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** The engine's line from here, revealed a press at a time once you have answered. */
+  const [solution, setSolution] = useState<SolutionMove[]>([])
+  const [walking, setWalking] = useState(false)
 
   /*
    * The walk down your own line. It is one step until an answer puts you on a line that
@@ -199,16 +228,9 @@ export default function DrillCardView({
   useEffect(() => {
     let cancelled = false
 
-    analyzeLines(fen, ENGINE_DEPTH, DRILL_LINES)
-      .then(candidates => {
-        if (cancelled) return
-        setReading({
-          fen,
-          moves: candidates.moves.map(move => ({
-            san: sanFromUci(fen, move.uci),
-            cp: move.cp,
-          })),
-        })
+    readLines(fen)
+      .then(read => {
+        if (!cancelled) setReading(read)
       })
       .catch(() => {
         if (!cancelled) setError('The engine could not read this position.')
@@ -223,16 +245,11 @@ export default function DrillCardView({
   const reads = reading && reading.fen === fen ? reading : null
   /** What best play is worth here, which is what every candidate is measured against. */
   const best = reads?.moves[0] ?? null
-  /**
-   * The engine's moves this card will accept, which on a game position is every one of
-   * its candidates that holds rather than only the first. A sharp position narrows that
-   * back to one by itself, which is why it is filtered rather than taken on trust.
-   */
-  const engineMoves = useMemo(() => (reads ? holdingMoves(reads.moves) : []), [reads])
-
   const played = playMove(fen, input)
-  /** The move on the board while you are still deciding whether to commit to it. */
+  /** The move on the board while the engine is judging it. */
   const proposed = answer ? null : played
+  /** Where the solution has got to, which is what the board shows while it is walked. */
+  const shown = solution.length > 0 ? solution[solution.length - 1] : null
 
   /**
    * The move your own writing plays here — your review's line, or the exercise's
@@ -251,20 +268,39 @@ export default function DrillCardView({
       : stepIndex === 0
         ? null
         : step.expected
-  const isWritten = played
-    ? written !== null
-      ? played.san === written
-      : card.proposed.some(move => firstMoveOf(move) === played.san)
-    : false
+  const isWrittenMove = (san: string) =>
+    written !== null ? san === written : card.proposed.some(move => firstMoveOf(move) === san)
 
-  async function submit() {
+  /**
+   * **Playing the move is answering.** There was an Answer button under the board and a
+   * take it back beside it, on the reasoning that an attempt is recorded either way it
+   * goes, so a slipped piece must not count as a miss. In use the second press is the
+   * one nobody wants: you do not reach for a piece until you have decided, and the
+   * board is the one place you can see that you have.
+   *
+   * It takes the move rather than reading `input`, because the board hands it over in
+   * the same breath as setting it and state is not there yet — and it *waits* for the
+   * reading rather than refusing, which is what the disabled button used to do. The
+   * move sits on the board with the spinner beside it until the search lands.
+   */
+  async function submit(san: string) {
+    const played = playMove(fen, san)
     if (!played || answer || checking) return
-    // every other answer is measured against the reading, so it has to be here
-    if (!isWritten && !best) return
 
     setChecking(true)
     setError(null)
     try {
+      // every other answer is measured against the reading, so it has to be here
+      const isWritten = isWrittenMove(san)
+      const read = reads ?? (isWritten ? null : await readLines(fen))
+      if (read && read !== reads) setReading(read)
+      const best = read?.moves[0] ?? null
+      /*
+       * The engine's moves this card will accept, which on a game position is every one
+       * of its candidates that holds rather than only the first. A sharp position
+       * narrows that back to one by itself, so it is filtered rather than taken on trust.
+       */
+      const engineMoves = read ? holdingMoves(read.moves) : []
       /*
        * The search already scored this move if it was one of its candidates, and then
        * there is nothing to wait for: it is the same search at the same depth, which is
@@ -331,8 +367,56 @@ export default function DrillCardView({
       }
     } catch {
       setError('The engine could not judge that move.')
+      // the move is the answer, so there is no button left to press again:
+      // give the board back instead, which is the only way to try once more
+      setInput('')
     } finally {
       setChecking(false)
+    }
+  }
+
+  /**
+   * **A move you got wrong is a position you have not understood**, and being told the
+   * engine's first move does not fix that: what you want is what happens after it, which
+   * is the half the write-up usually has nothing to say about. So the solution is played
+   * out on the board rather than named — your move, then their best reply and your answer
+   * to it, as far down as you care to press.
+   *
+   * It is behind a press, and it reveals a ply at a time, for the review form's reasons:
+   * the first press is usually the whole of it, and a line already on screen when the
+   * card opens is the answer given away. Here it can only open *after* you have answered,
+   * so what the press is protecting is the next card's worth of thinking rather than this
+   * one's.
+   *
+   * A search per ply rather than one search's principal variation, which is the rule
+   * every other number here is read under — the PV is what the engine happened to be
+   * looking at when it stopped and gets vaguer the further down it runs.
+   */
+  async function walkSolution() {
+    if (walking) return
+    const last = solution[solution.length - 1]
+    let at = last ? last.after : fen
+    let yours = last ? !last.yours : true
+
+    setWalking(true)
+    setError(null)
+    try {
+      const found: SolutionMove[] = []
+      for (let step = 0; step < refutationStep(solution.length); step++) {
+        const evaluation = await analyzePosition(at, ENGINE_DEPTH)
+        const move = playMove(at, sanFromUci(at, evaluation.bestMoveUci) ?? '')
+        // a position with no legal move is the end of the line rather than an error
+        if (!move) break
+
+        found.push({ san: move.san, after: move.fen, from: move.from, to: move.to, yours })
+        at = move.fen
+        yours = !yours
+      }
+      if (found.length > 0) setSolution(prev => [...prev, ...found])
+    } catch {
+      setError('The engine did not answer.')
+    } finally {
+      setWalking(false)
     }
   }
 
@@ -421,14 +505,19 @@ export default function DrillCardView({
             spell a move you had already decided on. There is nothing a typed move could
             say that pushing the piece cannot.
 
-            It fills the move rather than committing it. An attempt is recorded either
-            way it goes, so a slipped piece must not be able to count as a miss; the
-            board shows the move it would make and you still press Answer.
+            Playing it commits it. There was an Answer button under here and the move
+            merely filled it in; see the note on the effect that submits.
           */}
           <Board
-            fen={proposed ? proposed.fen : fen}
+            fen={shown ? shown.after : proposed ? proposed.fen : fen}
             orientation={card.color}
-            highlight={proposed ? [proposed.from, proposed.to] : step.highlight}
+            highlight={
+              shown
+                ? [shown.from, shown.to]
+                : proposed
+                  ? [proposed.from, proposed.to]
+                  : step.highlight
+            }
             onPlay={
               answer || proposed
                 ? undefined
@@ -437,21 +526,24 @@ export default function DrillCardView({
                       fen,
                       `${move.from}${move.to}${move.promotion ?? ''}`,
                     )
-                    if (san) setInput(san)
+                    if (san) {
+                      setInput(san)
+                      void submit(san)
+                    }
                   }
             }
           />
           <p className="text-xs text-zinc-500 text-center">
-            {proposed && !answer ? (
+            {shown ? (
               <>
-                <span className="font-mono text-zinc-300">{proposed.san}</span> — press Answer, or{' '}
-                <button
-                  type="button"
-                  onClick={() => setInput('')}
-                  className="underline decoration-zinc-700 hover:text-zinc-200 transition-colors"
-                >
-                  take it back
-                </button>
+                The engine&apos;s line —{' '}
+                <span className="font-mono text-zinc-300">
+                  {formatLine(step.ply, solution.map(move => move.san))}
+                </span>
+              </>
+            ) : proposed && !answer ? (
+              <>
+                <span className="font-mono text-zinc-300">{proposed.san}</span> — checking it
               </>
             ) : step.reply ? (
               <>
@@ -483,7 +575,7 @@ export default function DrillCardView({
                 </h3>
                 <p className="text-xs text-zinc-500 mt-0.5">
                   {stepIndex === 0
-                    ? 'Play it on the board. It does not have to be the engine’s best.'
+                    ? 'Play it on the board — that is your answer. It does not have to be the engine’s best.'
                     : 'Your line runs on from here. Keep it going.'}
                 </p>
               </div>
@@ -495,21 +587,11 @@ export default function DrillCardView({
                 </p>
               )}
 
-              <div className="flex gap-2">
-                <button
-                  onClick={submit}
-                  /* a move you wrote down needs no reading, so it need not wait for one */
-                  disabled={!played || checking || (!best && !isWritten)}
-                  autoFocus
-                  className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  {checking ? 'Checking…' : played ? `Answer ${played.san}` : 'Answer'}
-                </button>
-              </div>
-
               <div className="flex items-center gap-3 text-xs">
-                {!played && !answer && (
-                  <span className="text-zinc-600">play a move on the board</span>
+                {checking && (
+                  <span className="flex items-center gap-2 text-zinc-400">
+                    <Spinner size="w-3 h-3" /> judging {played?.san}
+                  </span>
                 )}
                 {!best && !error && (
                   <span className="flex items-center gap-2 text-zinc-600">
@@ -632,6 +714,36 @@ export default function DrillCardView({
                     </p>
                   )
                 )}
+
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  <span className="text-xs uppercase tracking-wide text-zinc-500">
+                    The line
+                  </span>
+                  {solution.length > 0 && (
+                    <span className="font-mono text-sm text-emerald-400">
+                      {formatLine(step.ply, solution.map(move => move.san))}
+                    </span>
+                  )}
+                  <button
+                    onClick={walkSolution}
+                    disabled={walking}
+                    className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors underline decoration-zinc-700 disabled:opacity-40"
+                  >
+                    {walking
+                      ? 'reading…'
+                      : solution.length === 0
+                        ? 'play it out'
+                        : 'and then?'}
+                  </button>
+                  {solution.length > 0 && !walking && (
+                    <button
+                      onClick={() => setSolution([])}
+                      className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
+                    >
+                      back to the position
+                    </button>
+                  )}
+                </div>
 
                 {/*
                   The write-up, shown and edited in one place.

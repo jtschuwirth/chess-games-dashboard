@@ -1170,6 +1170,44 @@ src/
   narrow a slice of **games** are dropped — which is not the same as the page inventing a
   box of its own, and is why the source chips survive the switch.
 
+- **Playing the move is answering.** There was an Answer button under the board and a
+  *take it back* beside it, on the reasoning that an attempt is recorded either way it
+  goes, so a slipped piece must not be able to count as a miss. In use the second press
+  is the one nobody wants: you do not reach for a piece until you have decided, and the
+  board is the one place you can see that you have.
+
+  `submit` takes the move rather than reading the input state, because the board hands
+  it over in the same breath as setting it and the state is not there yet. It also
+  **waits** for the engine's reading rather than refusing — which is what the disabled
+  button used to do, and the one thing the button was still buying. `readLines` is that
+  read as a function, shared with the prefetch effect; `analyzeLines` is cached by FEN
+  and line count, so asking twice costs one search. The move sits on the board with
+  `judging Nf3` beside it until the search lands.
+
+  It is an event handler and not an effect, which the first attempt was: calling
+  `submit` from one is a synchronous `setState` in an effect, and the lint rule this
+  codebase keeps saying yes to caught it. Waiting inside the handler is the better
+  answer anyway — it keeps the whole of what happens when you play a move in one place.
+
+  A move the engine could not judge **gives the board back**, since there is no button
+  left to press again and that is the only way to try once more.
+
+- **The solution is played out, not named.** A move you got wrong is a position you have
+  not understood, and being told the engine's first move does not fix that: what you
+  want is what happens *after* it, which is the half a write-up usually has nothing to
+  say about. So **The line** walks the engine's own moves onto the board from the card's
+  position — your move, then their best reply and your answer to it, as far as you press.
+
+  It is the review form's refutation walk, reached from the other end, and it shares
+  `refutationStep`: one ply the first time, because that is usually the whole of it, and
+  a pair after that so the walk always lands on *their* move rather than leaving the
+  answer hanging on your own. A search per ply rather than one search's principal
+  variation, for the reason every other number here is read at `ENGINE_DEPTH`.
+
+  It only opens **after** you have answered, so what the press is protecting is not this
+  card's thinking but the next one's: nothing is stored, and `back to the position`
+  throws it away.
+
 - **The card is one column, and the board is on top of it.** It was a two-column grid
   with the board capped at 22rem beside the prompt — which made the thing the screen
   exists for the smaller half of it, and put the Answer button to the side of the
