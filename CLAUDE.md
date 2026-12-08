@@ -169,8 +169,8 @@ the patterns those studies are made of, and the model games showing them played.
    `from my starred moves` or `from every flagged mistake` — then where you stood when
    the move was played, what became of the game and the mark, then where the engine
    runs. Under the table are the **saved slices**: a press that sets the whole thing,
-   so *every move I flagged in a game I threw* is one chip rather than three controls
-   found in two places. The board is the only way to answer; play the move and press
+   so *the moves I played from winning that left me level or worse* is one chip rather
+   than three controls found in two places. The board is the only way to answer; play the move and press
    Answer. Find the move you
    wrote down and the drill plays their reply and asks what you do about it, down the
    whole line you recorded. Once you have answered, the position can be **written up
@@ -1170,10 +1170,27 @@ src/
   narrow a slice of **games** are dropped — which is not the same as the page inventing a
   box of its own, and is why the source chips survive the switch.
 
+- **The card is one column, and the board is on top of it.** It was a two-column grid
+  with the board capped at 22rem beside the prompt — which made the thing the screen
+  exists for the smaller half of it, and put the Answer button to the side of the
+  position it is about rather than under it. Everything is below the board now: the
+  prompt, the button, the verdict, the engine's move and the write-up.
+
+  **A board is square, so the width alone cannot say how big it is.** At the width of
+  the card it would be taller than the window and the button you press would be below
+  the fold, which is the opposite of what making it bigger was for. The cap is what the
+  **window** has left once the prompt and the controls have their room —
+  `min(100%, 100dvh - 22rem)` — so it is about 28rem on a wide short desktop and simply
+  the full width on a phone, where height is the dimension there is plenty of.
+
+  The block under it is not capped to the board's width. It is centred over a
+  left-aligned column either way, and the write-up's own rows — a line beside the reason
+  it is there — want the room.
+
 - **A saved slice is the whole thing, not a nudge.** The rows can express a great many
-  sheets and one of them gets asked for every time: the moves played in a game that was
-  winning and was not won. Reaching it is three presses across two controls, and getting
-  one of them wrong is a list that looks right and is not.
+  sheets and one of them gets asked for every time: the moves that threw a won game.
+  Reaching it is three presses across two controls, and getting one of them wrong is a
+  list that looks right and is not.
 
   `DRILL_PRESETS` names it once. A preset sets the **source, the game filters and the card
   rows together**, rather than narrowing whatever happens to be on — that is what makes it
@@ -1185,6 +1202,27 @@ src/
   can light a value the slice has none of, and a chip both active and dead is a filter
   with no way off it. `disabled={count === 0 && !active}` is the dashboard's Arrival row's
   rule, which had been the only row that needed it.
+
+- **The throw is the move, not the game, and the first version of that preset had it
+  the wrong way round.** It asked for every flagged move in a game whose arc was
+  `threw`, which is two things wrong at once: most of those moves were played from a
+  position already gone — you throw a won game once and go on making mistakes in the
+  wreckage — and it missed the moves that threw a win you then recovered, which are the
+  same mistake and the ones you got away with.
+
+  So it is the **fall**: played from winning, left level or worse. It is spelled as
+  `winning` plus `??` rather than as a landing row of its own, because `TRANSITIONS`
+  already says it — from winning, every fall to level or below is a blunder, and the only
+  lighter cell is `winning → better`, the one-band fall that leaves you on top. Measured
+  over the 2,257 positions in the data: 568 moves, landing level (420), losing (107),
+  worse (36) and mate (5), **not one of them still winning or better**, against 337 marked
+  `?` that land on `better`, every one.
+
+  The coupling is the thing to know, since it is what lets two rows say one thing:
+  regrade `winning > level` down to a mistake and this preset stops reaching those
+  moves. It is the only place here that depends on how a cell is graded — and the reason
+  it is worth it is that a landing row would be a second way to ask what the mark already
+  answers.
 
 - **A mistake is written up where it is met.** The drill is the moment the write-up is
   cheapest: you have just been put back in the position, tried something and been told

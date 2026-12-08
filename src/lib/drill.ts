@@ -728,13 +728,32 @@ export interface DrillPreset {
 }
 
 export const DRILL_PRESETS: DrillPreset[] = [
+  /*
+   * **The throw is the move, not the game.** This asked for every flagged move in a game
+   * whose arc was `threw`, which is two different things wrong at once: most of those
+   * moves were played from a position that was already gone — you throw a won game once
+   * and go on making mistakes in the wreckage — and it missed the moves that threw a win
+   * you then recovered, which are the same mistake and the ones you got away with.
+   *
+   * So it is the **fall**: played from winning, left level or worse. That is spelled as
+   * `winning` plus `??` rather than as a landing of its own, because the transition
+   * table already says it — from winning, every fall to level or below is a blunder and
+   * the only lighter cell is `winning → better`, which is the one-band fall that leaves
+   * you on top. Measured over the 2,257 positions: 568 moves, landing level (420),
+   * losing (107), worse (36) and mate (5), and not one of them still winning or better;
+   * the 337 marked `?` land on `better`, every one.
+   *
+   * The coupling is worth knowing, since it is what makes two rows say one thing: regrade
+   * `winning > level` down to a mistake in the analysis settings and this preset stops
+   * reaching those moves. Nothing else here depends on how a cell is graded.
+   */
   {
     id: 'threw',
-    label: 'Games I threw',
-    hint: 'Every move the engine flagged in a game you were winning and did not win — from all your games, reviewed or not',
+    label: 'Threw a won game',
+    hint: 'The moves you played from winning that left you level or worse — from all your games, reviewed or not',
     source: 'all',
     filters: DEFAULT_FILTERS,
-    cards: { stood: [], arcs: ['threw'], marks: [] },
+    cards: { stood: ['winning'], arcs: [], marks: ['??'] },
   },
 ]
 

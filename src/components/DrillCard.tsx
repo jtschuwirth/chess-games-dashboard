@@ -401,8 +401,19 @@ export default function DrillCardView({
         </span>
       </div>
 
-      <div className="grid md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] gap-5 items-start justify-center">
-        <div className="flex flex-col gap-2 w-full max-w-[22rem] mx-auto">
+      {/*
+        One column, board on top. It was a two-column grid with the board capped at
+        22rem, which made the thing the screen exists for the smaller half of it and
+        put the Answer button beside the position rather than under it.
+
+        A board is square, so the width alone cannot be the rule: at the width of this
+        card the board would be taller than the window and the button you press would
+        be below the fold. The cap is what the *window* has left once the prompt and
+        the controls have their room — about 28rem on a wide short desktop, and simply
+        the full width on a phone, where the height is the dimension there is plenty of.
+      */}
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2 w-full max-w-[min(100%,calc(100dvh-22rem))] mx-auto">
           {/*
             The board is the only way in, and the text field beside it is gone. The drill
             is the one screen whose whole point is reading a position, and asking for the
