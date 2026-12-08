@@ -1308,6 +1308,46 @@ src/
   Nothing is stored. It is a study aid, like the refutation walk it borrows from, and
   losing it when you move to the next position is right.
 
+- **The panel is a draft, and Apply is what deals it.** Every other filter in this app
+  narrows as you press, which is right when what is being narrowed is a **list you are
+  looking at**: you press, the list is shorter, you look. Here the press re-deals, and the
+  card you are in the middle of is replaced by whichever one the new shuffle put first —
+  so pressing a chip to see what it would give you costs you the position you were
+  solving.
+
+  So the rows are a draft and the button commits them: the queue, the address bar and the
+  card you are standing on, together. `applied` holds the committed source, game filters
+  and card rows, and the deal is derived from **it** rather than from the panel. That is a
+  second pass over the games and it is worth it — the alternative is a snapshot of the
+  deck held in state, which is one more copy of the truth to keep in step with the rows
+  that produced it.
+
+  **The chip counts stay on the draft**, which is the point of the split rather than a
+  consequence of it: a chip says what pressing it would give you, and after a press the
+  panel has to go on answering that question about the slice it is now describing. So
+  `available` is derived from the panel and `dealt` from `applied`, and the button carries
+  the figure where the two meet — `Apply · 6 positions` is what you would be dealt.
+
+  **The filters are in the query string**, like every other dashboard's: `writeDrillFilter`
+  and `readDrillFilter` put the page's own three rows beside the game filters, and the
+  address is written from what is **applied**, so a link is a slice somebody is drilling
+  rather than one somebody was considering. An unknown value is dropped on read, the rule
+  every filter here follows.
+
+  **The presets became the last row of the same table.** They were a strip under it with
+  their own heading, which is a second control shape for something that is exactly these
+  rows set at once — so a press sets the draft like any other chip, and Apply deals it.
+
+- **A board can be told it has no business with the engine.** The analysis setting is per
+  device and deliberately global: turning it on over a drill leaves it on over a pattern's
+  example, because the question it answers is how you like to work. A daily game still
+  being played is the one position in the app that is not somebody's finished game, and an
+  engine beside the board you are choosing your move on is not an aid, it is the end of the
+  game. So `engine` on `MoveTreeBoard` hides the gear, the bar and the lines and runs no
+  search, and the daily page passes `game.finished`. It is the screen's answer to whether
+  the position may be read, not the user's to whether they want it read — which is why it
+  is a prop rather than a second setting.
+
 - **The card is one column, and the board is on top of it.** It was a two-column grid
   with the board capped at 22rem beside the prompt — which made the thing the screen
   exists for the smaller half of it, and put the Answer button to the side of the

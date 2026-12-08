@@ -351,9 +351,16 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
             The board is where the moves are entered: their move goes on first, and then
             you are standing in the position the loop is about to be run from.
           */}
+          {/*
+            No engine while the game is still being played. The setting is per device and
+            on every board, which is right everywhere else in the app — every other board
+            holds a position out of a game that is over. This one is the game, and the move
+            is yours to find.
+          */}
           <MoveTreeBoard
             tree={tree}
             path={path}
+            engine={game.finished}
             orientation={game.color}
             onPath={at => setCursor(sansAlong(tree, at))}
             onTree={(next, at) => {

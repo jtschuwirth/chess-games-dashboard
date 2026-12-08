@@ -28,6 +28,9 @@ import { ARCS, ARC_LABEL } from '@/lib/shape'
 import { STANDING_INK, STANDING_LABEL, STANDINGS } from '@/lib/verdict'
 import {
   DRILL_PRESETS,
+  readDrillFilter,
+  sameDrillFilter,
+  writeDrillFilter,
   activeDrillRows,
   buildDrillCards,
   buildExerciseCards,
@@ -109,7 +112,33 @@ function LearnBody({ userId }: { userId: string }) {
    * the game view walks the same slice and a link has to restore it, and nothing else
    * reads a drill's own rows.
    */
-  const [cardFilter, setCardFilter] = useState<DrillFilter>(NO_DRILL_FILTER)
+  const [cardFilter, setCardFilter] = useState<DrillFilter>(() =>
+    readDrillFilter(new URLSearchParams(searchParams.toString())),
+  )
+  /**
+   * **What is being drilled, as against what the panel is set to.**
+   *
+   * Every other filter panel in this app applies as you press, and that is right where
+   * the thing being narrowed is a list: you press, the list is shorter, you look. A
+   * drill is not a list — it is a deal, and a deal re-drawn on every press moves the
+   * card you are in the middle of. So the panel edits a draft and **Apply** commits it:
+   * the queue, the address bar and the position you are on all move together, once.
+   *
+   * The rows above still count against the draft, so a chip says what pressing Apply
+   * would give you rather than what the deal in front of you holds.
+   */
+  const [applied, setApplied] = useState<{
+    source: DrillSource
+    filters: Filters
+    cards: DrillFilter
+  }>(() => ({
+    source: (() => {
+      const raw = searchParams.get('from')
+      return raw && isDrillSource(raw) ? raw : 'reviewed'
+    })(),
+    filters: readFilters(searchParams),
+    cards: readDrillFilter(new URLSearchParams(searchParams.toString())),
+  }))
   const [refreshing, setRefreshing] = useState(false)
   const [index, setIndex] = useState(0)
   /**
@@ -132,17 +161,25 @@ function LearnBody({ userId }: { userId: string }) {
   */
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 0x7fffffff))
 
-  /** The dashboard's filters still apply, so you can drill one branch of the repertoire. */
+  /**
+   * The slice in the path, the drill's own rows included.
+   *
+   * It is written from what is **applied** rather than from the panel, so the address is
+   * always the deal you are looking at — a link that restored a draft nobody committed
+   * would deal something other than what it showed.
+   */
   const search = useMemo(() => {
-    const query = new URLSearchParams(writeFilters(filters).replace(/^\?/, ''))
-    if (source !== 'reviewed') query.set('from', source)
+    const query = new URLSearchParams(writeFilters(applied.filters).replace(/^\?/, ''))
+    if (applied.source !== 'reviewed') query.set('from', applied.source)
+    Object.entries(writeDrillFilter(applied.cards)).forEach(([key, value]) =>
+      query.set(key, value),
+    )
     const text = query.toString()
     return text ? `?${text}` : ''
-  }, [filters, source])
+  }, [applied])
 
   const patch = useCallback((changes: Partial<Filters>) => {
     setFilters(prev => ({ ...prev, ...changes }))
-    setIndex(0)
   }, [])
 
   useEffect(() => {
@@ -242,13 +279,29 @@ function LearnBody({ userId }: { userId: string }) {
   )
 
   /*
-   * The deal is drawn from the **filtered** set, so narrowing deals a new queue rather
-   * than skipping past cards in the old one — which would leave "position 7 of 40" on a
-   * list of three.
+   * The deal, built from the **applied** slice rather than from the panel — the same
+   * derivation again, over the committed values. It is a second pass over the games and
+   * it is worth it: the alternative is a snapshot held in state, which is one more copy
+   * of the truth to keep in step.
+   *
+   * Drawn from the filtered set, so narrowing deals a new queue rather than skipping
+   * past cards in the old one — which would leave "position 7 of 40" on a list of three.
    */
+  const dealtScoped = useMemo(
+    () => scopeGames(games ?? [], tree, keys, applied.filters),
+    [games, tree, keys, applied.filters],
+  )
+  const dealtSheets = useMemo(() => sheetsToDrill(guides, applied.source), [guides, applied.source])
+  const dealt = useMemo(
+    () =>
+      fromGuides(applied.source)
+        ? buildExerciseCards(dealtSheets)
+        : buildDrillCards(dealtScoped, applied.source),
+    [dealtScoped, applied.source, dealtSheets],
+  )
   const queue = useMemo(
-    () => shuffleByWeight(available.filter(card => matchesDrill(card, cardFilter)), seed),
-    [available, cardFilter, seed],
+    () => shuffleByWeight(dealt.filter(card => matchesDrill(card, applied.cards)), seed),
+    [dealt, applied.cards, seed],
   )
   const cards = useMemo(
     () => queue.map(card => ({ ...card, stat: results[card.key] ?? card.stat })),
@@ -278,18 +331,28 @@ function LearnBody({ userId }: { userId: string }) {
     [games],
   )
 
-  /** Everything a preset sets, in one press — see `DRILL_PRESETS`. */
+  /**
+   * Everything a preset sets, in one press — see `DRILL_PRESETS`.
+   *
+   * It sets the **draft** like any other row, rather than dealing on the spot: a preset
+   * is three controls moved at once, and a press that re-dealt would make it the one
+   * control on the panel that behaves differently from the ones it is setting.
+   */
   const apply = useCallback((preset: DrillPreset) => {
     setSource(preset.source)
     setFilters(preset.filters)
     setCardFilter(preset.cards)
-    setIndex(0)
   }, [])
+
+  /** Commit the panel: the queue, the address bar and the card you are on, together. */
+  const applyFilters = useCallback(() => {
+    setApplied({ source, filters, cards: cardFilter })
+    setIndex(0)
+  }, [source, filters, cardFilter])
 
   const toggle = useCallback(
     <K extends keyof DrillFilter>(row: K, value: DrillFilter[K][number]) => {
       setCardFilter(current => toggleDrillRow(current, row, value))
-      setIndex(0)
     },
     [],
   )
@@ -306,21 +369,34 @@ function LearnBody({ userId }: { userId: string }) {
 
   function pick(next: DrillSource) {
     setSource(next)
-    setIndex(0)
   }
 
-  /** What the drill is reading, in the one unit this page counts in. */
+  /**
+   * What the drill is reading, in the one unit this page counts in.
+   *
+   * Read off what is **applied** rather than off the panel, because it is a statement
+   * about the deal in front of you — the panel's own figure is the Apply button's.
+   */
   const readout = (
     <>
       {progress.positions} position{progress.positions === 1 ? '' : 's'} ·{' '}
-      {fromGuides(source)
-        ? `${sheets.length} sheet${sheets.length === 1 ? '' : 's'}`
-        : `${scoped.length} game${scoped.length === 1 ? '' : 's'}`}
+      {fromGuides(applied.source)
+        ? `${dealtSheets.length} sheet${dealtSheets.length === 1 ? '' : 's'}`
+        : `${dealtScoped.length} game${dealtScoped.length === 1 ? '' : 's'}`}
     </>
   )
 
-  /** How many cards the page's own rows took out, which is what the heading reports. */
-  const narrowed = available.length - queue.length
+  /** What Apply would deal, which is what the button says and what the rows narrow to. */
+  const pending = useMemo(
+    () => available.filter(card => matchesDrill(card, cardFilter)).length,
+    [available, cardFilter],
+  )
+  const narrowed = available.length - pending
+  /** Whether the panel has been moved off what is being drilled. */
+  const dirty =
+    source !== applied.source ||
+    writeFilters(filters) !== writeFilters(applied.filters) ||
+    !sameDrillFilter(cardFilter, applied.cards)
 
   if (loadError) {
     return (
@@ -362,10 +438,7 @@ function LearnBody({ userId }: { userId: string }) {
       */}
       <FilterPanel
         filters={filters}
-        setFilters={next => {
-          setFilters(next)
-          setIndex(0)
-        }}
+        setFilters={setFilters}
         patch={patch}
         games={games}
         scoped={scoped}
@@ -382,7 +455,6 @@ function LearnBody({ userId }: { userId: string }) {
         onReset={() => {
           setFilters(DEFAULT_FILTERS)
           setCardFilter(NO_DRILL_FILTER)
-          setIndex(0)
         }}
         extra={
           <>
@@ -510,19 +582,17 @@ function LearnBody({ userId }: { userId: string }) {
                 </Link>
               )}
             </FilterRow>
-          </>
-        }
-        footer={
-          <div className="border-t border-zinc-800 pt-3 flex flex-col gap-2">
+
             {/*
-              The slices worth keeping, under the rows that would otherwise have to be
-              set to reach them — see `DRILL_PRESETS`. A press sets the whole thing,
-              which is why one of them can light up: it either is this slice or it is not.
+              The slices worth keeping, as the last row of the same table rather than a
+              strip under it — a preset *is* these rows, set in one press, so it belongs
+              among them. A press sets the draft like any other chip; Apply deals it.
+              One of them can light up because a preset either is this slice or is not.
             */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[10px] uppercase tracking-[0.12em] text-zinc-600 mr-1">
-                Saved slices
-              </span>
+            <FilterRow
+              label="Saved slices"
+              title="A whole set of rows in one press — the source, the games and the cards together"
+            >
               {DRILL_PRESETS.map(preset => (
                 <Chip
                   key={preset.id}
@@ -533,6 +603,39 @@ function LearnBody({ userId }: { userId: string }) {
                   {preset.label}
                 </Chip>
               ))}
+            </FilterRow>
+          </>
+        }
+        footer={
+          <div className="border-t border-zinc-800 pt-3 flex flex-col gap-2">
+            {/*
+              **Apply, because a deal is not a list.** Every other panel in this app
+              narrows as you press, which is right when what is being narrowed is a list
+              you are looking at. Here the press would re-deal, and the card you are in
+              the middle of would be replaced by whichever one the new shuffle put first.
+              So the rows are a draft and this commits them — the queue, the address bar
+              and the position you are on, together.
+            */}
+            <div className="flex items-center gap-3">
+              <button
+                onClick={applyFilters}
+                disabled={!dirty}
+                className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {dirty ? `Apply · ${pending} position${pending === 1 ? '' : 's'}` : 'Applied'}
+              </button>
+              {dirty && (
+                <button
+                  onClick={() => {
+                    setSource(applied.source)
+                    setFilters(applied.filters)
+                    setCardFilter(applied.cards)
+                  }}
+                  className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
+                >
+                  back to what you are drilling
+                </button>
+              )}
             </div>
 
             <p className="text-xs text-zinc-500">

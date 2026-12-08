@@ -59,6 +59,7 @@ export default function MoveTreeBoard({
   onFlip,
   styleOf,
   badge,
+  engine = true,
   /** Where `⏮` goes, for a line that does not start at move one. */
   home = [],
   footer,
@@ -89,6 +90,16 @@ export default function MoveTreeBoard({
    * plays the refutation and then wants the `??` to stay on the move that earned it.
    */
   badge?: { square: string; mark: string } | null
+  /**
+   * Whether this board may have the engine over its shoulder at all.
+   *
+   * The setting is per device and deliberately global — turning it on over one board
+   * turns it on over every board — so the only thing a screen gets to say is whether
+   * its own position is one the engine has any business reading. A daily game still
+   * being played is the case: it is a game in progress, and an engine beside the board
+   * you are choosing your move on is not an aid, it is the end of the game.
+   */
+  engine?: boolean
   home?: Path
   /** Anything to show under the board, such as a clock or an evaluation. */
   footer?: React.ReactNode
@@ -106,7 +117,8 @@ export default function MoveTreeBoard({
    * read by every board, and turning it on over a drill leaves it on over a pattern's
    * example. See `lib/board-analysis.ts`.
    */
-  const analysis = useAnalysisSettings()
+  const settings = useAnalysisSettings()
+  const analysis = { ...settings, on: settings.on && engine }
   const reading = useReading(fen, analysis.on, analysis.lines)
   const cp = reading ? forWhite(reading.candidates.moves[0].cp, fen) : null
 
@@ -189,7 +201,7 @@ export default function MoveTreeBoard({
           </button>
         )}
 
-        <AnalysisSettingsButton />
+        {engine && <AnalysisSettingsButton />}
       </div>
 
       {footer}

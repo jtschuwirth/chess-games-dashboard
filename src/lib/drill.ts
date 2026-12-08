@@ -4,8 +4,8 @@ import { isDrillable, toPlay } from './exercise'
 import { mainLine } from './movetree'
 import { commentedNodes, lineTree } from './pattern'
 import { betterMovesOf, firstMoveOf, isFault, playableMoves, trainableMistakes } from './review'
-import { arcOf, shapeOf, type Arc } from './shape'
-import { holdsFrom, standingOf, type Standing } from './verdict'
+import { ARCS, arcOf, shapeOf, type Arc } from './shape'
+import { STANDINGS, holdsFrom, standingOf, type Standing } from './verdict'
 import { settings } from './settings'
 import type {
   Color,
@@ -647,6 +647,42 @@ export interface DrillFilter {
 }
 
 export const NO_DRILL_FILTER: DrillFilter = { stood: [], arcs: [], marks: [] }
+
+/**
+ * The drill's own rows as a query string, beside the dashboard's.
+ *
+ * They were deliberately left out of it on the grounds that nothing else reads a
+ * drill's rows — which was true and beside the point. The address bar is where every
+ * other slice in this app lives, so a sheet you have narrowed is a link, Back returns
+ * to it, and a reload deals the same set. Half the filters on a page being in the path
+ * and half being in memory is the kind of split nobody can predict from the outside.
+ */
+export function writeDrillFilter(filter: DrillFilter): Record<string, string> {
+  const query: Record<string, string> = {}
+  if (filter.stood.length > 0) query.stood = filter.stood.join(',')
+  if (filter.arcs.length > 0) query.arc = filter.arcs.join(',')
+  if (filter.marks.length > 0) query.mark = filter.marks.join(',')
+  return query
+}
+
+/** The mirror, dropping any value the vocabulary does not hold — see `readSource`. */
+export function readDrillFilter(params: URLSearchParams): DrillFilter {
+  const list = (key: string) => (params.get(key) ?? '').split(',').filter(Boolean)
+
+  return {
+    stood: list('stood').filter((value): value is Standing =>
+      (STANDINGS as readonly string[]).includes(value),
+    ),
+    arcs: list('arc').filter((value): value is Arc => (ARCS as readonly string[]).includes(value)),
+    // a mark is whatever the account shows, which is a setting rather than a fixed list
+    marks: list('mark').filter(value => value === '??' || value === '?' || value === '?!'),
+  }
+}
+
+/** Whether two slices are the same, which is what decides if there is anything to apply. */
+export function sameDrillFilter(a: DrillFilter, b: DrillFilter): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
 
 /** The band a card was played from, or null when the first pass never evaluated it. */
 export function standingOfCard(card: DrillCard): Standing | null {
