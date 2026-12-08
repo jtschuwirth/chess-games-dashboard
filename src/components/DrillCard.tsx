@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import Board from '@/components/Board'
@@ -19,7 +19,7 @@ import { withFrom } from '@/lib/nav'
 import { Spinner } from '@/components/PageShell'
 import { formatLine, playMove, plyLabel, sanFromUci } from '@/lib/board'
 import { ENGINE_DEPTH, classifyMove } from '@/lib/analysis'
-import { analyzeLines, analyzePosition } from '@/lib/engine'
+import { analyzeLines, analyzePosition, bestOf, search, type Search } from '@/lib/engine'
 import {
   betterMovesOf,
   firstMoveOf,
@@ -99,7 +99,29 @@ interface Answer {
    * readout simply says nothing rather than waiting for one. `giveUp` has none either.
    */
   cpAfter: number | null
+  /** The mark it earned, so the board can pin it to the square the move landed on. */
+  mark?: string
+  /** Where it landed, which is where that mark goes. */
+  square?: string
 }
+
+/**
+ * How far a forcing line may be asked for past the move itself.
+ *
+ * A cap rather than a rule about the position: the chain only continues while every
+ * reply is forced and only one move holds, so in practice it stops of its own accord —
+ * but a drill that could ask fifteen questions off one card is a drill nobody finishes.
+ */
+const MAX_FORCED = 3
+
+/**
+ * How far ahead the engine is run while you are thinking.
+ *
+ * Four plies is your move, their answer, your answer to that and their reply — which is
+ * the whole of what `Show solution` reveals in its first two presses and the whole of
+ * what the forcing follow-up needs to ask its question.
+ */
+const PRELOAD_PLIES = 4
 
 /**
  * One multi-line search of the position on the board, which is the whole of what the
@@ -215,6 +237,8 @@ export default function DrillCardView({
   /** How far the engine's own line has been walked, as a path into that tree. */
   const [solutionPath, setSolutionPath] = useState<Path>([])
   const [walking, setWalking] = useState(false)
+  /** The preload in flight, so answering can get in front of it. */
+  const preloading = useRef<Search | null>(null)
 
   /*
    * The walk down your own line. It is one step until an answer puts you on a line that
@@ -234,21 +258,54 @@ export default function DrillCardView({
    * arrives with fresh state already.
    *
    * `DRILL_LINES` of them, so that committing an answer is usually free — see `Reading`.
+   *
+   * **And then the line behind it**, `PRELOAD_PLIES` deep, because the thinking time is
+   * free engine time: a search a second and a half long costs nothing while you are
+   * staring at the board and costs you the wait if it is asked for after you have
+   * pressed. It warms the same FEN cache `Show solution` and the forcing follow-up
+   * read, so both are usually instant.
+   *
+   * It is **called off the moment you answer**. The queue is first in, first out, so a
+   * preload still running would otherwise put four searches in front of the one that
+   * judges your move — which is the one thing you are waiting for.
    */
   useEffect(() => {
     let cancelled = false
 
-    readLines(fen)
-      .then(read => {
-        if (!cancelled) setReading(read)
-      })
-      .catch(() => {
-        if (!cancelled) setError('The engine could not read this position.')
-      })
+    async function preload() {
+      const read = await readLines(fen)
+      if (cancelled) return
+      setReading(read)
+
+      let at = fen
+      for (let ply = 0; ply < PRELOAD_PLIES; ply++) {
+        if (cancelled) return
+        const running = search(at, ENGINE_DEPTH)
+        preloading.current = running
+        const evaluation = bestOf(await running.promise)
+        preloading.current = null
+        if (cancelled) return
+
+        const move = playMove(at, sanFromUci(at, evaluation.bestMoveUci) ?? '')
+        // the end of the game is the end of the line rather than an error
+        if (!move) return
+        at = move.fen
+      }
+    }
+
+    preload().catch(() => {
+      // a called-off preload is the ordinary way this ends; a real failure is only
+      // worth saying when it was the position itself that could not be read
+      if (!cancelled && !reading) setError('The engine could not read this position.')
+    })
 
     return () => {
       cancelled = true
+      preloading.current?.cancel()
+      preloading.current = null
     }
+    // `reading` is read only to decide whether a failure is worth reporting
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fen])
 
   /** Only ever the reading for the position on the board right now. */
@@ -299,6 +356,10 @@ export default function DrillCardView({
   async function submit(san: string) {
     const played = playMove(fen, san)
     if (!played || answer || checking) return
+
+    // your move goes to the front of the queue, ahead of whatever is being read ahead
+    preloading.current?.cancel()
+    preloading.current = null
 
     setChecking(true)
     setError(null)
@@ -351,7 +412,13 @@ export default function DrillCardView({
             ? judgeAttempt(card, played.san, engineMoves, tag)
             : judgeFollowUp(step.expected, played.san, engineMoves, tag)
 
-      const result: Answer = { san: played.san, verdict, cpAfter }
+      const result: Answer = {
+        san: played.san,
+        verdict,
+        cpAfter,
+        mark: tag || undefined,
+        square: played.to,
+      }
       const attempts = [...sequence, result]
       setSequence(attempts)
 
@@ -366,13 +433,53 @@ export default function DrillCardView({
           : steps
 
       // leaving the line ends it: there is no continuation of yours left to ask for
-      const more = verdict === 'yours' && stepIndex + 1 < walk.length
+      let walked = walk
+      let more = verdict === 'yours' && stepIndex + 1 < walk.length
+
+      /*
+       * **A forcing line is asked for even where nothing is written.** The first move of
+       * a combination is not evidence that you have it — half the point of a sacrifice is
+       * the move after the recapture — and a card with no review line stopped at the
+       * first move because there was no line to walk.
+       *
+       * So where the reply is forced and exactly one move holds after it, that move is
+       * the next question. "Exactly one" is `holdingMoves`, the same rule that decides a
+       * position is `sharp` and the same rule that judges the answer, so the drill can
+       * never ask for a move it would not accept. A position with a choice ends the card,
+       * which is right: there is nothing single to be asked for.
+       */
+      if (!more && isPass(verdict) && card.proposed.length === 0 && card.from !== 'exercise') {
+        const forced = sequence.length < MAX_FORCED ? await forcingStep(played.fen, step.ply) : null
+        if (forced) {
+          walked = [...walk.slice(0, stepIndex + 1), forced]
+          more = true
+        }
+      }
 
       if (more) {
-        setSteps(walk)
+        setSteps(walked)
         setStepIndex(stepIndex + 1)
         setInput('')
       } else {
+        /*
+         * **A move that went wrong keeps its place, and they answer it.** The board used
+         * to go back to the position you were asked about, which is the one thing that
+         * cannot show you what was wrong with what you played. So the tree opens on your
+         * move with the mark on the square it landed on, and their best reply played —
+         * which is usually the whole explanation.
+         */
+        if (tag && isFault(tag)) {
+          const refutation = await analyzePosition(played.fen, ENGINE_DEPTH)
+          const theirs = playMove(played.fen, sanFromUci(played.fen, refutation.bestMoveUci) ?? '')
+          const grown = addLine(
+            emptyTree(fen),
+            [],
+            theirs ? [played.san, theirs.san] : [played.san],
+          )
+          setTree(grown.tree)
+          setPath(grown.path)
+        }
+
         setAnswer(result)
         // correct only if every step of the line held, which is what makes the
         // follow-up a check rather than a postscript
@@ -434,6 +541,33 @@ export default function DrillCardView({
       setError('The engine did not answer.')
     } finally {
       setWalking(false)
+    }
+  }
+
+  /**
+   * The next question, where the line forces one.
+   *
+   * Two searches: their best answer to the move you just played, and then whether the
+   * position it leaves has one move holding or several. Only the second is a MultiPV
+   * one, so it is about seven seconds — paid once, after a correct answer, on a card
+   * that would otherwise have stopped.
+   */
+  async function forcingStep(after: string, ply: number): Promise<DrillStep | null> {
+    const reply = await analyzePosition(after, ENGINE_DEPTH)
+    const theirs = playMove(after, sanFromUci(after, reply.bestMoveUci) ?? '')
+    if (!theirs) return null
+
+    const next = await readLines(theirs.fen)
+    const holds = holdingMoves(next.moves)
+    const only = holds.length === 1 ? holds[0] : null
+    if (!only) return null
+
+    return {
+      fen: theirs.fen,
+      reply: theirs.san,
+      expected: only,
+      ply: ply + 2,
+      highlight: [theirs.from, theirs.to],
     }
   }
 
@@ -535,6 +669,17 @@ export default function DrillCardView({
               tree={board}
               path={path}
               onPath={setPath}
+              /*
+                The mark stays on the move that earned it while you are anywhere down
+                the line it opened — the refutation is played straight away, so pinning
+                it to the move you are *standing* on would mean never seeing it at all.
+                Off a different first move it goes, since it is not about that one.
+              */
+              badge={
+                answer.mark && answer.square && sansAlong(board, path)[0] === answer.san
+                  ? { square: answer.square, mark: answer.mark }
+                  : null
+              }
               onTree={(next, at) => {
                 setTree(next)
                 setPath(at)
@@ -766,7 +911,7 @@ export default function DrillCardView({
                     {walking
                       ? 'reading…'
                       : solution.length === 0
-                        ? 'play it out'
+                        ? 'show solution'
                         : 'and then?'}
                   </button>
                   {solution.length > 0 && !walking && path.length > 0 && (

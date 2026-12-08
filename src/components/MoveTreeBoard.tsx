@@ -3,6 +3,14 @@
 import { useMemo } from 'react'
 import Board, { type BoardMove } from '@/components/Board'
 import {
+  AnalysisSettingsButton,
+  EngineLines,
+  EvalBar,
+  forWhite,
+  useAnalysisSettings,
+  useReading,
+} from '@/components/BoardAnalysis'
+import {
   fenAt,
   moveLabel,
   nodeAt,
@@ -50,6 +58,7 @@ export default function MoveTreeBoard({
   edits = true,
   onFlip,
   styleOf,
+  badge,
   /** Where `⏮` goes, for a line that does not start at move one. */
   home = [],
   footer,
@@ -72,6 +81,14 @@ export default function MoveTreeBoard({
   onFlip?: () => void
   /** What each node is — the game, yours, a review's line. Default is undifferentiated. */
   styleOf?: (node: MoveNode, path: Path) => BranchStyle | null
+  /**
+   * A mark pinned to a square, passed straight to the board.
+   *
+   * It is the caller's to compute rather than a function of the node under the cursor,
+   * because the move it is about is not always the move you are standing on: the drill
+   * plays the refutation and then wants the `??` to stay on the move that earned it.
+   */
+  badge?: { square: string; mark: string } | null
   home?: Path
   /** Anything to show under the board, such as a clock or an evaluation. */
   footer?: React.ReactNode
@@ -80,6 +97,19 @@ export default function MoveTreeBoard({
   const current = nodes[nodes.length - 1] ?? null
   const fen = fenAt(tree, path)
   const editable = onTree !== undefined
+
+  /*
+   * The engine over your shoulder, on every board in the app and off by default.
+   *
+   * It lives here rather than in each screen because the question it answers is about
+   * how you like to work rather than about the screen you are on — so it is one setting
+   * read by every board, and turning it on over a drill leaves it on over a pattern's
+   * example. See `lib/board-analysis.ts`.
+   */
+  const analysis = useAnalysisSettings()
+  const reading = useReading(fen, analysis.on, analysis.lines)
+  const cp = reading ? forWhite(reading.candidates.moves[0].cp, fen) : null
+
 
   /** The next move along the line you are standing on, for `▶`. */
   const forward = useMemo(() => {
@@ -99,12 +129,25 @@ export default function MoveTreeBoard({
 
   return (
     <div className="flex flex-col gap-2">
-      <Board
-        fen={fen}
-        orientation={orientation}
-        highlight={current ? [current.from, current.to] : []}
-        onPlay={editable ? play : undefined}
-      />
+      {analysis.on && <EngineLines reading={reading} fen={fen} lines={analysis.lines} />}
+
+      {/*
+        The bar is a sibling of the board rather than something inside it, and the row
+        is `items-stretch` — so the board sets the height and the bar takes it, at every
+        width, with nothing measured.
+      */}
+      <div className={analysis.on ? 'flex items-stretch gap-2' : undefined}>
+        {analysis.on && <EvalBar cp={cp} flipped={orientation === 'black'} />}
+        <div className={analysis.on ? 'flex-1 min-w-0' : undefined}>
+          <Board
+            fen={fen}
+            orientation={orientation}
+            highlight={current ? [current.from, current.to] : []}
+            badge={badge}
+            onPlay={editable ? play : undefined}
+          />
+        </div>
+      </div>
 
       <div className="flex items-center gap-1.5 text-xs flex-wrap">
         <button
@@ -145,6 +188,8 @@ export default function MoveTreeBoard({
             ⇅
           </button>
         )}
+
+        <AnalysisSettingsButton />
       </div>
 
       {footer}

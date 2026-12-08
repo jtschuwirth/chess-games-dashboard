@@ -138,12 +138,19 @@ export async function analyzeOnServer(
 
         const rank = Number(/\bmultipv\s+(\d+)/.exec(line)?.[1] ?? 1)
         const reached = Number(/\bdepth\s+(\d+)/.exec(line)?.[1] ?? 0)
-        const pv = /\bpv\s+(\S+)/.exec(line)
+        // the whole variation, so a board can show the line — see `Candidate.line`
+        const pv = /\bpv\s+(.+)$/.exec(line)?.[1].trim().split(/\s+/)
 
         const seen = lines.get(rank)
         if (seen && seen.depth > reached) return
 
-        lines.set(rank, { rank, cp, uci: pv ? pv[1] : (seen?.uci ?? ''), depth: reached })
+        lines.set(rank, {
+          rank,
+          cp,
+          uci: pv ? pv[0] : (seen?.uci ?? ''),
+          line: pv ?? seen?.line,
+          depth: reached,
+        })
         return
       }
 

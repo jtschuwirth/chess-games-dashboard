@@ -1192,6 +1192,83 @@ src/
   A move the engine could not judge **gives the board back**, since there is no button
   left to press again and that is the only way to try once more.
 
+- **Every board can have the engine over its shoulder, and it is one setting.** A gear
+  on the board turns it on: the lines above it, the bar beside it, and the depth
+  climbing as the search runs. It lives on `MoveTreeBoard` rather than on a screen
+  because the question it answers — do I want to be told — is about how you work rather
+  than about where you are, so turning it on over a drill position leaves it on over a
+  pattern's example and a model game. `lib/board-analysis.ts` is the store, read through
+  `useSyncExternalStore` with a server snapshot of the default, the shape `setEngineMode`
+  and the folded panels already take.
+
+  **Text and no arrows.** An arrow tells you where to look before you have looked, and
+  every drill in this app is built on the opposite bargain — so the lines are written out
+  and you have to read them. The bar is **White from the bottom** whichever way the board
+  is turned, the eval graph's rule, so that it agrees with the numbers beside it rather
+  than with the side you happen to be; and it is drawn on lichess's own curve rather than
+  linearly, because a pawn is the difference between level and better where +8 against +9
+  is nothing at all.
+
+  The bar is a **sibling of the board in an `items-stretch` row**, so the board sets the
+  height and the bar takes it at every width with nothing measured.
+
+  The game view is not on it yet: it draws `Board` directly, with its own move list.
+
+- **The engine reports as it searches, and a search can be called off.** Both were needed
+  by the board above and neither existed: `analyzeLines` resolved once, at the end, and
+  the only way to stop one was `terminateEngine`, which rejects everything in flight on a
+  queue shared with the analysis run.
+
+  `search` is the same job as a handle rather than a promise. `onProgress` fires once per
+  depth — rank 1 is the first line of a new depth, so one emit carries the deeper best
+  move beside the other ranks as they stood, and a render per `info` line would be five a
+  depth for nothing. `cancel` takes a job out of the queue if it has not started and
+  posts `stop` if it has, which ends it on the next node rather than killing the worker.
+
+  **A cancelled job is not cached**, and that is the one thing that would have been
+  quietly expensive: it stopped early, so its answer is shallower than the depth it was
+  asked for, and caching it under that key would hand a depth-8 reading to everything
+  that asks for 21 from then on — the depth trap this app spends most of its care on.
+
+  `Candidate.line` carries the whole principal variation now, for **showing** a line and
+  never for measuring one. Anything this app grades still walks the position a search at
+  a time, because a PV is what the engine happened to be looking at when it stopped.
+
+- **The engine is run while you are thinking, because that time is free.** A search is a
+  second and a half; spent while you stare at the board it costs nothing, and spent after
+  you press it is the whole of the wait. So the drill reads `PRELOAD_PLIES` of the best
+  line ahead — your move, their answer, your answer to that and their reply — which is
+  what `Show solution` reveals in its first two presses and what the forcing follow-up
+  needs to ask its question. It warms the same FEN cache both read, so both are instant.
+
+  It is **called off the moment you answer**. The queue is first in, first out, so a
+  preload still running would put four searches in front of the one that judges your
+  move — which is the one you are waiting for.
+
+- **A move that went wrong keeps its place, and they answer it.** The board went back to
+  the position you were asked about, which is the one thing that cannot show you what was
+  wrong with what you played. Now the tree opens on your move with their best reply on
+  the board, which is usually the whole explanation, and the `??` stays pinned to the
+  square your move landed on.
+
+  The mark is the **caller's** to place rather than a function of the node under the
+  cursor, which is why `MoveTreeBoard` takes a `badge` and not a `badgeOf`: the refutation
+  is played straight away, so a mark that only showed while you stood on the move that
+  earned it would never be seen at all. It goes the moment you walk off that first move,
+  since it is not about any other.
+
+- **A forcing line is asked for even where nothing is written.** The first move of a
+  combination is not evidence that you have it — half the point of a sacrifice is the move
+  after the recapture — and a card with no review line stopped at the first move because
+  there was no line to walk.
+
+  So where the reply is forced and **exactly one move holds** after it, that move is the
+  next question. "Exactly one" is `holdingMoves`, the rule that decides a position is
+  `sharp` and the rule that judges the answer, so the drill can never ask for a move it
+  would not accept. A position with a choice ends the card, which is right: there is
+  nothing single to ask for. `MAX_FORCED` caps it, since a drill that can ask fifteen
+  questions off one card is one nobody finishes.
+
 - **Once it is answered, the board is an analysis board.** A card you got wrong is a
   position you have not understood, and the thing anyone does with one is push the pieces
   around it — try the move you nearly played, step back, see what they have. Until this

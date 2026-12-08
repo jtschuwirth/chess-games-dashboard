@@ -36,6 +36,20 @@ interface Job {
   count: number
   resolve: (value: Candidates) => void
   reject: (error: Error) => void
+  /**
+   * Called as the search deepens, with everything known so far.
+   *
+   * It is what lets a board say `depth 14` and climb rather than sitting blank for a
+   * second and a half, and what makes an eval bar move. Only the browser engine has it:
+   * the service answers once, when it is done.
+   */
+  onProgress?: (candidates: Candidates) => void
+  /**
+   * Called off — the position moved on. The job is left to finish rather than killed,
+   * since `terminateEngine` rejects everything in flight and the queue is shared, but
+   * `stop` is posted so it ends at once and its answer is neither cached nor delivered.
+   */
+  cancelled?: boolean
 }
 
 /**
@@ -87,12 +101,38 @@ function parseInfo(line: string): void {
 
   const rank = Number(/\bmultipv\s+(\d+)/.exec(line)?.[1] ?? 1)
   const depth = Number(/\bdepth\s+(\d+)/.exec(line)?.[1] ?? 0)
-  const pv = /\bpv\s+(\S+)/.exec(line)
+  // the whole variation rather than its first move: a board shows the line, and the
+  // first move alone is what it already has in `uci`
+  const pv = /\bpv\s+(.+)$/.exec(line)?.[1].trim().split(/\s+/)
 
   const seen = lines.get(rank)
   if (seen && seen.depth > depth) return
 
-  lines.set(rank, { rank, cp, uci: pv ? pv[1] : (seen?.uci ?? ''), depth })
+  lines.set(rank, {
+    rank,
+    cp,
+    uci: pv ? pv[0] : (seen?.uci ?? ''),
+    line: pv ?? seen?.line,
+    depth,
+  })
+
+  /*
+   * One emit per depth rather than one per `info`. Rank 1 is the first line of a new
+   * depth, so the snapshot that goes out carries the deeper best move beside the other
+   * ranks as they stood — which is what a lichess-style panel shows anyway, and a
+   * render per info line on a MultiPV search would be five a depth for nothing.
+   */
+  if (rank === 1 && running?.onProgress && !running.cancelled) running.onProgress(collect())
+}
+
+/** Everything the search has said so far, in the shape a caller reads. */
+function collect(): Candidates {
+  const found = [...lines.values()].sort((a, b) => a.rank - b.rank)
+  const depth = found.reduce((deepest, entry) => Math.max(deepest, entry.depth), 0)
+  return {
+    depth,
+    moves: found.map(({ rank, cp, uci, line }) => ({ rank, cp, uci, line })),
+  }
 }
 
 function finishJob(line: string): void {
@@ -102,23 +142,30 @@ function finishJob(line: string): void {
   const job = running
   running = null
 
-  const found = [...lines.values()].sort((a, b) => a.rank - b.rank)
-  const depth = found.reduce((deepest, entry) => Math.max(deepest, entry.depth), 0)
+  const { depth, moves } = collect()
   lines.clear()
 
-  if (found.length === 0) {
+  if (moves.length === 0) {
     job.reject(new Error('Engine returned no score'))
     pump()
     return
   }
 
-  const moves = found.map(({ rank, cp, uci }) => ({ rank, cp, uci }))
   // the engine's own answer wins for the first line, since a pv can arrive truncated
   if (best?.[1]) moves[0] = { ...moves[0], uci: best[1] }
 
   const result: Candidates = { depth, moves }
-  cache.set(cacheKey(job.fen, job.depth), { asked: job.count, result })
-  job.resolve(result)
+  /*
+   * A cancelled job stopped early, so its answer is shallower than it was asked for —
+   * caching it under that depth would hand a depth-8 reading to everything that asks
+   * for 21 from now on, which is the depth trap this app spends most of its care on.
+   */
+  if (!job.cancelled) {
+    cache.set(cacheKey(job.fen, job.depth), { asked: job.count, result })
+    job.resolve(result)
+  } else {
+    job.reject(new Error('Search called off'))
+  }
 
   pump()
 }
@@ -265,23 +312,85 @@ export async function analyzeLines(
   depth: number,
   count = 1,
 ): Promise<Candidates> {
+  return search(fen, depth, count).promise
+}
+
+/** A search in flight: what it will answer, and how to stop waiting for it. */
+export interface Search {
+  promise: Promise<Candidates>
+  /** The position moved on. Nothing is cached and the promise rejects. */
+  cancel: () => void
+}
+
+/**
+ * The same search, as a handle rather than a promise — for a board that evaluates
+ * whatever you are standing on.
+ *
+ * Stepping through a line would otherwise queue a search per position and wait out
+ * every one of them, so a board five moves behind your finger is the ordinary case.
+ * `cancel` takes a job out of the queue if it has not started and posts `stop` if it
+ * has, which ends it on the next node rather than killing the worker — `terminateEngine`
+ * rejects everything in flight, and the queue is shared with the analysis run.
+ */
+export function search(
+  fen: string,
+  depth: number,
+  count = 1,
+  onProgress?: (candidates: Candidates) => void,
+): Search {
   const key = cacheKey(fen, depth)
   const cached = cache.get(key)
   // a search that asked for more lines also answers a request for fewer
-  if (cached && cached.asked >= count) return cached.result
-
-  if (getEngineMode() === 'server') {
-    const result = await searchOnServer(fen, depth, count)
-    cache.set(key, { asked: count, result })
-    return result
+  if (cached && cached.asked >= count) {
+    return { promise: Promise.resolve(cached.result), cancel: () => {} }
   }
 
-  await initEngine()
+  if (getEngineMode() === 'server') {
+    let dropped = false
+    const promise = searchOnServer(fen, depth, count).then(result => {
+      if (dropped) throw new Error('Search called off')
+      cache.set(key, { asked: count, result })
+      return result
+    })
+    return { promise, cancel: () => { dropped = true } }
+  }
 
-  return new Promise<Candidates>((resolve, reject) => {
-    queue.push({ fen, depth, count, resolve, reject })
-    pump()
-  })
+  const job: Job = {
+    fen,
+    depth,
+    count,
+    onProgress,
+    resolve: () => {},
+    reject: () => {},
+  }
+  const promise = initEngine().then(
+    () =>
+      new Promise<Candidates>((resolve, reject) => {
+        job.resolve = resolve
+        job.reject = reject
+        if (job.cancelled) {
+          reject(new Error('Search called off'))
+          return
+        }
+        queue.push(job)
+        pump()
+      }),
+  )
+
+  return {
+    promise,
+    cancel: () => {
+      if (job.cancelled) return
+      job.cancelled = true
+      const waiting = queue.indexOf(job)
+      if (waiting >= 0) {
+        queue.splice(waiting, 1)
+        job.reject(new Error('Search called off'))
+      } else if (running === job) {
+        worker?.postMessage('stop')
+      }
+    },
+  }
 }
 
 /** One position, one answer — what every caller but the second pass wants. */

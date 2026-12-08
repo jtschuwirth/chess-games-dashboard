@@ -27,6 +27,15 @@ export interface Candidate {
   /** Centipawns from the perspective of the side to move. */
   cp: number
   uci: string
+  /**
+   * The whole principal variation in UCI, first move included.
+   *
+   * Only for *showing* a line, never for measuring one: a PV is what the engine happened
+   * to be looking at when it stopped and gets vaguer the further down it runs, which is
+   * why anything this app grades walks the position a search at a time instead. It is
+   * absent on a reading taken before this field existed.
+   */
+  line?: string[]
 }
 
 /** What a search answers with: the best line, or the best `n` of them. */

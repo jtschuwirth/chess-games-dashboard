@@ -197,6 +197,34 @@ export function sanFromUci(fen: string, uci: string): string | null {
 }
 
 /**
+ * A whole variation in UCI read as the moves it plays, from the position it starts in.
+ *
+ * It stops where the line stops being legal rather than throwing: a principal variation
+ * is whatever the engine happened to be looking at when it was interrupted, and a
+ * truncated last token is an ordinary thing to receive.
+ */
+export function sansFromUcis(fen: string, ucis: string[]): string[] {
+  const board = new Chess(fen)
+  const sans: string[] = []
+
+  for (const uci of ucis) {
+    try {
+      sans.push(
+        board.move({
+          from: uci.slice(0, 2),
+          to: uci.slice(2, 4),
+          ...(uci.length > 4 ? { promotion: uci.slice(4, 5) } : {}),
+        }).san,
+      )
+    } catch {
+      break
+    }
+  }
+
+  return sans
+}
+
+/**
  * How long a proposed line may run: ten moves each. Past that you are not recording
  * what you would have played, you are writing out an engine line.
  */
