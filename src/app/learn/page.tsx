@@ -6,21 +6,40 @@ import { useSearchParams } from 'next/navigation'
 import Chip from '@/components/Chip'
 import DrillCardView from '@/components/DrillCard'
 import EngineModeToggle from '@/components/EngineMode'
+import FilterPanel, { FilterGroup, FilterRow } from '@/components/FilterPanel'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import { terminateEngine } from '@/lib/engine'
 import { queueBusy } from '@/lib/analysis-queue'
-import { readFilters, writeFilters } from '@/lib/dashboard-filters'
-import { getGames, getGuides, getOpenings } from '@/lib/firestore'
-import { buildOpeningTree } from '@/lib/opening'
-import { positionKeyMap, scopeGames } from '@/lib/scope'
+import { timeControlsIn } from '@/lib/clocks'
 import {
+  ALL_OPENINGS,
+  DEFAULT_FILTERS,
+  UNCLASSIFIED_OPENING,
+  readFilters,
+  writeFilters,
+  type Filters,
+} from '@/lib/dashboard-filters'
+import { getGames, getGuides, getOpenings } from '@/lib/firestore'
+import { activeMarks, countBy, markTint } from '@/lib/mistakes'
+import { buildOpeningTree, findPath, flattenTree } from '@/lib/opening'
+import { arrivalCounts, positionKeyMap, scopeGames } from '@/lib/scope'
+import { ARCS, ARC_LABEL } from '@/lib/shape'
+import { STANDING_INK, STANDING_LABEL, STANDINGS } from '@/lib/verdict'
+import {
+  activeDrillRows,
   buildDrillCards,
   buildExerciseCards,
   drillProgress,
+  exceptDrill,
   fromGuides,
   isDrillSource,
+  matchesDrill,
   sheetsToDrill,
   shuffleByWeight,
+  standingOfCard,
+  toggleDrillRow,
+  NO_DRILL_FILTER,
+  type DrillFilter,
   type DrillSource,
 } from '@/lib/drill'
 import type { DrillStat, ExerciseGuide, GameRecord, OpeningLine } from '@/types/chess'
@@ -68,6 +87,16 @@ function LearnBody({ userId }: { userId: string }) {
     const raw = searchParams.get('from')
     return raw && isDrillSource(raw) ? raw : 'reviewed'
   })
+  const [filters, setFilters] = useState<Filters>(() => readFilters(searchParams))
+  /**
+   * The three this page adds, which narrow the **cards** rather than the games.
+   *
+   * They are deliberately not in the query string: the dashboard's filters are, because
+   * the game view walks the same slice and a link has to restore it, and nothing else
+   * reads a drill's own rows.
+   */
+  const [cardFilter, setCardFilter] = useState<DrillFilter>(NO_DRILL_FILTER)
+  const [refreshing, setRefreshing] = useState(false)
   const [index, setIndex] = useState(0)
   /** This session's attempts, so answering never re-sorts the queue under you. */
   const [results, setResults] = useState<Record<string, DrillStat>>({})
@@ -79,8 +108,6 @@ function LearnBody({ userId }: { userId: string }) {
   */
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 0x7fffffff))
 
-  const filters = useMemo(() => readFilters(searchParams), [searchParams])
-
   /** The dashboard's filters still apply, so you can drill one branch of the repertoire. */
   const search = useMemo(() => {
     const query = new URLSearchParams(writeFilters(filters).replace(/^\?/, ''))
@@ -88,6 +115,11 @@ function LearnBody({ userId }: { userId: string }) {
     const text = query.toString()
     return text ? `?${text}` : ''
   }, [filters, source])
+
+  const patch = useCallback((changes: Partial<Filters>) => {
+    setFilters(prev => ({ ...prev, ...changes }))
+    setIndex(0)
+  }, [])
 
   useEffect(() => {
     window.history.replaceState(null, '', window.location.pathname + search)
@@ -132,10 +164,28 @@ function LearnBody({ userId }: { userId: string }) {
     load()
   }, [load])
 
+  const refresh = useCallback(() => {
+    setRefreshing(true)
+    load({ fresh: true }).finally(() => setRefreshing(false))
+  }, [load])
+
   const tree = useMemo(() => buildOpeningTree(openings), [openings])
+  const allNodes = useMemo(() => flattenTree(tree), [tree])
+  const availableControls = useMemo(() => timeControlsIn(games ?? []), [games])
   const keys = useMemo(() => positionKeyMap(games ?? []), [games])
+  const path = useMemo(
+    () =>
+      filters.opening === ALL_OPENINGS || filters.opening === UNCLASSIFIED_OPENING
+        ? []
+        : findPath(tree, filters.opening),
+    [tree, filters.opening],
+  )
   const scoped = useMemo(
     () => scopeGames(games ?? [], tree, keys, filters),
+    [games, tree, keys, filters],
+  )
+  const arrivals = useMemo(
+    () => arrivalCounts(games ?? [], tree, keys, filters),
     [games, tree, keys, filters],
   )
 
@@ -150,17 +200,56 @@ function LearnBody({ userId }: { userId: string }) {
   /** A sheet's star narrows which of them are drilled; everything else here ignores it. */
   const sheets = useMemo(() => sheetsToDrill(guides, source), [guides, source])
 
+  /**
+   * Every card the source and the game filters allow, before this page's own rows.
+   *
+   * The chips are counted against this rather than against what they have narrowed to,
+   * so each one says what pressing it would give you — the rule the mistakes page and
+   * the patterns finder both follow.
+   */
+  const available = useMemo(
+    () => (fromGuides(source) ? buildExerciseCards(sheets) : buildDrillCards(scoped, source)),
+    [scoped, source, sheets],
+  )
+
+  /*
+   * The deal is drawn from the **filtered** set, so narrowing deals a new queue rather
+   * than skipping past cards in the old one — which would leave "position 7 of 40" on a
+   * list of three.
+   */
   const queue = useMemo(
-    () =>
-      shuffleByWeight(
-        fromGuides(source) ? buildExerciseCards(sheets) : buildDrillCards(scoped, source),
-        seed,
-      ),
-    [scoped, source, sheets, seed],
+    () => shuffleByWeight(available.filter(card => matchesDrill(card, cardFilter)), seed),
+    [available, cardFilter, seed],
   )
   const cards = useMemo(
     () => queue.map(card => ({ ...card, stat: results[card.key] ?? card.stat })),
     [queue, results],
+  )
+
+  /** Each row counted with the OTHER rows in force but not its own. */
+  const countsFor = useCallback(
+    (row: keyof DrillFilter) =>
+      available.filter(card => matchesDrill(card, exceptDrill(cardFilter, row))),
+    [available, cardFilter],
+  )
+  const byStood = useMemo(
+    () => countBy(countsFor('stood'), card => standingOfCard(card) ?? ''),
+    [countsFor],
+  )
+  const byArc = useMemo(() => countBy(countsFor('arcs'), card => card.arc ?? ''), [countsFor])
+  const byMark = useMemo(
+    () => countBy(countsFor('marks'), card => card.playedTag ?? ''),
+    [countsFor],
+  )
+  const marks = useMemo(() => activeMarks(), [])
+  const activeRows = activeDrillRows(cardFilter)
+
+  const toggle = useCallback(
+    <K extends keyof DrillFilter>(row: K, value: DrillFilter[K][number]) => {
+      setCardFilter(current => toggleDrillRow(current, row, value))
+      setIndex(0)
+    },
+    [],
   )
 
   const progress = useMemo(() => drillProgress(cards), [cards])
@@ -177,6 +266,9 @@ function LearnBody({ userId }: { userId: string }) {
     setSource(next)
     setIndex(0)
   }
+
+  /** How many cards the page's own rows took out, which is what the heading reports. */
+  const narrowed = available.length - queue.length
 
   if (loadError) {
     return (
@@ -202,6 +294,115 @@ function LearnBody({ userId }: { userId: string }) {
 
   return (
     <>
+      {/*
+        The same panel the two dashboards draw, rather than a third idea of what a filter
+        looks like — it reads and writes the same query string, so arriving here from the
+        dashboard keeps the slice and going back keeps it too.
+
+        Its own rows narrow the **cards**: where you stood when the move was played, what
+        became of the game, and the mark. That pair is the one this page was missing —
+        "the ones I was winning and threw" is the most useful sheet the drill can deal,
+        and until now the only way to ask for it was to read the mistakes page and open
+        the games by hand.
+
+        Not offered on a source that comes off a coach's sheet: those positions have no
+        site, no clock, no standing and no game graph, so every row would be a control
+        that could only empty the list.
+      */}
+      {!fromGuides(source) && (
+        <FilterPanel
+          filters={filters}
+          setFilters={next => {
+            setFilters(next)
+            setIndex(0)
+          }}
+          patch={patch}
+          games={games}
+          scoped={scoped}
+          allNodes={allNodes}
+          openings={openings}
+          availableControls={availableControls}
+          path={path}
+          refresh={refresh}
+          refreshing={refreshing}
+          arrivals={arrivals}
+          extraActive={activeRows}
+          onReset={() => {
+            setFilters(DEFAULT_FILTERS)
+            setCardFilter(NO_DRILL_FILTER)
+            setIndex(0)
+          }}
+          extra={
+            <>
+              <FilterGroup>Which positions</FilterGroup>
+
+              <FilterRow
+                label="Where I stood"
+                title="The band you were in before the move — a narrow band is left more easily than a wide one, and winning and losing have no edge to fall through at all"
+              >
+                {STANDINGS.filter(standing => standing !== 'mate').map(standing => {
+                  const count = byStood.get(standing) ?? 0
+                  return (
+                    <Chip
+                      key={standing}
+                      active={cardFilter.stood.includes(standing)}
+                      onClick={() => toggle('stood', standing)}
+                      disabled={count === 0}
+                      title={`${count} position${count === 1 ? '' : 's'} played from ${STANDING_LABEL[standing]}`}
+                    >
+                      <span
+                        className={cardFilter.stood.includes(standing) ? '' : STANDING_INK[standing]}
+                      >
+                        {STANDING_LABEL[standing]}
+                      </span>
+                    </Chip>
+                  )
+                })}
+              </FilterRow>
+
+              <FilterRow
+                label="How the game went"
+                title="What became of the game the position came out of, read off its own eval graph"
+              >
+                {ARCS.map(arc => {
+                  const count = byArc.get(arc) ?? 0
+                  return (
+                    <Chip
+                      key={arc}
+                      active={cardFilter.arcs.includes(arc)}
+                      onClick={() => toggle('arcs', arc)}
+                      disabled={count === 0}
+                      title={`${count} position${count === 1 ? '' : 's'} from a game you ${ARC_LABEL[arc]}`}
+                    >
+                      {ARC_LABEL[arc]}
+                    </Chip>
+                  )
+                })}
+              </FilterRow>
+
+              <FilterRow label="Mark">
+                {marks.map(mark => {
+                  const count = byMark.get(mark) ?? 0
+                  return (
+                    <Chip
+                      key={mark}
+                      active={cardFilter.marks.includes(mark)}
+                      onClick={() => toggle('marks', mark)}
+                      disabled={count === 0}
+                      title={`${count} position${count === 1 ? '' : 's'} the engine marked ${mark}`}
+                    >
+                      <span className={cardFilter.marks.includes(mark) ? '' : markTint(mark)}>
+                        {mark}
+                      </span>
+                    </Chip>
+                  )
+                })}
+              </FilterRow>
+            </>
+          }
+        />
+      )}
+
       <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex gap-1.5 flex-wrap">
@@ -224,12 +425,17 @@ function LearnBody({ userId }: { userId: string }) {
               position off a coach's sheet has none of those — so the way to them is not
               offered on a source they cannot touch.
             */}
+            {/*
+              The filters are on this page now, so this points at the slice itself rather
+              than at the controls — a link that only went to set them would be pointing
+              at a panel directly above it.
+            */}
             {!fromGuides(source) ? (
               <Link
                 href={`/dashboard${writeFilters(filters)}`}
                 className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
               >
-                Change the filters →
+                These games →
               </Link>
             ) : (
               <Link
@@ -252,6 +458,12 @@ function LearnBody({ userId }: { userId: string }) {
           ) : (
             <>
               {scoped.length} filtered game{scoped.length === 1 ? '' : 's'}
+            </>
+          )}
+          {narrowed > 0 && (
+            <>
+              {' '}
+              · <span className="text-zinc-400">{narrowed} set aside by the rows above</span>
             </>
           )}{' '}
           · {progress.tried} tried · {progress.sticking} sticking

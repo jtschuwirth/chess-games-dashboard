@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import Board from '@/components/Board'
@@ -9,9 +9,11 @@ import { tagName } from '@/lib/tags'
 import { Spinner } from '@/components/PageShell'
 import { formatLine, playMove, plyLabel, sanFromUci } from '@/lib/board'
 import { ENGINE_DEPTH, classifyMove } from '@/lib/analysis'
-import { analyzePosition } from '@/lib/engine'
-import { formatEval, isFault, markColor } from '@/lib/review'
+import { analyzeLines, analyzePosition } from '@/lib/engine'
+import { firstMoveOf, formatEval, isFault, markColor } from '@/lib/review'
 import {
+  DRILL_LINES,
+  holdingMoves,
   isPass,
   judgeAttempt,
   judgeExercise,
@@ -70,7 +72,36 @@ const EXERCISE_TEXT: Partial<Record<DrillVerdict, { label: string; className: st
 interface Answer {
   san: string
   verdict: DrillVerdict
-  cpAfter: number
+  /**
+   * What the move was worth, or null when nothing was measured for it.
+   *
+   * A move you wrote down in review is judged without the engine — the answer was
+   * already on disk — so there is no number for it until the prefetch lands, and the
+   * readout simply says nothing rather than waiting for one. `giveUp` has none either.
+   */
+  cpAfter: number | null
+}
+
+/**
+ * One multi-line search of the position on the board, which is the whole of what the
+ * card needs to judge an answer.
+ *
+ * It used to be a single-line reading, and committing a move then cost a **second**
+ * search of the position that move led to — a second and a half of staring at
+ * "Checking…" for a question the first search had very nearly already answered. A
+ * `MultiPV` search scores its candidates against each other in one go, so for any move
+ * among them the answer is already here: `moves[0].cp` is what best play is worth and
+ * the matching candidate's `cp` is what your move is worth, both from your side and both
+ * at `ENGINE_DEPTH`.
+ *
+ * That they come from **one** search is the part that matters beyond speed. Comparing a
+ * number from one search against a number from another is the trap `reconcile` exists to
+ * undo one layer down, and the drill was quietly making it on every answer.
+ */
+interface Reading {
+  fen: string
+  /** Best first, each with the SAN it plays and what it is worth to you. */
+  moves: { san: string | null; cp: number }[]
 }
 
 /** The first step of any card: the position the game was actually in. */
@@ -112,6 +143,7 @@ export default function DrillCardView({
 }) {
   /* the page this card is on, so a link out of it knows the way back to here */
   const here = usePathname() ?? ''
+  /** The move standing on the board, in SAN, put there by playing it. */
   const [input, setInput] = useState('')
   /*
     Keyed by the position it was read for, and the reading in force is derived from that
@@ -119,9 +151,7 @@ export default function DrillCardView({
     setState during an effect — the rule a plan week's fold already follows — and it would
     also flash the previous step's number onto the new position for a frame.
   */
-  const [reading, setReading] = useState<{ fen: string; san: string | null; cp: number } | null>(
-    null,
-  )
+  const [reading, setReading] = useState<Reading | null>(null)
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -142,14 +172,22 @@ export default function DrillCardView({
    * The engine's own answer, fetched while you think rather than after you commit.
    * Nothing is reset here: the page keys this component by position, so each one
    * arrives with fresh state already.
+   *
+   * `DRILL_LINES` of them, so that committing an answer is usually free — see `Reading`.
    */
   useEffect(() => {
     let cancelled = false
 
-    analyzePosition(fen, ENGINE_DEPTH)
-      .then(evaluation => {
+    analyzeLines(fen, ENGINE_DEPTH, DRILL_LINES)
+      .then(candidates => {
         if (cancelled) return
-        setReading({ fen, san: sanFromUci(fen, evaluation.bestMoveUci), cp: evaluation.cp })
+        setReading({
+          fen,
+          moves: candidates.moves.map(move => ({
+            san: sanFromUci(fen, move.uci),
+            cp: move.cp,
+          })),
+        })
       })
       .catch(() => {
         if (!cancelled) setError('The engine could not read this position.')
@@ -161,38 +199,87 @@ export default function DrillCardView({
   }, [fen])
 
   /** Only ever the reading for the position on the board right now. */
-  const best = reading && reading.fen === fen ? reading : null
+  const reads = reading && reading.fen === fen ? reading : null
+  /** What best play is worth here, which is what every candidate is measured against. */
+  const best = reads?.moves[0] ?? null
+  /**
+   * The engine's moves this card will accept, which on a game position is every one of
+   * its candidates that holds rather than only the first. A sharp position narrows that
+   * back to one by itself, which is why it is filtered rather than taken on trust.
+   */
+  const engineMoves = useMemo(() => (reads ? holdingMoves(reads.moves) : []), [reads])
 
   const played = playMove(fen, input)
-  const illegal = input.trim().length > 0 && played === null
   /** The move on the board while you are still deciding whether to commit to it. */
   const proposed = answer ? null : played
 
+  /**
+   * The move your own writing plays here — your review's line, or the exercise's
+   * solution.
+   *
+   * It is what makes an answer free: the judgement is a string comparison against
+   * something already on disk, so there is nothing to wait for and nothing to search.
+   * That is the common case on a reviewed position, and it used to cost two engine
+   * searches to confirm what the review had already recorded.
+   */
+  const written =
+    card.from === 'exercise'
+      ? stepIndex === 0
+        ? (card.proposed[0]?.line[0] ?? '')
+        : step.expected
+      : stepIndex === 0
+        ? null
+        : step.expected
+  const isWritten = played
+    ? written !== null
+      ? played.san === written
+      : card.proposed.some(move => firstMoveOf(move) === played.san)
+    : false
+
   async function submit() {
-    if (!played || !best || answer || checking) return
+    if (!played || answer || checking) return
+    // every other answer is measured against the reading, so it has to be here
+    if (!isWritten && !best) return
 
     setChecking(true)
     setError(null)
     try {
-      const after = await analyzePosition(played.fen, ENGINE_DEPTH)
-      // scored for your opponent, who is to move after yours
-      const cpAfter = -after.cp
-      const tag = classifyMove(best.cp, cpAfter, false)
+      /*
+       * The search already scored this move if it was one of its candidates, and then
+       * there is nothing to wait for: it is the same search at the same depth, which is
+       * the comparison a second search could only approximate. A move outside the top
+       * `DRILL_LINES` still costs one — that is the honest limit of the prefetch, and it
+       * is the case where you played something the engine did not consider.
+       *
+       * A move you wrote down costs nothing at all, not even the prefetch: the verdict is
+       * a comparison against your own line, so it is `yours` whatever the engine thinks,
+       * and the number beside it is a readout rather than part of the judgement.
+       */
+      const candidate = reads?.moves.find(move => move.san === played.san)
+      const cpAfter =
+        candidate?.cp ??
+        (isWritten
+          ? null
+          : // scored for your opponent, who is to move after yours
+            -(await analyzePosition(played.fen, ENGINE_DEPTH)).cp)
+      const tag =
+        best && cpAfter !== null ? classifyMove(best.cp, cpAfter, false) : ''
       /*
        * An exercise is judged against the solution at every step, including the first:
-       * the whole of it is the answer. A game position is judged by whether the move
-       * holds, which is the rule that has always marked these.
+       * the whole of it is the answer, and accepting the search's other choices would
+       * pass you for declining the idea the sheet is about. A game position is judged by
+       * whether the move holds, which is the rule that has always marked these.
        */
       const verdict =
         card.from === 'exercise'
           ? judgeExercise(
               stepIndex === 0 ? (card.proposed[0]?.line[0] ?? '') : step.expected,
               played.san,
-              best.san,
+              best?.san ?? null,
             )
           : stepIndex === 0
-            ? judgeAttempt(card, played.san, best.san, tag)
-            : judgeFollowUp(step.expected, played.san, best.san, tag)
+            ? judgeAttempt(card, played.san, engineMoves, tag)
+            : judgeFollowUp(step.expected, played.san, engineMoves, tag)
 
       const result: Answer = { san: played.san, verdict, cpAfter }
       const attempts = [...sequence, result]
@@ -231,7 +318,7 @@ export default function DrillCardView({
   /** Recorded as an attempt, because not finding it is the thing worth tracking. */
   async function giveUp() {
     if (answer || checking) return
-    setAnswer({ san: '', verdict: 'miss', cpAfter: 0 })
+    setAnswer({ san: '', verdict: 'miss', cpAfter: null })
     await finish(false)
   }
 
@@ -284,9 +371,11 @@ export default function DrillCardView({
       <div className="grid md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] gap-5 items-start justify-center">
         <div className="flex flex-col gap-2 w-full max-w-[22rem] mx-auto">
           {/*
-            Play it on the board, which is where you are looking anyway — the drill is
-            the one screen whose whole point is reading a position, and asking for the
-            answer in a text field asks you to look away from it to give it.
+            The board is the only way in, and the text field beside it is gone. The drill
+            is the one screen whose whole point is reading a position, and asking for the
+            answer in SAN asked you to look away from the position to give it — then to
+            spell a move you had already decided on. There is nothing a typed move could
+            say that pushing the piece cannot.
 
             It fills the move rather than committing it. An attempt is recorded either
             way it goes, so a slipped piece must not be able to count as a miss; the
@@ -350,7 +439,7 @@ export default function DrillCardView({
                 </h3>
                 <p className="text-xs text-zinc-500 mt-0.5">
                   {stepIndex === 0
-                    ? 'Play it on the board or type it. It does not have to be the engine’s best.'
+                    ? 'Play it on the board. It does not have to be the engine’s best.'
                     : 'Your line runs on from here. Keep it going.'}
                 </p>
               </div>
@@ -363,30 +452,21 @@ export default function DrillCardView({
               )}
 
               <div className="flex gap-2">
-                <input
-                  value={input}
-                  autoFocus
-                  onChange={event => setInput(event.target.value)}
-                  onKeyDown={event => {
-                    if (event.key === 'Enter') submit()
-                  }}
-                  placeholder="Nd5"
-                  aria-label="Your move"
-                  className={`flex-1 min-w-0 bg-zinc-950 border rounded-lg px-3 py-2 text-sm font-mono text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600 ${
-                    illegal ? 'border-red-500/60' : 'border-zinc-800'
-                  }`}
-                />
                 <button
                   onClick={submit}
-                  disabled={!played || !best || checking}
+                  /* a move you wrote down needs no reading, so it need not wait for one */
+                  disabled={!played || checking || (!best && !isWritten)}
+                  autoFocus
                   className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  {checking ? 'Checking…' : 'Answer'}
+                  {checking ? 'Checking…' : played ? `Answer ${played.san}` : 'Answer'}
                 </button>
               </div>
 
               <div className="flex items-center gap-3 text-xs">
-                {illegal && <span className="text-red-400">not legal here</span>}
+                {!played && !answer && (
+                  <span className="text-zinc-600">play a move on the board</span>
+                )}
                 {!best && !error && (
                   <span className="flex items-center gap-2 text-zinc-600">
                     <Spinner size="w-3 h-3" /> reading the position
@@ -406,11 +486,21 @@ export default function DrillCardView({
               <div className={`border rounded-lg px-3 py-2 text-sm ${verdict?.className}`}>
                 {answer.san ? (
                   <>
-                    <span className="font-mono">{answer.san}</span> — {verdict?.label}{' '}
-                    <span className="font-mono text-xs opacity-80">
-                      {formatEval(best?.cp ?? null, card.color)} →{' '}
-                      {formatEval(answer.cpAfter, card.color)}
-                    </span>
+                    <span className="font-mono">{answer.san}</span> — {verdict?.label}
+                    {/*
+                      Both ends or neither: "where it left you" says nothing without
+                      where it started, and a move judged against your own writing has
+                      no measurement of its own to show.
+                    */}
+                    {best && answer.cpAfter !== null && (
+                      <>
+                        {' '}
+                        <span className="font-mono text-xs opacity-80">
+                          {formatEval(best.cp, card.color)} →{' '}
+                          {formatEval(answer.cpAfter, card.color)}
+                        </span>
+                      </>
+                    )}
                   </>
                 ) : (
                   'Nothing attempted — here is what was there.'

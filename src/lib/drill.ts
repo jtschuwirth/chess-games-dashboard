@@ -3,6 +3,9 @@ import { isDrillable, toPlay } from './exercise'
 import { mainLine } from './movetree'
 import { commentedNodes, lineTree } from './pattern'
 import { betterMovesOf, firstMoveOf, isFault, playableMoves, trainableMistakes } from './review'
+import { arcOf, shapeOf, type Arc } from './shape'
+import { holdsFrom, standingOf, type Standing } from './verdict'
+import { settings } from './settings'
 import type {
   Color,
   DrillStat,
@@ -99,6 +102,21 @@ export interface DrillCard {
   played: string
   /** The engine's mark on that move, `??` or `?`. */
   playedTag: string | null
+  /**
+   * Where you stood before the move, and where it left you — the stored evaluations,
+   * not a fresh reading. Null on a position the first pass never evaluated, and on an
+   * exercise, which came off a sheet rather than out of a game.
+   */
+  cpBefore: number | null
+  cpAfter: number | null
+  /**
+   * What became of the game this came out of, so "the ones I threw" is a filter.
+   *
+   * Derived from the stored eval series by `shapeOf`, once per game rather than once per
+   * card — the same figure the dashboard's shape filter reads, so a card cannot disagree
+   * with the row it was listed under. Null on an exercise and on a game with no graph.
+   */
+  arc: Arc | null
   /** Moves you proposed in review, with your reasoning. Empty for an unreviewed position. */
   proposed: ProposedMove[]
   /** Why you said it went wrong, shown once you have answered. */
@@ -225,6 +243,15 @@ export function buildDrillCards(games: GameRecord[], source: DrillSource): Drill
     // one replay per game, reused by every position drawn from it
     const { fens } = replayGame(game.moves)
     const tags = new Map((game.analysis?.moves ?? []).map(move => [move.ply, move.tag]))
+    const evals = new Map(
+      (game.analysis?.moves ?? []).map(move => [move.ply, move] as const),
+    )
+    /*
+      Once per game, not once per card: `shapeOf` walks the whole eval series, and a game
+      usually contributes several positions to the deal.
+    */
+    const shape = shapeOf(game)
+    const arc = shape ? arcOf(shape, game.result) : null
 
     for (const ply of plies.sort((a, b) => a - b)) {
       const fen = fens[ply]
@@ -240,6 +267,9 @@ export function buildDrillCards(games: GameRecord[], source: DrillSource): Drill
         moveNumber: Math.floor(ply / 2) + 1,
         played: mistake?.san ?? game.moves[ply] ?? '',
         playedTag: tags.get(ply) ?? null,
+        cpBefore: evals.get(ply)?.cpBefore ?? null,
+        cpAfter: evals.get(ply)?.cpAfter ?? null,
+        arc,
         /*
           Only the lines you said you would play. A line you wrote down to rule out —
           "Nc6 loses to Bxd4" — is not an answer, and counting it as one would mark
@@ -387,6 +417,10 @@ export function buildExerciseCards(guides: ExerciseGuide[]): DrillCard[] {
         moveNumber: Number(tree.startFen.split(/\s+/)[5] ?? 1) || 1,
         played: '',
         playedTag: null,
+        /* a sheet's position came out of a book, so it has no standing and no game */
+        cpBefore: null,
+        cpAfter: null,
+        arc: null,
         /* the line you wrote is the answer, which is exactly a proposed move */
         proposed: [{ line, why: '' }],
         intent: '',
@@ -416,11 +450,11 @@ export type DrillVerdict = 'yours' | 'engine' | 'holds' | 'miss'
 export function judgeAttempt(
   card: DrillCard,
   san: string,
-  engineBestSan: string | null,
+  engineMoves: string[],
   tag: string,
 ): DrillVerdict {
   if (card.proposed.some(move => firstMoveOf(move) === san)) return 'yours'
-  if (engineBestSan && san === engineBestSan) return 'engine'
+  if (engineMoves.includes(san)) return 'engine'
   return isFault(tag) ? 'miss' : 'holds'
 }
 
@@ -436,11 +470,11 @@ export function judgeAttempt(
 export function judgeFollowUp(
   expected: string,
   san: string,
-  engineBestSan: string | null,
+  engineMoves: string[],
   tag: string,
 ): DrillVerdict {
   if (san === expected) return 'yours'
-  if (engineBestSan && san === engineBestSan) return 'engine'
+  if (engineMoves.includes(san)) return 'engine'
   return isFault(tag) ? 'miss' : 'holds'
 }
 
@@ -462,6 +496,33 @@ export function judgeExercise(
   if (san === expected) return 'yours'
   if (engineBestSan && san === engineBestSan) return 'engine'
   return 'miss'
+}
+
+/**
+ * The engine's moves a game card accepts: the search's own choices, minus any that do
+ * not hold.
+ *
+ * A game position asks you to keep the game alive, so the top of a multi-line search is
+ * a list of right answers rather than one — "find the only move" is what a *sharp*
+ * position asks, and `holdsFrom` is what tells the two apart. Rank 1 is the reference,
+ * so it is always in the list; in a sharp position it may be the only thing in it, which
+ * is the whole point of filtering rather than taking the top three on trust.
+ *
+ * An **exercise** is deliberately not given this. A sheet asks for the idea, and most of
+ * those positions are winning already — so accepting the search's third choice would
+ * pass you for declining the sacrifice the exercise is about. `judgeExercise` therefore
+ * stays on the first choice alone.
+ */
+export function holdingMoves(
+  candidates: { san: string | null; cp: number }[],
+  config = settings(),
+): string[] {
+  const reference = candidates[0]?.cp
+  if (reference === undefined) return []
+
+  return candidates
+    .filter(candidate => candidate.san && holdsFrom(reference, candidate.cp, config))
+    .map(candidate => candidate.san as string)
 }
 
 export function isPass(verdict: DrillVerdict): boolean {
@@ -541,5 +602,103 @@ export function drillProgress(cards: DrillCard[]): DrillProgress {
         (a.attempts === 0 ? 2 : a.correct / a.attempts) -
           (b.attempts === 0 ? 2 : b.correct / b.attempts) || b.attempts - a.attempts,
     ),
+  }
+}
+
+/**
+ * How many of the engine's lines a drill card is read at.
+ *
+ * Three rather than one, and the reason is latency rather than generosity: one search of
+ * the card's own position now answers both questions the card asks — what best play is
+ * worth, and what *your* move is worth — for any move in the top three, so committing an
+ * answer costs nothing instead of a second search. It is the second pass's bargain
+ * (`lines` on the account) applied to a screen you sit in front of, at a third of the
+ * cost, because the count only has to cover the moves a person actually plays here.
+ *
+ * Deliberately not the account's `lines` setting: that one decides what a *breadth* is
+ * measured over and moving it would re-read every stored verdict. This is a prefetch
+ * width and nothing is stored from it.
+ */
+export const DRILL_LINES = 3
+
+/**
+ * Which of the available positions to put in front of you.
+ *
+ * The dashboard's filters already narrow the *games* a card can come from; these narrow
+ * the cards themselves, which is the question the drill actually asks — "the ones where
+ * I was winning and threw it" is a fact about the move and the game's graph, not about
+ * the site or the clock. Same shape as `MistakeFilter` one page along, and for the same
+ * reason: a list of values per row, empty meaning the row is not narrowing.
+ */
+export interface DrillFilter {
+  /** The band you stood in before the move: `winning`, `level`, and so on. */
+  stood: Standing[]
+  /** What became of the game: `threw`, `held`, `never-had-it`. */
+  arcs: Arc[]
+  /** The engine's mark on the move you played, `??` or `?`. */
+  marks: string[]
+}
+
+export const NO_DRILL_FILTER: DrillFilter = { stood: [], arcs: [], marks: [] }
+
+/** The band a card was played from, or null when the first pass never evaluated it. */
+export function standingOfCard(card: DrillCard): Standing | null {
+  return card.cpBefore === null ? null : standingOf(card.cpBefore)
+}
+
+/**
+ * Whether a card survives the filter.
+ *
+ * A card with nothing to say about an active row is **dropped rather than guessed at** —
+ * the rule the mistakes page follows for a verdict the second pass has not reached, and
+ * the only safe one here: an exercise off a coach's sheet has no standing and no arc, so
+ * narrowing to "games I threw" must not hand you a book position because it had no
+ * opinion. The row is hidden on those sources for the same reason.
+ */
+export function matchesDrill(card: DrillCard, filter: DrillFilter): boolean {
+  if (filter.stood.length > 0) {
+    const stood = standingOfCard(card)
+    if (!stood || !filter.stood.includes(stood)) return false
+  }
+
+  if (filter.arcs.length > 0) {
+    if (!card.arc || !filter.arcs.includes(card.arc)) return false
+  }
+
+  if (filter.marks.length > 0) {
+    if (!card.playedTag || !filter.marks.includes(card.playedTag)) return false
+  }
+
+  return true
+}
+
+/**
+ * The filter with one row lifted, so a chip can be counted against the others.
+ *
+ * `except` in `lib/mistakes.ts` generalised this for that page, and the promise is the
+ * same one: a chip says what pressing it would give you, which it can only do if its own
+ * row is not already applied — otherwise every chip but the active one reads zero.
+ */
+export function exceptDrill(filter: DrillFilter, row: keyof DrillFilter): DrillFilter {
+  return { ...filter, [row]: [] }
+}
+
+/** How many of the drill's own rows are narrowing, for the filter panel's one Reset. */
+export function activeDrillRows(filter: DrillFilter): number {
+  return [filter.stood, filter.arcs, filter.marks].filter(row => row.length > 0).length
+}
+
+/** Adds or removes one value from a row, which is what pressing a chip means. */
+export function toggleDrillRow<K extends keyof DrillFilter>(
+  filter: DrillFilter,
+  row: K,
+  value: DrillFilter[K][number],
+): DrillFilter {
+  const current = filter[row] as DrillFilter[K][number][]
+  return {
+    ...filter,
+    [row]: current.includes(value)
+      ? current.filter(entry => entry !== value)
+      : [...current, value],
   }
 }

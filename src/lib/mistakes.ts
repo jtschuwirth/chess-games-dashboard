@@ -449,10 +449,7 @@ export function heatBySquare(rows: MistakeRow[]): Map<string, HeatSquare> {
 }
 
 /** How many of each mark are in a set of rows, for the chips to carry their counts. */
-export function countBy<T extends string>(
-  rows: MistakeRow[],
-  of: (row: MistakeRow) => T,
-): Map<T, number> {
+export function countBy<R, T extends string>(rows: R[], of: (row: R) => T): Map<T, number> {
   const counts = new Map<T, number>()
   for (const row of rows) {
     const key = of(row)
