@@ -1192,21 +1192,44 @@ src/
   A move the engine could not judge **gives the board back**, since there is no button
   left to press again and that is the only way to try once more.
 
-- **The solution is played out, not named.** A move you got wrong is a position you have
-  not understood, and being told the engine's first move does not fix that: what you
-  want is what happens *after* it, which is the half a write-up usually has nothing to
-  say about. So **The line** walks the engine's own moves onto the board from the card's
-  position — your move, then their best reply and your answer to it, as far as you press.
+- **Once it is answered, the board is an analysis board.** A card you got wrong is a
+  position you have not understood, and the thing anyone does with one is push the pieces
+  around it — try the move you nearly played, step back, see what they have. Until this
+  it was a picture of the position with the answer written beside it, and understanding
+  it meant opening the game in another tab.
 
-  It is the review form's refutation walk, reached from the other end, and it shares
-  `refutationStep`: one ply the first time, because that is usually the whole of it, and
-  a pair after that so the walk always lands on *their* move rather than leaving the
-  answer hanging on your own. A search per ply rather than one search's principal
-  variation, for the reason every other number here is read at `ENGINE_DEPTH`.
+  It is `MoveTreeBoard`, the board every line in this app is played on, so the branches,
+  the move list, `◀` and `▶`, *remove this move* and *promote the line* all arrive
+  working — the fifth screen to be handed that board and the fifth to need nothing built.
+  Only once answered: a board you can play on before you have committed is a board you
+  can try the answer out on, which is the one thing a drill must not offer.
 
-  It only opens **after** you have answered, so what the press is protecting is not this
-  card's thinking but the next one's: nothing is stored, and `back to the position`
-  throws it away.
+  The tree is **null until something is put on it**, so the position it starts from is
+  read when it is needed rather than captured at mount. A card can walk several steps
+  before it is answered, and the position to analyse is the one you ended on.
+
+- **The solution is played out, not named, and into the same tree.** Being told the
+  engine's first move does not explain a position you got wrong: what you want is what
+  happens *after* it, which is the half a write-up usually has nothing to say about. So
+  **The line** walks the engine's own moves onto the board — your move, then their best
+  reply and your answer to it, as far down as you press.
+
+  It is `addLine`d into the board you are analysing on rather than drawn over the top of
+  it, and that is what makes it worth having: stepping back through the solution,
+  branching off it and playing on from the end of it are the board's own controls rather
+  than three things built here. `addLine` follows a move already in the tree instead of
+  adding it again, so a line you had played by hand and the engine's own line are one
+  line where they agree — checked on a real card, where `6. Nxe4 d5` played by hand took
+  the walk's first two plies and grew `7. Bb5+` on the end.
+
+  It shares `refutationStep` with the review form's refutation: one ply the first time,
+  because that is usually the whole of it, and a pair after that so the walk always lands
+  on *their* move rather than leaving the answer hanging on your own. A search per ply
+  rather than one search's principal variation, for the reason every other number here is
+  read at `ENGINE_DEPTH`.
+
+  Nothing is stored. It is a study aid, like the refutation walk it borrows from, and
+  losing it when you move to the next position is right.
 
 - **The card is one column, and the board is on top of it.** It was a two-column grid
   with the board capped at 22rem beside the prompt — which made the thing the screen

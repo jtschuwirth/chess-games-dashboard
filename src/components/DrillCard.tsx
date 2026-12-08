@@ -1,10 +1,20 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import Board from '@/components/Board'
+import MoveTreeBoard from '@/components/MoveTreeBoard'
 import DrillReview from '@/components/DrillReview'
+import {
+  addLine,
+  emptyTree,
+  fenAt,
+  plyCount,
+  sansAlong,
+  type MoveTree,
+  type Path,
+} from '@/lib/movetree'
 import { withFrom } from '@/lib/nav'
 import { Spinner } from '@/components/PageShell'
 import { formatLine, playMove, plyLabel, sanFromUci } from '@/lib/board'
@@ -128,16 +138,6 @@ async function readLines(fen: string): Promise<Reading> {
   }
 }
 
-/** One ply of the solution, as the walk reveals it. */
-interface SolutionMove {
-  san: string
-  after: string
-  from: string
-  to: string
-  /** Whose ply it is, which alternates from your own move at the front. */
-  yours: boolean
-}
-
 /** The first step of any card: the position the game was actually in. */
 function openingStep(card: DrillCard): DrillStep {
   return { fen: card.fen, reply: null, expected: '', ply: card.ply, highlight: [] }
@@ -202,8 +202,18 @@ export default function DrillCardView({
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  /** The engine's line from here, revealed a press at a time once you have answered. */
-  const [solution, setSolution] = useState<SolutionMove[]>([])
+  /**
+   * The board once you have answered: a tree you can play on, step back through and
+   * branch, rather than the position you were asked about.
+   *
+   * It is null until something is put on it, so the base position is read at the point
+   * it is needed rather than captured at mount — a card can walk several steps before
+   * it is answered, and the position to analyse is the one you ended on.
+   */
+  const [tree, setTree] = useState<MoveTree | null>(null)
+  const [path, setPath] = useState<Path>([])
+  /** How far the engine's own line has been walked, as a path into that tree. */
+  const [solutionPath, setSolutionPath] = useState<Path>([])
   const [walking, setWalking] = useState(false)
 
   /*
@@ -248,8 +258,11 @@ export default function DrillCardView({
   const played = playMove(fen, input)
   /** The move on the board while the engine is judging it. */
   const proposed = answer ? null : played
-  /** Where the solution has got to, which is what the board shows while it is walked. */
-  const shown = solution.length > 0 ? solution[solution.length - 1] : null
+  const base = useMemo(() => emptyTree(fen), [fen])
+  /** The analysis board's tree: what you have played, with the engine's line in it. */
+  const board = tree ?? base
+  /** The engine's line so far, which is the path it was added along. */
+  const solution = sansAlong(board, solutionPath)
 
   /**
    * The move your own writing plays here — your review's line, or the exercise's
@@ -394,25 +407,29 @@ export default function DrillCardView({
    */
   async function walkSolution() {
     if (walking) return
-    const last = solution[solution.length - 1]
-    let at = last ? last.after : fen
-    let yours = last ? !last.yours : true
+    let at = fenAt(board, solutionPath)
 
     setWalking(true)
     setError(null)
     try {
-      const found: SolutionMove[] = []
-      for (let step = 0; step < refutationStep(solution.length); step++) {
+      const found: string[] = []
+      for (let step = 0; step < refutationStep(plyCount(solutionPath)); step++) {
         const evaluation = await analyzePosition(at, ENGINE_DEPTH)
         const move = playMove(at, sanFromUci(at, evaluation.bestMoveUci) ?? '')
         // a position with no legal move is the end of the line rather than an error
         if (!move) break
 
-        found.push({ san: move.san, after: move.fen, from: move.from, to: move.to, yours })
+        found.push(move.san)
         at = move.fen
-        yours = !yours
       }
-      if (found.length > 0) setSolution(prev => [...prev, ...found])
+      if (found.length > 0) {
+        // into the same tree you are analysing on, so stepping back through the
+        // engine's line and branching off it are the board's own controls
+        const grown = addLine(board, solutionPath, found)
+        setTree(grown.tree)
+        setSolutionPath(grown.path)
+        setPath(grown.path)
+      }
     } catch {
       setError('The engine did not answer.')
     } finally {
@@ -499,6 +516,34 @@ export default function DrillCardView({
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-2 w-full max-w-[min(100%,calc(100dvh-22rem))] mx-auto">
           {/*
+            **Once it is answered the board is an analysis board.** A card you got wrong
+            is a position to understand, and the thing you do with one is push the pieces
+            around it — try the move you nearly played, step back, see what they have.
+            Until this it was a picture of the position with the answer written beside it.
+
+            It is `MoveTreeBoard`, the board every line in this app is played on, so the
+            branches, the move list, `◀` and `▶` and the rest arrive working — and the
+            engine's own line is `addLine`d into the same tree rather than drawn over the
+            top of it, which is what makes stepping back through the solution and
+            branching off it the board's own controls rather than something built here.
+
+            Nothing is stored. It is a study aid, like the review form's refutation walk,
+            and losing it when you move on is right.
+          */}
+          {answer ? (
+            <MoveTreeBoard
+              tree={board}
+              path={path}
+              onPath={setPath}
+              onTree={(next, at) => {
+                setTree(next)
+                setPath(at)
+              }}
+              orientation={card.color}
+            />
+          ) : (
+          <>
+          {/*
             The board is the only way in, and the text field beside it is gone. The drill
             is the one screen whose whole point is reading a position, and asking for the
             answer in SAN asked you to look away from the position to give it — then to
@@ -509,15 +554,9 @@ export default function DrillCardView({
             merely filled it in; see the note on the effect that submits.
           */}
           <Board
-            fen={shown ? shown.after : proposed ? proposed.fen : fen}
+            fen={proposed ? proposed.fen : fen}
             orientation={card.color}
-            highlight={
-              shown
-                ? [shown.from, shown.to]
-                : proposed
-                  ? [proposed.from, proposed.to]
-                  : step.highlight
-            }
+            highlight={proposed ? [proposed.from, proposed.to] : step.highlight}
             onPlay={
               answer || proposed
                 ? undefined
@@ -534,14 +573,7 @@ export default function DrillCardView({
             }
           />
           <p className="text-xs text-zinc-500 text-center">
-            {shown ? (
-              <>
-                The engine&apos;s line —{' '}
-                <span className="font-mono text-zinc-300">
-                  {formatLine(step.ply, solution.map(move => move.san))}
-                </span>
-              </>
-            ) : proposed && !answer ? (
+            {proposed && !answer ? (
               <>
                 <span className="font-mono text-zinc-300">{proposed.san}</span> — checking it
               </>
@@ -564,6 +596,8 @@ export default function DrillCardView({
               </>
             )}
           </p>
+          </>
+          )}
         </div>
 
         <div className="flex flex-col gap-3 min-w-0">
@@ -721,7 +755,7 @@ export default function DrillCardView({
                   </span>
                   {solution.length > 0 && (
                     <span className="font-mono text-sm text-emerald-400">
-                      {formatLine(step.ply, solution.map(move => move.san))}
+                      {formatLine(step.ply, solution)}
                     </span>
                   )}
                   <button
@@ -735,9 +769,9 @@ export default function DrillCardView({
                         ? 'play it out'
                         : 'and then?'}
                   </button>
-                  {solution.length > 0 && !walking && (
+                  {solution.length > 0 && !walking && path.length > 0 && (
                     <button
-                      onClick={() => setSolution([])}
+                      onClick={() => setPath([])}
                       className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
                     >
                       back to the position
