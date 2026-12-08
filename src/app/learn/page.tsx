@@ -19,13 +19,15 @@ import {
   writeFilters,
   type Filters,
 } from '@/lib/dashboard-filters'
-import { getGames, getGuides, getOpenings } from '@/lib/firestore'
+import { getGames, getGuides, getOpenings, getPatterns, getTagGroups } from '@/lib/firestore'
 import { activeMarks, countBy, markTint } from '@/lib/mistakes'
 import { buildOpeningTree, findPath, flattenTree } from '@/lib/opening'
+import { patternTags } from '@/lib/pattern'
 import { arrivalCounts, positionKeyMap, scopeGames } from '@/lib/scope'
 import { ARCS, ARC_LABEL } from '@/lib/shape'
 import { STANDING_INK, STANDING_LABEL, STANDINGS } from '@/lib/verdict'
 import {
+  DRILL_PRESETS,
   activeDrillRows,
   buildDrillCards,
   buildExerciseCards,
@@ -34,15 +36,25 @@ import {
   fromGuides,
   isDrillSource,
   matchesDrill,
+  matchesPreset,
   sheetsToDrill,
   shuffleByWeight,
   standingOfCard,
   toggleDrillRow,
   NO_DRILL_FILTER,
   type DrillFilter,
+  type DrillPreset,
   type DrillSource,
 } from '@/lib/drill'
-import type { DrillStat, ExerciseGuide, GameRecord, OpeningLine } from '@/types/chess'
+import type { TagGroup } from '@/lib/tags'
+import type {
+  DrillStat,
+  ExerciseGuide,
+  GameRecord,
+  GameReview,
+  OpeningLine,
+  PatternRecord,
+} from '@/types/chess'
 
 const SOURCES: { value: DrillSource; label: string; hint: string }[] = [
   {
@@ -81,6 +93,8 @@ function LearnBody({ userId }: { userId: string }) {
   const [games, setGames] = useState<GameRecord[] | null>(null)
   const [openings, setOpenings] = useState<OpeningLine[]>([])
   const [guides, setGuides] = useState<ExerciseGuide[]>([])
+  const [patterns, setPatterns] = useState<PatternRecord[]>([])
+  const [vocabulary, setVocabulary] = useState<TagGroup[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const [source, setSource] = useState<DrillSource>(() => {
@@ -98,6 +112,16 @@ function LearnBody({ userId }: { userId: string }) {
   const [cardFilter, setCardFilter] = useState<DrillFilter>(NO_DRILL_FILTER)
   const [refreshing, setRefreshing] = useState(false)
   const [index, setIndex] = useState(0)
+  /**
+   * Reviews written from the drill, laid over the games rather than into them.
+   *
+   * Writing one back into `games` would rebuild the deal — a write-up is what puts a
+   * position in the `reviewed` source, so the queue would gain or lose a card and
+   * every later one would shift under the card you are looking at. The session's
+   * answers are layered the same way and for the same reason; the next load picks
+   * these up as ordinary reviews.
+   */
+  const [reviews, setReviews] = useState<Record<string, GameReview | null>>({})
   /** This session's attempts, so answering never re-sorts the queue under you. */
   const [results, setResults] = useState<Record<string, DrillStat>>({})
   /*
@@ -149,11 +173,16 @@ function LearnBody({ userId }: { userId: string }) {
         // read from the server, like the guide page itself: a sheet is filled in on one
         // device and drilled on another, and the cache would hand back yesterday's
         getGuides(userId),
+        // the vocabulary and your write-ups, because a mistake can be written up here
+        getPatterns(userId, options),
+        getTagGroups(userId),
       ])
-        .then(([loadedGames, loadedOpenings, loadedGuides]) => {
+        .then(([loadedGames, loadedOpenings, loadedGuides, loadedPatterns, loadedTags]) => {
           setGames(loadedGames)
           setOpenings(loadedOpenings)
           setGuides(loadedGuides)
+          setPatterns(loadedPatterns)
+          setVocabulary(loadedTags)
           setLoadError(null)
         })
         .catch(caught => setLoadError(errorText(caught, 'Could not load your games.'))),
@@ -243,6 +272,19 @@ function LearnBody({ userId }: { userId: string }) {
   )
   const marks = useMemo(() => activeMarks(), [])
   const activeRows = activeDrillRows(cardFilter)
+  const patternTagList = useMemo(() => patternTags(patterns), [patterns])
+  const gameById = useMemo(
+    () => new Map((games ?? []).map(game => [game.id, game] as const)),
+    [games],
+  )
+
+  /** Everything a preset sets, in one press — see `DRILL_PRESETS`. */
+  const apply = useCallback((preset: DrillPreset) => {
+    setSource(preset.source)
+    setFilters(preset.filters)
+    setCardFilter(preset.cards)
+    setIndex(0)
+  }, [])
 
   const toggle = useCallback(
     <K extends keyof DrillFilter>(row: K, value: DrillFilter[K][number]) => {
@@ -266,6 +308,16 @@ function LearnBody({ userId }: { userId: string }) {
     setSource(next)
     setIndex(0)
   }
+
+  /** What the drill is reading, in the one unit this page counts in. */
+  const readout = (
+    <>
+      {progress.positions} position{progress.positions === 1 ? '' : 's'} ·{' '}
+      {fromGuides(source)
+        ? `${sheets.length} sheet${sheets.length === 1 ? '' : 's'}`
+        : `${scoped.length} game${scoped.length === 1 ? '' : 's'}`}
+    </>
+  )
 
   /** How many cards the page's own rows took out, which is what the heading reports. */
   const narrowed = available.length - queue.length
@@ -295,186 +347,215 @@ function LearnBody({ userId }: { userId: string }) {
   return (
     <>
       {/*
-        The same panel the two dashboards draw, rather than a third idea of what a filter
-        looks like — it reads and writes the same query string, so arriving here from the
-        dashboard keeps the slice and going back keeps it too.
+        One panel, and everything that narrows the drill is a row of it.
 
-        Its own rows narrow the **cards**: where you stood when the move was played, what
-        became of the game, and the mark. That pair is the one this page was missing —
-        "the ones I was winning and threw" is the most useful sheet the drill can deal,
-        and until now the only way to ask for it was to read the mistakes page and open
-        the games by hand.
+        The source chips, the engine switch and the readout used to sit in a box of
+        their own directly under this one — two controls that both mean "what am I
+        drilling", a scroll apart, with the question split across them: which positions
+        (up here) and which set of positions (down there). They are rows now, so the
+        whole of what the deal is made from is read in one table.
 
-        Not offered on a source that comes off a coach's sheet: those positions have no
-        site, no clock, no standing and no game graph, so every row would be a control
-        that could only empty the list.
+        It reads and writes the same query string the two dashboards do, so arriving
+        from one keeps the slice and going back keeps it too. The rows narrowing a slice
+        of games are dropped on a source that comes off a coach's sheet, which has no
+        site, no clock and no date — see `scope`.
       */}
-      {!fromGuides(source) && (
-        <FilterPanel
-          filters={filters}
-          setFilters={next => {
-            setFilters(next)
-            setIndex(0)
-          }}
-          patch={patch}
-          games={games}
-          scoped={scoped}
-          allNodes={allNodes}
-          openings={openings}
-          availableControls={availableControls}
-          path={path}
-          refresh={refresh}
-          refreshing={refreshing}
-          arrivals={arrivals}
-          extraActive={activeRows}
-          onReset={() => {
-            setFilters(DEFAULT_FILTERS)
-            setCardFilter(NO_DRILL_FILTER)
-            setIndex(0)
-          }}
-          extra={
-            <>
-              <FilterGroup>Which positions</FilterGroup>
+      <FilterPanel
+        filters={filters}
+        setFilters={next => {
+          setFilters(next)
+          setIndex(0)
+        }}
+        patch={patch}
+        games={games}
+        scoped={scoped}
+        allNodes={allNodes}
+        openings={openings}
+        availableControls={availableControls}
+        path={path}
+        refresh={refresh}
+        refreshing={refreshing}
+        arrivals={arrivals}
+        scope={!fromGuides(source)}
+        count={readout}
+        extraActive={fromGuides(source) ? 0 : activeRows}
+        onReset={() => {
+          setFilters(DEFAULT_FILTERS)
+          setCardFilter(NO_DRILL_FILTER)
+          setIndex(0)
+        }}
+        extra={
+          <>
+            <FilterGroup>Which positions</FilterGroup>
 
-              <FilterRow
-                label="Where I stood"
-                title="The band you were in before the move — a narrow band is left more easily than a wide one, and winning and losing have no edge to fall through at all"
-              >
-                {STANDINGS.filter(standing => standing !== 'mate').map(standing => {
-                  const count = byStood.get(standing) ?? 0
-                  return (
-                    <Chip
-                      key={standing}
-                      active={cardFilter.stood.includes(standing)}
-                      onClick={() => toggle('stood', standing)}
-                      disabled={count === 0}
-                      title={`${count} position${count === 1 ? '' : 's'} played from ${STANDING_LABEL[standing]}`}
-                    >
-                      <span
-                        className={cardFilter.stood.includes(standing) ? '' : STANDING_INK[standing]}
+            <FilterRow
+              label="Drill"
+              title="Which set of positions the deal is made from"
+            >
+              {SOURCES.map(option => (
+                <Chip
+                  key={option.value}
+                  active={source === option.value}
+                  onClick={() => pick(option.value)}
+                  title={option.hint}
+                >
+                  {option.label}
+                </Chip>
+              ))}
+            </FilterRow>
+
+            {/*
+              The three that read a game: where you stood when the move was played, what
+              became of the game, and the mark. That pair is the one this page was
+              missing — "the ones I was winning and threw" is the most useful sheet the
+              drill can deal, and until now the only way to ask for it was to read the
+              mistakes page and open the games by hand.
+            */}
+            {!fromGuides(source) && (
+              <>
+                {/*
+                  A chip with nothing behind it is unpressable, **unless it is the one
+                  that is on**. A preset sets a row outright, so it can light a value the
+                  slice has none of — and a chip both active and dead is a filter with no
+                  way off it. The Arrival row upstairs has always said this; now the rest
+                  of them need to.
+                */}
+                <FilterRow
+                  label="Where I stood"
+                  title="The band you were in before the move — a narrow band is left more easily than a wide one, and winning and losing have no edge to fall through at all"
+                >
+                  {STANDINGS.filter(standing => standing !== 'mate').map(standing => {
+                    const count = byStood.get(standing) ?? 0
+                    return (
+                      <Chip
+                        key={standing}
+                        active={cardFilter.stood.includes(standing)}
+                        onClick={() => toggle('stood', standing)}
+                        disabled={count === 0 && !cardFilter.stood.includes(standing)}
+                        title={`${count} position${count === 1 ? '' : 's'} played from ${STANDING_LABEL[standing]}`}
                       >
-                        {STANDING_LABEL[standing]}
-                      </span>
-                    </Chip>
-                  )
-                })}
-              </FilterRow>
+                        <span
+                          className={
+                            cardFilter.stood.includes(standing) ? '' : STANDING_INK[standing]
+                          }
+                        >
+                          {STANDING_LABEL[standing]}
+                        </span>
+                      </Chip>
+                    )
+                  })}
+                </FilterRow>
 
-              <FilterRow
-                label="How the game went"
-                title="What became of the game the position came out of, read off its own eval graph"
-              >
-                {ARCS.map(arc => {
-                  const count = byArc.get(arc) ?? 0
-                  return (
-                    <Chip
-                      key={arc}
-                      active={cardFilter.arcs.includes(arc)}
-                      onClick={() => toggle('arcs', arc)}
-                      disabled={count === 0}
-                      title={`${count} position${count === 1 ? '' : 's'} from a game you ${ARC_LABEL[arc]}`}
-                    >
-                      {ARC_LABEL[arc]}
-                    </Chip>
-                  )
-                })}
-              </FilterRow>
+                <FilterRow
+                  label="How the game went"
+                  title="What became of the game the position came out of, read off its own eval graph"
+                >
+                  {ARCS.map(arc => {
+                    const count = byArc.get(arc) ?? 0
+                    return (
+                      <Chip
+                        key={arc}
+                        active={cardFilter.arcs.includes(arc)}
+                        onClick={() => toggle('arcs', arc)}
+                        disabled={count === 0 && !cardFilter.arcs.includes(arc)}
+                        title={`${count} position${count === 1 ? '' : 's'} from a game you ${ARC_LABEL[arc]}`}
+                      >
+                        {ARC_LABEL[arc]}
+                      </Chip>
+                    )
+                  })}
+                </FilterRow>
 
-              <FilterRow label="Mark">
-                {marks.map(mark => {
-                  const count = byMark.get(mark) ?? 0
-                  return (
-                    <Chip
-                      key={mark}
-                      active={cardFilter.marks.includes(mark)}
-                      onClick={() => toggle('marks', mark)}
-                      disabled={count === 0}
-                      title={`${count} position${count === 1 ? '' : 's'} the engine marked ${mark}`}
-                    >
-                      <span className={cardFilter.marks.includes(mark) ? '' : markTint(mark)}>
-                        {mark}
-                      </span>
-                    </Chip>
-                  )
-                })}
-              </FilterRow>
-            </>
-          }
-        />
-      )}
-
-      <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex gap-1.5 flex-wrap">
-            {SOURCES.map(option => (
-              <Chip
-                key={option.value}
-                active={source === option.value}
-                onClick={() => pick(option.value)}
-                title={option.hint}
-              >
-                {option.label}
-              </Chip>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-3 flex-wrap">
-            <EngineModeToggle />
-            {/*
-              The filters narrow a slice of games by site, colour, clock and date, and a
-              position off a coach's sheet has none of those — so the way to them is not
-              offered on a source they cannot touch.
-            */}
-            {/*
-              The filters are on this page now, so this points at the slice itself rather
-              than at the controls — a link that only went to set them would be pointing
-              at a panel directly above it.
-            */}
-            {!fromGuides(source) ? (
-              <Link
-                href={`/dashboard${writeFilters(filters)}`}
-                className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-              >
-                These games →
-              </Link>
-            ) : (
-              <Link
-                href="/guides"
-                className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-              >
-                The sheets →
-              </Link>
+                <FilterRow label="Mark">
+                  {marks.map(mark => {
+                    const count = byMark.get(mark) ?? 0
+                    return (
+                      <Chip
+                        key={mark}
+                        active={cardFilter.marks.includes(mark)}
+                        onClick={() => toggle('marks', mark)}
+                        disabled={count === 0 && !cardFilter.marks.includes(mark)}
+                        title={`${count} position${count === 1 ? '' : 's'} the engine marked ${mark}`}
+                      >
+                        <span className={cardFilter.marks.includes(mark) ? '' : markTint(mark)}>
+                          {mark}
+                        </span>
+                      </Chip>
+                    )
+                  })}
+                </FilterRow>
+              </>
             )}
-          </div>
-        </div>
 
-        <p className="text-xs text-zinc-500">
-          {progress.positions} position{progress.positions === 1 ? '' : 's'} from{' '}
-          {/* the exercises are not drawn from the games, so they are not counted off them */}
-          {fromGuides(source) ? (
-            <>
-              {sheets.length} sheet{sheets.length === 1 ? '' : 's'}
-            </>
-          ) : (
-            <>
-              {scoped.length} filtered game{scoped.length === 1 ? '' : 's'}
-            </>
-          )}
-          {narrowed > 0 && (
-            <>
-              {' '}
-              · <span className="text-zinc-400">{narrowed} set aside by the rows above</span>
-            </>
-          )}{' '}
-          · {progress.tried} tried · {progress.sticking} sticking
-          {answered.length > 0 && (
-            <>
-              {' '}
-              · <span className="text-zinc-300">this session {sessionCorrect}/{answered.length}</span>
-            </>
-          )}
-        </p>
-      </section>
+            {/*
+              Where the engine runs is a property of the deal rather than of the page:
+              a phone's tab is suspended the moment you switch app, which is the whole
+              reason the server mode exists, and it is read here beside what it reads.
+            */}
+            <FilterRow label="Engine" title="Where the search runs — your own browser, or the server">
+              <EngineModeToggle />
+              {!fromGuides(source) ? (
+                <Link
+                  href={`/dashboard${writeFilters(filters)}`}
+                  className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
+                >
+                  These games →
+                </Link>
+              ) : (
+                <Link
+                  href="/guides"
+                  className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
+                >
+                  The sheets →
+                </Link>
+              )}
+            </FilterRow>
+          </>
+        }
+        footer={
+          <div className="border-t border-zinc-800 pt-3 flex flex-col gap-2">
+            {/*
+              The slices worth keeping, under the rows that would otherwise have to be
+              set to reach them — see `DRILL_PRESETS`. A press sets the whole thing,
+              which is why one of them can light up: it either is this slice or it is not.
+            */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[10px] uppercase tracking-[0.12em] text-zinc-600 mr-1">
+                Saved slices
+              </span>
+              {DRILL_PRESETS.map(preset => (
+                <Chip
+                  key={preset.id}
+                  active={matchesPreset(preset, source, filters, cardFilter)}
+                  onClick={() => apply(preset)}
+                  title={preset.hint}
+                >
+                  {preset.label}
+                </Chip>
+              ))}
+            </div>
+
+            <p className="text-xs text-zinc-500">
+              {progress.tried} tried · {progress.sticking} sticking
+              {narrowed > 0 && (
+                <>
+                  {' '}
+                  · <span className="text-zinc-400">{narrowed} set aside by the rows above</span>
+                </>
+              )}
+              {answered.length > 0 && (
+                <>
+                  {' '}
+                  ·{' '}
+                  <span className="text-zinc-300">
+                    this session {sessionCorrect}/{answered.length}
+                  </span>
+                </>
+              )}
+            </p>
+          </div>
+        }
+      />
 
       {current ? (
         <DrillCardView
@@ -483,10 +564,18 @@ function LearnBody({ userId }: { userId: string }) {
           card={current}
           position={index + 1}
           total={cards.length}
+          review={
+            current.gameId in reviews
+              ? reviews[current.gameId]
+              : (gameById.get(current.gameId)?.review ?? null)
+          }
+          tagGroups={vocabulary}
+          patternTags={patternTagList}
           onAnswered={(stat, correct) => {
             void correct
             setResults(prev => ({ ...prev, [current.key]: stat }))
           }}
+          onReviewed={next => setReviews(prev => ({ ...prev, [current.gameId]: next }))}
           onNext={() => setIndex(value => value + 1)}
         />
       ) : cards.length === 0 ? (

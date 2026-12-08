@@ -4,13 +4,20 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import Board from '@/components/Board'
+import DrillReview from '@/components/DrillReview'
 import { withFrom } from '@/lib/nav'
-import { tagName } from '@/lib/tags'
 import { Spinner } from '@/components/PageShell'
 import { formatLine, playMove, plyLabel, sanFromUci } from '@/lib/board'
 import { ENGINE_DEPTH, classifyMove } from '@/lib/analysis'
 import { analyzeLines, analyzePosition } from '@/lib/engine'
-import { firstMoveOf, formatEval, isFault, markColor } from '@/lib/review'
+import {
+  betterMovesOf,
+  firstMoveOf,
+  formatEval,
+  isFault,
+  markColor,
+  playableMoves,
+} from '@/lib/review'
 import {
   DRILL_LINES,
   holdingMoves,
@@ -26,7 +33,8 @@ import {
   type DrillVerdict,
 } from '@/lib/drill'
 import { saveDrillResult, saveExerciseDrill } from '@/lib/firestore'
-import type { DrillStat } from '@/types/chess'
+import type { TagGroup } from '@/lib/tags'
+import type { DrillStat, GameReview } from '@/types/chess'
 
 const VERDICT_TEXT: Record<DrillVerdict, { label: string; className: string }> = {
   yours: {
@@ -131,14 +139,27 @@ export default function DrillCardView({
   card,
   position,
   total,
+  review,
+  tagGroups,
+  patternTags,
   onAnswered,
+  onReviewed,
   onNext,
 }: {
   userId: string
   card: DrillCard
   position: number
   total: number
+  /**
+   * The review on the game this position came out of, which is what the write-up below
+   * is read from and written into. Absent on an exercise, which came off a sheet.
+   */
+  review?: GameReview | null
+  tagGroups?: TagGroup[]
+  patternTags?: string[]
   onAnswered: (stat: DrillStat, correct: boolean) => void
+  /** The review as it now stands, so the card and the page agree about it. */
+  onReviewed?: (review: GameReview | null) => void
   onNext: () => void
 }) {
   /* the page this card is on, so a link out of it knows the way back to here */
@@ -348,6 +369,18 @@ export default function DrillCardView({
     ? (card.from === 'exercise' ? EXERCISE_TEXT[answer.verdict] : null) ??
       VERDICT_TEXT[answer.verdict]
     : null
+
+  /**
+   * What you have written about this move, as it stands **now** rather than as the deal
+   * found it — the write-up below can be edited from here, and a reveal still printing
+   * the version the queue was built from would be arguing with the form above it.
+   *
+   * Display only. What the card *judged* you against is `card.proposed`, taken when the
+   * deal was made, because a line added half way through a card must not change what the
+   * move you already played was worth.
+   */
+  const entry = review?.mistakes.find(mistake => mistake.ply === card.ply) ?? null
+  const writtenLines = entry ? playableMoves(betterMovesOf(entry)) : card.proposed
 
   return (
     <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-4">
@@ -564,12 +597,12 @@ export default function DrillCardView({
                 </p>
                 )}
 
-                {card.proposed.length > 0 ? (
+                {writtenLines.length > 0 ? (
                   <div className="flex flex-col gap-1">
                     <span className="text-xs uppercase tracking-wide text-zinc-500">
                       {card.from === 'exercise' ? 'Your solution' : 'What you found in review'}
                     </span>
-                    {card.proposed.map((move, index) => (
+                    {writtenLines.map((move, index) => (
                       <p key={index} className="text-sm">
                         <span className="font-mono text-emerald-400">
                           {formatLine(card.ply, move.line)}
@@ -589,33 +622,31 @@ export default function DrillCardView({
                   )
                 )}
 
-                {card.intent && (
-                  <p className="text-sm text-zinc-400">
-                    <span className="text-zinc-600">What I was going for:</span> {card.intent}
-                  </p>
-                )}
-                {card.cause && (
-                  <p className="text-sm text-zinc-400">
-                    <span className="text-zinc-600">Why it is a mistake:</span> {card.cause}
-                  </p>
-                )}
-                {card.signal && (
-                  <p className="text-sm text-zinc-400">
-                    <span className="text-zinc-600">What I could have seen:</span> {card.signal}
-                  </p>
-                )}
-
-                {card.tags.length > 0 && (
-                  <div className="flex gap-1.5 flex-wrap">
-                    {card.tags.map(tag => (
-                      <span
-                        key={tag}
-                        className="px-2 py-0.5 text-xs rounded-full border border-zinc-700 text-zinc-400"
-                      >
-                        {tagName(tag)}
-                      </span>
-                    ))}
-                  </div>
+                {/*
+                  The write-up, shown and edited in one place.
+                  
+                  It is here rather than above the fold because it IS the answer: what
+                  you were going for, why it went wrong and what you would play instead
+                  are the three things a drill exists to withhold. Writing it is offered
+                  at the one moment the position is still in front of you — which is the
+                  moment the review form has always had to reconstruct days later.
+                */}
+                {card.from !== 'exercise' && onReviewed && (
+                  <DrillReview
+                    userId={userId}
+                    gameId={card.gameId}
+                    ply={card.ply}
+                    san={card.played}
+                    moveNumber={card.moveNumber}
+                    fen={card.fen}
+                    cpBefore={card.cpBefore}
+                    cpAfter={card.cpAfter}
+                    review={review ?? null}
+                    tagGroups={tagGroups ?? []}
+                    patternTags={patternTags ?? []}
+                    suggested={answer.san || undefined}
+                    onChange={onReviewed}
+                  />
                 )}
               </div>
 

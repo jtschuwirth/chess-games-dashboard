@@ -1,4 +1,5 @@
 import { playMove, replayGame } from './board'
+import { DEFAULT_FILTERS, type Filters } from './dashboard-filters'
 import { isDrillable, toPlay } from './exercise'
 import { mainLine } from './movetree'
 import { commentedNodes, lineTree } from './pattern'
@@ -701,4 +702,55 @@ export function toggleDrillRow<K extends keyof DrillFilter>(
       ? current.filter(entry => entry !== value)
       : [...current, value],
   }
+}
+
+/**
+ * A slice worth keeping, as one press.
+ *
+ * The rows above can express a great many sheets and exactly one of them gets asked for
+ * every time — the moves you played in a game you were winning and did not win. Reaching
+ * it is three presses across two different controls (the source, then an arc), two of
+ * which are a scroll away from each other, and getting one of them wrong is a list that
+ * looks right and is not. A preset is the whole slice named once.
+ *
+ * It sets **everything**, the game filters included, rather than narrowing whatever is
+ * already on. That is what makes it reproducible: pressing it twice from two different
+ * states has to give the same deal, or it is not a saved slice but a nudge.
+ */
+export interface DrillPreset {
+  id: string
+  label: string
+  /** What the slice is, in the words the rows it sets would use. */
+  hint: string
+  source: DrillSource
+  filters: Filters
+  cards: DrillFilter
+}
+
+export const DRILL_PRESETS: DrillPreset[] = [
+  {
+    id: 'threw',
+    label: 'Games I threw',
+    hint: 'Every move the engine flagged in a game you were winning and did not win — from all your games, reviewed or not',
+    source: 'all',
+    filters: DEFAULT_FILTERS,
+    cards: { stood: [], arcs: ['threw'], marks: [] },
+  },
+]
+
+/**
+ * Whether the page is standing in exactly what a preset asks for.
+ *
+ * By value and across all three, because a preset is one slice rather than three
+ * suggestions: a chip that lit up while the source still said `reviewed` would be
+ * claiming to have delivered a sheet it had not.
+ */
+export function matchesPreset(
+  preset: DrillPreset,
+  source: DrillSource,
+  filters: Filters,
+  cards: DrillFilter,
+): boolean {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  return source === preset.source && same(filters, preset.filters) && same(cards, preset.cards)
 }

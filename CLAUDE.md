@@ -164,11 +164,19 @@ the patterns those studies are made of, and the model games showing them played.
    band out. Each of those is filed under the step of the loop that should have caught
    it, and the tally of those steps is on the section itself.
 13. `/learn` — the positions from those reviews put back in front of you, one at a time, with the
-   answer withheld until you have tried. Drill `from my reviews`, `from my starred moves`
-   or `from every flagged mistake`,
-   under the same dashboard filters, and read what is sticking by tag. Find the move you
+   answer withheld until you have tried. Everything that decides the deal is **one panel**:
+   the dashboard's own filters, then which set you are drilling — `from my reviews`,
+   `from my starred moves` or `from every flagged mistake` — then where you stood when
+   the move was played, what became of the game and the mark, then where the engine
+   runs. Under the table are the **saved slices**: a press that sets the whole thing,
+   so *every move I flagged in a game I threw* is one chip rather than three controls
+   found in two places. The board is the only way to answer; play the move and press
+   Answer. Find the move you
    wrote down and the drill plays their reply and asks what you do about it, down the
-   whole line you recorded. Two more sources come off your coach's sheets rather than
+   whole line you recorded. Once you have answered, the position can be **written up
+   from here** — the same four questions, the tags, the line you would play — and
+   starred, which is the mark that fills `from my starred moves`. Two more sources come
+   off your coach's sheets rather than
    your games: `from my solved exercises`, once you have ticked them Solved, and `from my
    starred sheets`, the same thing narrowed to the sheets you starred — with what you
    wrote about each move shown only after you have answered. Whichever source, they are
@@ -1148,6 +1156,68 @@ src/
   rule: the queue is built in a memo and read on every render, so an order that redrew
   itself would move the next card while you were looking at this one. A session's answers
   are still layered over the queue rather than written back into it, for the same reason.
+
+- **The drill is one panel, because "what am I drilling" was being asked in two places.**
+  The source chips, the engine switch and the readout sat in a box of their own directly
+  under the filter panel — two controls meaning the same thing, a scroll apart, with the
+  question split across them: which games up there, which set of positions down here. So
+  the source is a **row**, under a *Which positions* group beside the three that read a
+  game, and the panel's `meta` counts in positions rather than games, because that is the
+  unit this page deals in.
+
+  `scope` is what made that possible without a second panel. The exercise sources come off
+  a coach's sheet, which has no site, no clock, no colour and no date, so the rows that
+  narrow a slice of **games** are dropped — which is not the same as the page inventing a
+  box of its own, and is why the source chips survive the switch.
+
+- **A saved slice is the whole thing, not a nudge.** The rows can express a great many
+  sheets and one of them gets asked for every time: the moves played in a game that was
+  winning and was not won. Reaching it is three presses across two controls, and getting
+  one of them wrong is a list that looks right and is not.
+
+  `DRILL_PRESETS` names it once. A preset sets the **source, the game filters and the card
+  rows together**, rather than narrowing whatever happens to be on — that is what makes it
+  reproducible, and what lets the chip light up at all: `matchesPreset` compares all three
+  by value, so a chip claiming to have delivered a sheet it had not is not expressible.
+
+  **It also made a chip reachable that could not be pressed.** A chip with a count of zero
+  is disabled, which was safe while the only way to turn one on was to press it; a preset
+  can light a value the slice has none of, and a chip both active and dead is a filter
+  with no way off it. `disabled={count === 0 && !active}` is the dashboard's Arrival row's
+  rule, which had been the only row that needed it.
+
+- **A mistake is written up where it is met.** The drill is the moment the write-up is
+  cheapest: you have just been put back in the position, tried something and been told
+  what it was worth — which is the whole of what the review form asks you to reconstruct
+  days later. Until this existed the only way was to leave the drill, open the game, find
+  the move and start again, and a write-up costing a page change is one that does not get
+  made.
+
+  It is deliberately **not** the review form — no repeats, no refutation walk, no engine
+  reading under each line, because those belong to a screen where you are going over a
+  whole game deciding which moves mattered. Here there is one move and it has been picked
+  for you. The move you just answered with is offered as the line to write down, which is
+  the one thing this screen knows that the form does not.
+
+  `saveReviewEntry` is the write, and it is the per-move Save one screen along: one entry
+  put into the copy of the review the card was handed, everything else left exactly as it
+  was. A review left with no entries, no game note and no move notes is **deleted** rather
+  than stored empty — `hasReview` asks whether anything was written at all, and taking the
+  last entry off here is precisely how a document of three empty fields would otherwise
+  come to read as a game that had been looked at.
+
+  **The star needs an entry to live on**, since it is a field on one, so it appears only
+  once something is written and the button that writes it is beside it. It saves on the
+  press, like a sheet's.
+
+- **What is written is laid over the games, never into them.** Writing a review back into
+  the page's `games` would rebuild the deal: a write-up is what puts a position in the
+  `reviewed` source, so the queue would gain or lose a card and every later one would
+  shift under the card being looked at. The session's answers are layered for the same
+  reason. The card reads the live entry for **display** — a reveal still printing the
+  version the queue was built from would be arguing with the form directly above it — and
+  goes on judging against `card.proposed` as the deal found it, because a line added half
+  way through a card must not change what the move already played was worth.
   Going round again takes a fresh seed, which is what asking for another pass means.
 - **A star on an entry is you writing yourself a sheet out of your own games.** Every
   reviewed move is already drillable, so this is not about whether a position *can* be

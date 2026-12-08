@@ -66,6 +66,7 @@ import type {
   OpeningLine,
   PatternDrillStat,
   PatternRecord,
+  ReviewedMistake,
   Source,
   StoredAnalysis,
   StudyPlan,
@@ -486,6 +487,44 @@ export async function saveVariations(
 
 export async function deleteReview(userId: string, gameId: string): Promise<void> {
   await updateDoc(doc(db, 'users', userId, 'games', gameId), { review: deleteField() })
+}
+
+/**
+ * One entry of a review, written against the copy of the rest you were handed.
+ *
+ * The drill is the second place a move gets written up, and it has only ever seen one
+ * move — so it must not be able to send a whole document. Everything else on the review
+ * is taken from what was read and left alone, which is the bargain the review form's own
+ * per-move Save already makes one screen along.
+ *
+ * A review left with no entries, no game note and no move notes is **deleted** rather
+ * than stored empty. `hasReview` asks whether anything was written at all, so a document
+ * carrying three empty fields would read as a game that had been looked at — and taking
+ * the last entry off in the drill is exactly how that would happen.
+ */
+export async function saveReviewEntry(
+  userId: string,
+  gameId: string,
+  review: GameReview | null,
+  ply: number,
+  entry: ReviewedMistake | null,
+): Promise<GameReview | null> {
+  const rest = (review?.mistakes ?? []).filter(other => other.ply !== ply)
+  const mistakes = (entry ? [...rest, entry] : rest).sort((a, b) => a.ply - b.ply)
+  const notes = review?.notes ?? ''
+  const moveNotes = review?.moveNotes ?? []
+
+  if (mistakes.length === 0 && notes.trim().length === 0 && moveNotes.length === 0) {
+    await deleteReview(userId, gameId)
+    return null
+  }
+
+  return saveReview(userId, gameId, {
+    mistakes,
+    notes,
+    // an undefined field rejects the whole document, so it is set or left out
+    ...(moveNotes.length > 0 ? { moveNotes } : {}),
+  })
 }
 
 /**
