@@ -47,46 +47,47 @@ import { saveDrillResult, saveExerciseDrill } from '@/lib/firestore'
 import type { TagGroup } from '@/lib/tags'
 import type { DrillStat, GameReview } from '@/types/chess'
 
-const VERDICT_TEXT: Record<DrillVerdict, { label: string; className: string }> = {
-  yours: {
-    label: 'That is the move you found in review.',
-    className: 'text-emerald-400 border-emerald-500/40 bg-emerald-500/10',
-  },
-  engine: {
-    label: "That is the engine's first choice.",
-    className: 'text-emerald-400 border-emerald-500/40 bg-emerald-500/10',
-  },
-  holds: {
-    label: 'Not one you wrote down, but it holds.',
-    className: 'text-sky-300 border-sky-500/40 bg-sky-500/10',
-  },
-  miss: {
-    label: 'That gives something away.',
-    className: 'text-red-400 border-red-500/40 bg-red-500/10',
-  },
+type Tone = 'good' | 'ok' | 'bad' | 'none'
+
+const TONE: Record<Tone, { text: string; box: string; dot: string }> = {
+  good: { text: 'text-emerald-400', box: 'border-emerald-500/30 bg-emerald-500/5', dot: 'bg-emerald-400' },
+  ok: { text: 'text-sky-300', box: 'border-sky-500/30 bg-sky-500/5', dot: 'bg-sky-300' },
+  bad: { text: 'text-red-400', box: 'border-red-500/30 bg-red-500/5', dot: 'bg-red-400' },
+  none: { text: 'text-zinc-300', box: 'border-zinc-700 bg-zinc-800/40', dot: 'bg-zinc-500' },
 }
 
 /**
- * The same four verdicts said about an exercise.
+ * What one move you played was, said by **where the question came from**.
  *
- * A puzzle has an answer, so `holds` is not one of them — `judgeExercise` never returns
- * it — and a miss is not "you gave something away" but "that is not the idea", which on
- * a winning position is usually a move that gives away nothing at all.
+ * A step is one of three things: a move from your review's line, a move from an
+ * exercise's solution, or a move the engine forced after a correct answer on a position
+ * you never wrote anything about. One sentence for all three called the third "the move
+ * you found in review", on cards that had no review at all.
+ *
+ * Short, because it is a tag beside the move rather than a sentence about it. An
+ * exercise has no `holds` — `judgeExercise` never returns it — and a miss there is "not
+ * the idea", which on a winning position is usually a move that gives nothing away.
  */
-const EXERCISE_TEXT: Partial<Record<DrillVerdict, { label: string; className: string }>> = {
-  yours: {
-    label: 'That is your solution.',
-    className: 'text-emerald-400 border-emerald-500/40 bg-emerald-500/10',
-  },
-  engine: {
-    label: "Not what you wrote, but it is the engine's first choice.",
-    className: 'text-emerald-400 border-emerald-500/40 bg-emerald-500/10',
-  },
-  miss: {
-    label: 'That is not the idea.',
-    className: 'text-red-400 border-red-500/40 bg-red-500/10',
-  },
+function stepText(verdict: DrillVerdict, card: DrillCard, step: DrillStep): { label: string; tone: Tone } {
+  const exercise = card.from === 'exercise'
+  switch (verdict) {
+    case 'yours':
+      return {
+        label: exercise ? 'your solution' : step.forced ? 'the only move that holds' : 'your review line',
+        tone: 'good',
+      }
+    case 'engine':
+      return { label: "engine's choice", tone: 'good' }
+    case 'holds':
+      return { label: 'holds', tone: 'ok' }
+    case 'miss':
+      return { label: exercise ? 'not the idea' : 'gives it away', tone: 'bad' }
+  }
 }
+
+const LABEL = 'text-[11px] uppercase tracking-wide text-zinc-500'
+const BUTTON =
+  'px-2.5 py-1 text-xs rounded-md border border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700 hover:border-zinc-600 transition-colors disabled:opacity-40 disabled:cursor-default'
 
 interface Answer {
   san: string
@@ -103,6 +104,12 @@ interface Answer {
   mark?: string
   /** Where it landed, which is where that mark goes. */
   square?: string
+  /**
+   * The engine's first choice in the position this move was played in. Kept per move,
+   * because the reading in force once the card is answered is the *last* step's — and
+   * printing that as "the engine's move" put 14. O-O-O against a question about move 13.
+   */
+  best?: string | null
 }
 
 /**
@@ -161,6 +168,16 @@ async function readLines(fen: string): Promise<Reading> {
 }
 
 /** The first step of any card: the position the game was actually in. */
+/**
+ * What was played on the card from its first position: your moves, with their replies
+ * between them. Step `i` holds the reply that led to it, so step 0 has none.
+ */
+function lineOf(steps: DrillStep[], played: { san: string }[]): string[] {
+  return played
+    .flatMap((entry, index) => (index === 0 ? [entry.san] : [steps[index]?.reply ?? '', entry.san]))
+    .filter(Boolean)
+}
+
 function openingStep(card: DrillCard): DrillStep {
   return { fen: card.fen, reply: null, expected: '', ply: card.ply, highlight: [] }
 }
@@ -234,6 +251,8 @@ export default function DrillCardView({
    */
   const [tree, setTree] = useState<MoveTree | null>(null)
   const [path, setPath] = useState<Path>([])
+  /** Where your last move sits in that tree, which is where its mark belongs. */
+  const [answerPath, setAnswerPath] = useState<Path>([])
   /** How far the engine's own line has been walked, as a path into that tree. */
   const [solutionPath, setSolutionPath] = useState<Path>([])
   const [walking, setWalking] = useState(false)
@@ -315,7 +334,8 @@ export default function DrillCardView({
   const played = playMove(fen, input)
   /** The move on the board while the engine is judging it. */
   const proposed = answer ? null : played
-  const base = useMemo(() => emptyTree(fen), [fen])
+  /** The position the card opened on: the root of the analysis board and of the engine's line. */
+  const base = useMemo(() => emptyTree(card.fen), [card.fen])
   /** The analysis board's tree: what you have played, with the engine's line in it. */
   const board = tree ?? base
   /** The engine's line so far, which is the path it was added along. */
@@ -418,6 +438,7 @@ export default function DrillCardView({
         cpAfter,
         mark: tag || undefined,
         square: played.to,
+        best: best?.san ?? null,
       }
       const attempts = [...sequence, result]
       setSequence(attempts)
@@ -468,17 +489,23 @@ export default function DrillCardView({
          * move with the mark on the square it landed on, and their best reply played —
          * which is usually the whole explanation.
          */
+        /*
+         * The tree is rooted at the position the card **started** on, with everything you
+         * played in it, so the engine's line below is walked from the first move rather
+         * than from wherever a forcing line happened to end — and "back to the position"
+         * means the position you were asked about.
+         */
+        const yours = lineOf(walked, attempts)
+        const mine = addLine(base, [], yours)
+        let grown = mine
         if (tag && isFault(tag)) {
           const refutation = await analyzePosition(played.fen, ENGINE_DEPTH)
           const theirs = playMove(played.fen, sanFromUci(played.fen, refutation.bestMoveUci) ?? '')
-          const grown = addLine(
-            emptyTree(fen),
-            [],
-            theirs ? [played.san, theirs.san] : [played.san],
-          )
-          setTree(grown.tree)
-          setPath(grown.path)
+          if (theirs) grown = addLine(mine.tree, mine.path, [theirs.san])
         }
+        setTree(grown.tree)
+        setPath(grown.path)
+        setAnswerPath(mine.path)
 
         setAnswer(result)
         // correct only if every step of the line held, which is what makes the
@@ -568,13 +595,21 @@ export default function DrillCardView({
       expected: only,
       ply: ply + 2,
       highlight: [theirs.from, theirs.to],
+      forced: true,
     }
   }
 
   /** Recorded as an attempt, because not finding it is the thing worth tracking. */
   async function giveUp() {
     if (answer || checking) return
-    setAnswer({ san: '', verdict: 'miss', cpAfter: null })
+    // whatever you got through stays on the board, up to their move you stopped at
+    const sofar = [...lineOf(steps, sequence), ...(stepIndex > 0 && step.reply ? [step.reply] : [])]
+    if (sofar.length > 0) {
+      const grown = addLine(base, [], sofar)
+      setTree(grown.tree)
+      setPath(grown.path)
+    }
+    setAnswer({ san: '', verdict: 'miss', cpAfter: null, best: best?.san ?? null })
     await finish(false)
   }
 
@@ -600,10 +635,45 @@ export default function DrillCardView({
     }
   }
 
-  const verdict = answer
-    ? (card.from === 'exercise' ? EXERCISE_TEXT[answer.verdict] : null) ??
-      VERDICT_TEXT[answer.verdict]
-    : null
+  /**
+   * The whole attempt in one line, which is what the banner says — the moves themselves
+   * are listed under it, each with its own verdict, rather than the last one standing in
+   * for the lot.
+   */
+  const gaveUp = answer !== null && !answer.san
+  const missAt = sequence.findIndex(entry => !isPass(entry.verdict))
+  const outcome: { title: string; detail: string; tone: Tone } | null = !answer
+    ? null
+    : gaveUp
+      ? {
+          title: sequence.length > 0 ? 'Stopped partway' : 'No move played',
+          detail:
+            sequence.length > 0
+              ? `${sequence.length} ${sequence.length === 1 ? 'move' : 'moves'} found, then gave up.`
+              : 'Here is what was there.',
+          tone: 'none',
+        }
+      : missAt >= 0
+        ? {
+            title: missAt === 0 ? 'Missed' : 'Lost the thread',
+            detail:
+              missAt === 0
+                ? 'The first move gives something away.'
+                : `${missAt} of ${sequence.length} moves held, then it slipped.`,
+            tone: 'bad',
+          }
+        : {
+            title: sequence.some(entry => entry.verdict === 'holds') ? 'Held' : 'Solved',
+            detail:
+              sequence.length > 1
+                ? `All ${sequence.length} moves held.`
+                : sequence[0]?.verdict === 'holds'
+                  ? 'Not the move on file, but it gives nothing away.'
+                  : 'Found it.',
+            tone: sequence.some(entry => entry.verdict === 'holds') ? 'ok' : 'good',
+          }
+  /** The engine's first choice where the card started, for the comparison below. */
+  const startBest = sequence[0]?.best ?? answer?.best ?? null
 
   /**
    * What you have written about this move, as it stands **now** rather than as the deal
@@ -625,7 +695,9 @@ export default function DrillCardView({
           {steps.length > 1 && (
             <span className="text-zinc-600">
               {' '}
-              · your line, move {stepIndex + 1} of {steps.length}
+              {steps.some(entry => entry.forced)
+                ? ` · forcing line, move ${stepIndex + 1}`
+                : ` · your line, move ${stepIndex + 1} of ${steps.length}`}
             </span>
           )}
         </span>
@@ -676,7 +748,10 @@ export default function DrillCardView({
                 Off a different first move it goes, since it is not about that one.
               */
               badge={
-                answer.mark && answer.square && sansAlong(board, path)[0] === answer.san
+                answer.mark &&
+                answer.square &&
+                answerPath.length > 0 &&
+                answerPath.every((id, index) => path[index] === id)
                   ? { square: answer.square, mark: answer.mark }
                   : null
               }
@@ -728,7 +803,7 @@ export default function DrillCardView({
                 <span className="font-mono text-zinc-300">
                   {plyLabel(step.ply - 1, step.reply)}
                 </span>{' '}
-                — the move you wrote for them.
+                — {step.forced ? 'their best reply.' : 'the move you wrote for them.'}
               </>
             ) : card.from === 'exercise' ? (
               <>
@@ -755,7 +830,9 @@ export default function DrillCardView({
                 <p className="text-xs text-zinc-500 mt-0.5">
                   {stepIndex === 0
                     ? 'Play it on the board — that is your answer. It does not have to be the engine’s best.'
-                    : 'Your line runs on from here. Keep it going.'}
+                    : step.forced
+                      ? 'Only one move holds here. Find it.'
+                      : 'Your line runs on from here. Keep it going.'}
                 </p>
               </div>
 
@@ -788,29 +865,144 @@ export default function DrillCardView({
             </>
           ) : (
             <>
-              <div className={`border rounded-lg px-3 py-2 text-sm ${verdict?.className}`}>
-                {answer.san ? (
+              {outcome && (
+                <div className={`border rounded-lg ${TONE[outcome.tone].box}`}>
+                  <div className="flex items-baseline justify-between gap-3 px-3 pt-2.5 pb-2">
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      <span className={`font-semibold text-sm ${TONE[outcome.tone].text}`}>
+                        {outcome.title}
+                      </span>
+                      <span className="text-xs text-zinc-400 truncate">{outcome.detail}</span>
+                    </div>
+                  </div>
+
+                  {/*
+                    Every move you played, each with its own verdict and their reply between
+                    them. The banner used to carry the last move only, so a three-move line
+                    read as a one-move answer with the rest bolted on underneath.
+                  */}
+                  {(sequence.length > 0 || gaveUp) && (
+                    <ol className="flex flex-col border-t border-zinc-800/80 px-3 py-2 gap-1">
+                      {sequence.map((entry, index) => {
+                        const at = steps[index]
+                        const said = stepText(entry.verdict, card, at)
+                        return (
+                          <li key={index} className="flex flex-col gap-1">
+                            {index > 0 && at.reply && (
+                              <div className="flex items-baseline gap-2 pl-4 text-xs text-zinc-500">
+                                <span className="font-mono">{plyLabel(at.ply - 1, at.reply)}</span>
+                                <span className="text-zinc-600">
+                                  {at.forced ? 'best reply' : 'their reply from your line'}
+                                </span>
+                              </div>
+                            )}
+                            <div className="flex items-baseline gap-2 text-sm">
+                              <span className={`h-1.5 w-1.5 rounded-full shrink-0 translate-y-[-1px] ${TONE[said.tone].dot}`} />
+                              <span className="font-mono text-zinc-100">{plyLabel(at.ply, entry.san)}</span>
+                              {entry.mark && isFault(entry.mark) && (
+                                <span className={`font-mono ${markColor(entry.mark)}`}>{entry.mark}</span>
+                              )}
+                              <span className={`text-xs ${TONE[said.tone].text}`}>{said.label}</span>
+                              {entry.cpAfter !== null && (
+                                <span className="ml-auto font-mono text-xs text-zinc-500">
+                                  {formatEval(entry.cpAfter, card.color)}
+                                </span>
+                              )}
+                            </div>
+                          </li>
+                        )
+                      })}
+                      {gaveUp && (
+                        <li className="flex flex-col gap-1">
+                          {stepIndex > 0 && step.reply && (
+                            <div className="flex items-baseline gap-2 pl-4 text-xs text-zinc-500">
+                              <span className="font-mono">{plyLabel(step.ply - 1, step.reply)}</span>
+                              <span className="text-zinc-600">
+                                {step.forced ? 'best reply' : 'their reply from your line'}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex items-baseline gap-2 text-sm">
+                            <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${TONE.none.dot}`} />
+                            <span className="font-mono text-zinc-500">{plyLabel(step.ply, '…')}</span>
+                            <span className="text-xs text-zinc-500">gave up here</span>
+                          </div>
+                        </li>
+                      )}
+                    </ol>
+                  )}
+                </div>
+              )}
+
+              {/*
+                The comparison, as one aligned grid: what the game had, what is on file, and
+                the engine's line on demand. Each label was its own loose line before, in a
+                different size from the text beside it, which is what read as disjointed.
+              */}
+              <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2.5 items-baseline text-sm">
+                {card.from !== 'exercise' && (
                   <>
-                    <span className="font-mono">{answer.san}</span> — {verdict?.label}
-                    {/*
-                      Both ends or neither: "where it left you" says nothing without
-                      where it started, and a move judged against your own writing has
-                      no measurement of its own to show.
-                    */}
-                    {best && answer.cpAfter !== null && (
-                      <>
-                        {' '}
-                        <span className="font-mono text-xs opacity-80">
-                          {formatEval(best.cp, card.color)} →{' '}
-                          {formatEval(answer.cpAfter, card.color)}
-                        </span>
-                      </>
-                    )}
+                    <dt className={LABEL}>In the game</dt>
+                    <dd className="font-mono text-zinc-300">
+                      {plyLabel(card.ply, card.played)}
+                      {card.playedTag && isFault(card.playedTag) && (
+                        <span className={`${markColor(card.playedTag)}`}> {card.playedTag}</span>
+                      )}
+                    </dd>
                   </>
-                ) : (
-                  'Nothing attempted — here is what was there.'
                 )}
-              </div>
+
+                {writtenLines.length > 0 && (
+                  <>
+                    <dt className={LABEL}>{card.from === 'exercise' ? 'Your solution' : 'Your review'}</dt>
+                    <dd className="flex flex-col gap-1 min-w-0">
+                      {writtenLines.map((move, index) => (
+                        <p key={index}>
+                          <span className="font-mono text-emerald-400">{formatLine(card.ply, move.line)}</span>
+                          {move.why && <span className="text-zinc-400"> — {move.why}</span>}
+                        </p>
+                      ))}
+                    </dd>
+                  </>
+                )}
+
+                {startBest && (
+                  <>
+                    <dt className={LABEL}>Engine&apos;s pick</dt>
+                    <dd className="font-mono text-zinc-300">{plyLabel(card.ply, startBest)}</dd>
+                  </>
+                )}
+
+                {/*
+                  Played out from the last position you were asked about, a ply pair per
+                  press, into the board above — so stepping back through it and branching
+                  off it are the board's own controls.
+                */}
+                <dt className={LABEL}>Best line</dt>
+                <dd className="flex flex-col gap-2 min-w-0">
+                  {solution.length > 0 && (
+                    <span className="font-mono text-emerald-400">{formatLine(card.ply, solution)}</span>
+                  )}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button onClick={walkSolution} disabled={walking} className={BUTTON}>
+                      {walking ? (
+                        <span className="flex items-center gap-1.5">
+                          <Spinner size="w-3 h-3" /> Reading…
+                        </span>
+                      ) : solution.length === 0 ? (
+                        'Show the line'
+                      ) : (
+                        'Next moves'
+                      )}
+                    </button>
+                    {solution.length > 0 && !walking && path.length > 0 && (
+                      <button onClick={() => setPath([])} className={BUTTON}>
+                        Back to the position
+                      </button>
+                    )}
+                  </div>
+                </dd>
+              </dl>
 
               <div className="flex flex-col gap-2 text-sm">
                 {/*
@@ -841,88 +1033,6 @@ export default function DrillCardView({
                     )}
                   </>
                 )}
-
-                {sequence.length > 1 && (
-                  <p className="text-sm">
-                    <span className="text-xs uppercase tracking-wide text-zinc-500">
-                      You gave
-                    </span>{' '}
-                    <span className="font-mono text-zinc-300">
-                      {formatLine(card.ply, [...sofar, answer.san].filter(Boolean))}
-                    </span>
-                  </p>
-                )}
-
-                {card.from !== 'exercise' && (
-                <p className="text-zinc-400">
-                  You played{' '}
-                  <span className="font-mono text-zinc-200">
-                    {plyLabel(card.ply, card.played)}
-                  </span>
-                  {card.playedTag && isFault(card.playedTag) && (
-                    <span className={`${markColor(card.playedTag)} font-mono`}>
-                      {' '}
-                      {card.playedTag}
-                    </span>
-                  )}
-                  .
-                </p>
-                )}
-
-                {writtenLines.length > 0 ? (
-                  <div className="flex flex-col gap-1">
-                    <span className="text-xs uppercase tracking-wide text-zinc-500">
-                      {card.from === 'exercise' ? 'Your solution' : 'What you found in review'}
-                    </span>
-                    {writtenLines.map((move, index) => (
-                      <p key={index} className="text-sm">
-                        <span className="font-mono text-emerald-400">
-                          {formatLine(card.ply, move.line)}
-                        </span>
-                        {move.why && <span className="text-zinc-400"> — {move.why}</span>}
-                      </p>
-                    ))}
-                  </div>
-                ) : (
-                  best?.san && (
-                    <p className="text-sm">
-                      <span className="text-xs uppercase tracking-wide text-zinc-500">
-                        Engine
-                      </span>{' '}
-                      <span className="font-mono text-emerald-400">{best.san}</span>
-                    </p>
-                  )
-                )}
-
-                <div className="flex items-baseline gap-2 flex-wrap">
-                  <span className="text-xs uppercase tracking-wide text-zinc-500">
-                    The line
-                  </span>
-                  {solution.length > 0 && (
-                    <span className="font-mono text-sm text-emerald-400">
-                      {formatLine(step.ply, solution)}
-                    </span>
-                  )}
-                  <button
-                    onClick={walkSolution}
-                    disabled={walking}
-                    className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors underline decoration-zinc-700 disabled:opacity-40"
-                  >
-                    {walking
-                      ? 'reading…'
-                      : solution.length === 0
-                        ? 'show solution'
-                        : 'and then?'}
-                  </button>
-                  {solution.length > 0 && !walking && path.length > 0 && (
-                    <button
-                      onClick={() => setPath([])}
-                      className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
-                    >
-                      back to the position
-                    </button>
-                  )}
-                </div>
 
                 {/*
                   The write-up, shown and edited in one place.

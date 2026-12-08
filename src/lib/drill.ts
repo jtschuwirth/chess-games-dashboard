@@ -317,6 +317,12 @@ export interface DrillStep {
   ply: number
   /** The reply's two squares, for the board to mark. Empty on the first step. */
   highlight: string[]
+  /**
+   * Set when the step came from the engine rather than your writing: their best reply,
+   * then the one move that holds. The card says so — "the move you found in review" on a
+   * move nobody wrote down is the card lying about where the question came from.
+   */
+  forced?: boolean
 }
 
 /**
