@@ -76,6 +76,7 @@ export default function DrillReview({
   tagGroups,
   patternTags,
   suggested,
+  startOpen = false,
   onChange,
 }: {
   userId: string
@@ -99,11 +100,13 @@ export default function DrillReview({
    * typing it again is the form asking you to repeat yourself.
    */
   suggested?: string
+  /** Opens on the form rather than the summary, for a screen that exists to edit it. */
+  startOpen?: boolean
   onChange: (review: GameReview | null) => void
 }) {
   const entry = review?.mistakes.find(mistake => mistake.ply === ply) ?? null
 
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(startOpen)
   const [draft, setDraft] = useState<Draft>(() => draftFrom(entry))
   const [tagsOpen, setTagsOpen] = useState(false)
   const [saving, setSaving] = useState(false)

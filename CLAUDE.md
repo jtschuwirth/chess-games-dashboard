@@ -730,6 +730,15 @@ src/
   to two characters is noise where the move, the square and the evaluation are still the
   point — and a hidden grid item still costs its gap, so the track goes with it.
 
+- **A mistake's write-up is edited from its row.** Opening the game to fix a sentence is a
+  page change for a line of text, so every row of the mistakes list ends in a ✎ — blue
+  where the move is already written up — opening `MistakeEditDialog`: the position before
+  the move and the drill's own write-up form (`DrillReview`, opened on the form with
+  `startOpen`). One form, so an entry written here, in a drill or on the game are the same
+  entry; it saves that one entry with `saveReviewEntry`, as the drill does. The dialog
+  reads the game as it stands now rather than as the row was when it opened, so a save
+  shows at once and a second save builds on the first.
+
 - **The list is most-recent-first, and that holds inside a game as well as between them.**
   It sorted games newest first and the moves within a game ascending, which is two sorts
   facing opposite ways: move 31 was played after move 12, so under one rule it comes

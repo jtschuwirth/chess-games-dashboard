@@ -20,7 +20,9 @@ import {
   writeFilters,
   type Filters,
 } from '@/lib/dashboard-filters'
-import { getGames, getOpenings, getPatterns } from '@/lib/firestore'
+import { getGames, getOpenings, getPatterns, getTagGroups } from '@/lib/firestore'
+import MistakeEditDialog from '@/components/MistakeEditDialog'
+import type { TagGroup } from '@/lib/tags'
 import { withFrom } from '@/lib/nav'
 import {
   NO_MISTAKE_FILTER,
@@ -120,6 +122,10 @@ function MistakesBody({ userId }: { userId: string }) {
   /** The four this page adds. They are not in the query string the game view reads. */
   const [mistakeFilter, setMistakeFilter] = useState<MistakeFilter>(NO_MISTAKE_FILTER)
   const [limit, setLimit] = useState(PAGE_SIZE)
+  /** The tag vocabulary, which the write-up form offers. */
+  const [vocabulary, setVocabulary] = useState<TagGroup[]>([])
+  /** The move whose write-up is open in the dialog. */
+  const [editing, setEditing] = useState<MistakeRow | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -139,8 +145,10 @@ function MistakesBody({ userId }: { userId: string }) {
         getGames(userId, options),
         getOpenings(userId, options),
         getPatterns(userId, options),
+        getTagGroups(userId),
       ])
-        .then(([loadedGames, loadedOpenings, loadedPatterns]) => {
+        .then(([loadedGames, loadedOpenings, loadedPatterns, loadedTags]) => {
+          setVocabulary(loadedTags)
           setGames(loadedGames)
           setOpenings(loadedOpenings)
           setPatterns(loadedPatterns)
@@ -212,6 +220,12 @@ function MistakesBody({ userId }: { userId: string }) {
   const read = useMemo(() => readCount(rows), [rows])
 
   const search = useMemo(() => writeFilters(filters), [filters])
+  /* the row being edited, over the game as it stands now, so a save shows straight away */
+  const editingRow = useMemo(() => {
+    if (!editing) return null
+    const game = (games ?? []).find(entry => entry.id === editing.game.id) ?? editing.game
+    return { ...editing, game }
+  }, [editing, games])
 
   if (loadError) return <LoadError message={loadError} onRetry={() => load()} />
   if (!games) return <Spinner />
@@ -292,8 +306,8 @@ function MistakesBody({ userId }: { userId: string }) {
             {/* flush in the panel, like the other wide tables */}
             <div className="-mx-5 flex flex-col divide-y divide-zinc-800/70">
               {rows.slice(0, limit).map(row => (
+                <div key={`${row.game.id}:${row.ply}`} className="flex items-center hover:bg-zinc-800/50 transition-colors">
                 <Link
-                  key={`${row.game.id}:${row.ply}`}
                   href={withFrom(`/games/${row.game.id}${search}`, '/mistakes')}
                   /*
                     A flex row with a fixed-width cluster on the left rather than a grid:
@@ -307,7 +321,7 @@ function MistakesBody({ userId }: { userId: string }) {
                     are the row. Who you were playing and when are how you find the game
                     again afterwards, so they go right, small, and out of the way.
                   */
-                  className="flex items-center gap-3 px-5 py-2 hover:bg-zinc-800/50 transition-colors"
+                  className="flex-1 min-w-0 flex items-center gap-3 pl-5 pr-2 py-2"
                 >
                   <PieceIcon piece={row.piece} color={row.game.color} />
 
@@ -361,6 +375,23 @@ function MistakesBody({ userId }: { userId: string }) {
                     </span>
                   </span>
                 </Link>
+                {/* outside the link: editing the write-up is not opening the game */}
+                <button
+                  type="button"
+                  onClick={() => setEditing(row)}
+                  title={row.reviewed || row.starred ? 'Edit the write-up' : 'Write it up'}
+                  aria-label={`Edit the write-up of ${row.san}`}
+                  className={`shrink-0 mr-3 w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors ${
+                    row.reviewed
+                      ? 'border-sky-500/40 text-sky-300 hover:border-sky-400'
+                      : 'border-zinc-800 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200'
+                  }`}
+                >
+                  <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M4 20h4L19 9l-4-4L4 16z" />
+                  </svg>
+                </button>
+                </div>
               ))}
             </div>
 
@@ -375,6 +406,20 @@ function MistakesBody({ userId }: { userId: string }) {
           </>
         )}
       </Panel>
+      <MistakeEditDialog
+        userId={userId}
+        row={editingRow}
+        tagGroups={vocabulary}
+        patternTags={patternTagList}
+        onClose={() => setEditing(null)}
+        onReviewed={(gameId, review) =>
+          setGames(prev =>
+            (prev ?? []).map(game =>
+              game.id === gameId ? ({ ...game, review: review ?? undefined } as GameRecord) : game,
+            ),
+          )
+        }
+      />
     </>
   )
 }
