@@ -145,7 +145,7 @@ export function hasReview(game: GameRecord): boolean {
   const review = game.review
   if (!review) return false
   return (
-    review.mistakes.length > 0 ||
+    writtenMistakes(review).length > 0 ||
     review.notes.trim().length > 0 ||
     moveNotesOf(review).length > 0
   )
@@ -226,6 +226,29 @@ export function noteHasContent(note: MoveNote): boolean {
  * out: the engine's objection stands, but there is nothing to practise, and counting
  * it would inflate whatever tag happens to sit on it.
  */
+/**
+ * A move starred and nothing else: a star says *meet this again* and needs no write-up,
+ * so an entry carrying only that is complete. It is not a review — the game does not read
+ * as looked at, and `from my reviews` does not deal it — only `from my starred moves` does.
+ */
+export function isStarOnly(mistake: ReviewedMistake): boolean {
+  return (
+    mistake.starred === true &&
+    !mistake.unreasonable &&
+    !mistake.intent?.trim() &&
+    !mistake.cause.trim() &&
+    !mistake.signal.trim() &&
+    mistake.tags.length === 0 &&
+    betterMovesOf(mistake).length === 0 &&
+    repeatsOf(mistake).length === 0
+  )
+}
+
+/** The entries that are a write-up, star-only ones left out. */
+export function writtenMistakes(review: GameReview | undefined): ReviewedMistake[] {
+  return (review?.mistakes ?? []).filter(mistake => !isStarOnly(mistake))
+}
+
 export function trainableMistakes(review: GameReview | undefined): ReviewedMistake[] {
   return (review?.mistakes ?? []).filter(mistake => !mistake.unreasonable)
 }
@@ -247,7 +270,7 @@ export function repeatsOf(mistake: ReviewedMistake): MistakeRepeat[] {
  */
 export function reviewedPlies(review: GameReview | undefined): Set<number> {
   const plies = new Set<number>()
-  for (const mistake of review?.mistakes ?? []) {
+  for (const mistake of writtenMistakes(review)) {
     plies.add(mistake.ply)
     for (const repeat of repeatsOf(mistake)) plies.add(repeat.ply)
   }
@@ -502,7 +525,7 @@ export function candidateMoves(analysis: StoredAnalysis | undefined): MistakeCan
  * adds a row to the database that says nothing.
  */
 export function missingFrom(mistake: ReviewedMistake): string | null {
-  if (mistake.unreasonable) return null
+  if (mistake.unreasonable || isStarOnly(mistake)) return null
   if (mistake.cause.trim().length === 0) return 'say why it is a mistake'
   if (mistake.tags.length === 0) return 'add at least one tag'
   return null

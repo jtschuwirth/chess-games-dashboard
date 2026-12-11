@@ -3,7 +3,14 @@ import { DEFAULT_FILTERS, type Filters } from './dashboard-filters'
 import { isDrillable, toPlay } from './exercise'
 import { mainLine } from './movetree'
 import { commentedNodes, lineTree } from './pattern'
-import { betterMovesOf, firstMoveOf, isFault, playableMoves, trainableMistakes } from './review'
+import {
+  betterMovesOf,
+  firstMoveOf,
+  isFault,
+  isStarOnly,
+  playableMoves,
+  trainableMistakes,
+} from './review'
 import { ARCS, arcOf, shapeOf, type Arc } from './shape'
 import { STANDINGS, holdsFrom, standingOf, type Standing } from './verdict'
 import { settings } from './settings'
@@ -229,7 +236,7 @@ export function buildDrillCards(games: GameRecord[], source: DrillSource): Drill
 
     const plies =
       source === 'reviewed'
-        ? [...reviewed.keys()]
+        ? [...reviewed.values()].filter(mistake => !isStarOnly(mistake)).map(mistake => mistake.ply)
         : source === 'starred'
           ? [...reviewed.values()].filter(mistake => mistake.starred).map(mistake => mistake.ply)
           : [

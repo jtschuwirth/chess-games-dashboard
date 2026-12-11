@@ -1429,9 +1429,16 @@ src/
   last entry off here is precisely how a document of three empty fields would otherwise
   come to read as a game that had been looked at.
 
-  **The star needs an entry to live on**, since it is a field on one, so it appears only
-  once something is written and the button that writes it is beside it. It saves on the
-  press, like a sheet's.
+  **A star needs no write-up.** It is a field on an entry, and it used to appear only once
+  something was written — so marking a position worth meeting again cost the four
+  questions and a tag. A move starred with nothing else on it is an entry of its own
+  (`isStarOnly`), and `missingFrom` lets it through. It is **not a review**:
+  `writtenMistakes` leaves it out of `hasReview`, the move list's reviewed marks and the
+  `from my reviews` deal, so starring a move does not make a game read as looked at or
+  take it off the review queue. In the drill the star sits beside *Write this one up* and
+  saves on the press; taking it off a star-only entry removes the entry rather than
+  leaving an empty one. In the review form, the star on an entry with nothing else written
+  is enough for Save.
 
 - **What is written is laid over the games, never into them.** Writing a review back into
   the page's `games` would rebuild the deal: a write-up is what puts a position in the

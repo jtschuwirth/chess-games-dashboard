@@ -5,7 +5,7 @@ import StarToggle from '@/components/StarToggle'
 import TagPicker from '@/components/TagPicker'
 import { parseLine } from '@/lib/board'
 import { saveReviewEntry } from '@/lib/firestore'
-import { betterMovesOf, missingFrom, proposedHasContent } from '@/lib/review'
+import { betterMovesOf, isStarOnly, missingFrom, proposedHasContent } from '@/lib/review'
 import { tagName, type TagGroup } from '@/lib/tags'
 import type { GameReview, ProposedMove, ReviewedMistake } from '@/types/chess'
 
@@ -167,15 +167,22 @@ export default function DrillReview({
   }
 
   /**
-   * The star writes on the press, like a sheet's.
+   * The star writes on the press, like a sheet's, and needs nothing else written.
    *
-   * It is a field on the entry rather than a document of its own, so there has to be an
-   * entry to carry it — which is why it only shows once there is one. Offering it on a
-   * position with nothing written would be offering a control that could only answer
-   * "write this up first", and the button that does that is right beside it.
+   * It is a field on an entry, so on a move with none it writes an entry carrying the star
+   * alone (`isStarOnly`), and taking the star off such an entry removes it rather than
+   * leaving an empty write-up behind.
    */
   async function star() {
-    if (!entry || saving) return
+    if (saving) return
+    if (!entry) {
+      await write(toEntry({ ...draftFrom(null), starred: true }))
+      return
+    }
+    if (isStarOnly(entry)) {
+      await write(null)
+      return
+    }
     const next = { ...entry }
     if (entry.starred) delete next.starred
     else next.starred = true
@@ -334,9 +341,12 @@ export default function DrillReview({
     )
   }
 
+  // a star alone is not a write-up, so the move still offers to be written up
+  const written = entry !== null && !isStarOnly(entry)
+
   return (
     <div className="flex flex-col gap-2 border-t border-zinc-800 pt-3">
-      {entry && (
+      {written && (
         <div className="flex flex-col gap-1 text-sm">
           {entry.intent && (
             <p className="text-zinc-400">
@@ -369,7 +379,7 @@ export default function DrillReview({
       )}
 
       <div className="flex items-center gap-3 flex-wrap text-xs">
-        {entry ? (
+        {written ? (
           <>
             <StarToggle
               on={entry.starred === true}
@@ -389,15 +399,23 @@ export default function DrillReview({
             </button>
           </>
         ) : (
-          <button
-            onClick={() => {
-              setDraft(draftFrom(null))
-              setOpen(true)
-            }}
-            className="text-zinc-500 hover:text-zinc-200 transition-colors"
-          >
-            + Write this one up
-          </button>
+          <>
+            <StarToggle
+              on={entry?.starred === true}
+              onToggle={star}
+              label="Worth meeting again — drilled on its own under “from my starred moves”"
+              size="w-3.5 h-3.5"
+            />
+            <button
+              onClick={() => {
+                setDraft(draftFrom(entry))
+                setOpen(true)
+              }}
+              className="text-zinc-500 hover:text-zinc-200 transition-colors"
+            >
+              + Write this one up
+            </button>
+          </>
         )}
         {saving && <span className="text-zinc-600">saving…</span>}
         {error && <span className="text-red-400">{error}</span>}
