@@ -267,6 +267,18 @@ export default function DrillCardView({
   const [stepIndex, setStepIndex] = useState(0)
   /** What you have played so far this card, for the board's own record of it. */
   const [sequence, setSequence] = useState<Answer[]>([])
+  /**
+   * **A miss asks before it tells.** Getting it wrong used to put the whole answer on
+   * screen at once, which spends the position: there is no second look at it once the
+   * engine's move is printed under the board. So a miss shows what went wrong and asks —
+   * show the answer, or try again — and the answer opens only on the press.
+   */
+  const [revealed, setRevealed] = useState(false)
+  /**
+   * A second go at a card already counted. The first attempt is the honest one and it
+   * is on the record; a retry is practice, so neither a find nor a second miss is saved.
+   */
+  const [retry, setRetry] = useState(false)
 
   const step = steps[stepIndex]
   const fen = step.fen
@@ -619,7 +631,24 @@ export default function DrillCardView({
     .flatMap((entry, index) => [sequence[index]?.san ?? entry.expected, steps[index + 1].reply ?? ''])
     .filter(Boolean)
 
+  /** Back to the position you were asked about, for a go that is not recorded. */
+  function tryAgain() {
+    setAnswer(null)
+    setSequence([])
+    setSteps([openingStep(card)])
+    setStepIndex(0)
+    setTree(null)
+    setPath([])
+    setAnswerPath([])
+    setSolutionPath([])
+    setInput('')
+    setError(null)
+    setRevealed(false)
+    setRetry(true)
+  }
+
   async function finish(correct: boolean) {
+    if (retry) return
     const stat = recordAttempt(card.stat, correct, Date.now())
     onAnswered(stat, correct)
     try {
@@ -672,6 +701,9 @@ export default function DrillCardView({
                   : 'Found it.',
             tone: sequence.some(entry => entry.verdict === 'holds') ? 'ok' : 'good',
           }
+  /** A miss keeps the answer back until it is asked for; anything else shows it. */
+  const held = outcome?.tone === 'bad' && !revealed
+
   /** The engine's first choice where the card started, for the comparison below. */
   const startBest = sequence[0]?.best ?? answer?.best ?? null
 
@@ -873,6 +905,11 @@ export default function DrillCardView({
                         {outcome.title}
                       </span>
                       <span className="text-xs text-zinc-400 truncate">{outcome.detail}</span>
+                      {retry && (
+                        <span className="text-xs text-zinc-600 shrink-0" title="The first attempt is the one on the record">
+                          · not counted
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -934,6 +971,27 @@ export default function DrillCardView({
                 </div>
               )}
 
+              {held ? (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    onClick={() => setRevealed(true)}
+                    autoFocus
+                    className="px-4 py-2 text-sm font-medium bg-emerald-400 text-emerald-950 rounded-lg hover:bg-emerald-300 transition-colors"
+                  >
+                    Show answer
+                  </button>
+                  <button
+                    onClick={tryAgain}
+                    title="Back to the position. This go is not counted, right or wrong."
+                    className="px-4 py-2 text-sm font-medium border border-zinc-700 text-zinc-200 rounded-lg hover:border-zinc-500 transition-colors"
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : (
+              <>
+              <div className={`border rounded-lg px-3 py-3 flex flex-col gap-3 ${TONE.good.box}`}>
+              <span className={`font-semibold text-sm ${TONE.good.text}`}>Answer</span>
               {/*
                 The comparison, as one aligned grid: what the game had, what is on file, and
                 the engine's line on demand. Each label was its own loose line before, in a
@@ -1034,6 +1092,9 @@ export default function DrillCardView({
                   </>
                 )}
 
+              </div>
+              </div>
+              <div className="flex flex-col gap-2 text-sm">
                 {/*
                   The write-up, shown and edited in one place.
                   
@@ -1061,11 +1122,13 @@ export default function DrillCardView({
                   />
                 )}
               </div>
+              </>
+              )}
 
               <div className="flex items-center gap-3 flex-wrap">
                 <button
                   onClick={onNext}
-                  autoFocus
+                  autoFocus={!held}
                   className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors"
                 >
                   Next position

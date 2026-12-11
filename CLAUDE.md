@@ -1305,6 +1305,15 @@ src/
   preload still running would put four searches in front of the one that judges your
   move — which is the one you are waiting for.
 
+- **A miss asks before it tells.** Getting a position wrong used to put the whole answer
+  on screen — the engine's pick, the line, the write-up — which spends the position: once
+  the move is printed there is no second look. Now a miss shows the red box and their
+  reply on the board, and two buttons. **Show answer** opens the answer in a green box.
+  **Try again** puts the position back for another go that is **not recorded**, right or
+  wrong: the first attempt is the honest one and it is already on the record, so a retry
+  is practice (`retry` makes `finish` write nothing, and the banner says *not counted*).
+  A find, a hold and *I can't find it* still show the answer at once — those asked for it.
+
 - **A move that went wrong keeps its place, and they answer it.** The board went back to
   the position you were asked about, which is the one thing that cannot show you what was
   wrong with what you played. Now the tree opens on your move with their best reply on
