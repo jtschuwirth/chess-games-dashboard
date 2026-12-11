@@ -1700,8 +1700,12 @@ src/
   in the one thing a PGN round trip preserves. A cursor whose moves no longer exist —
   the PGN was edited under it — falls back to where the line opens rather than throwing.
 
-  The game view does not have this: it keeps the edited tree in state rather than
-  round-tripping it through a PGN, so its ids survive and a path of them is safe there.
+  **The game view needed the same, and it believed it did not.** It keeps an edited tree
+  in state, so its ids survive an *edit* — but saving the review or the lines replaces the
+  game, and `gameTree` builds the tree again with fresh ids. A path of the old ones
+  pointed at nothing, and the board went back to move one after every save. It holds the
+  moves now too (`movedSans`), read back with `pathOfLine` against whichever tree is in
+  force; a move that just grew a new tree is read against that one.
 
 - **The long pickers are folded until asked for.** The openings list is every line you
   have saved — sixty-odd — and most write-ups are tied to none, so it was the tallest

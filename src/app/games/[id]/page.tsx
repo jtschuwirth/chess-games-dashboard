@@ -12,7 +12,9 @@ import {
   mainPath,
   nodeAt,
   nodesAlong,
+  pathOfLine,
   playAt,
+  sansAlong,
   toPgn,
   treeChanged,
   type MoveTree,
@@ -160,11 +162,14 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
   const [missing, setMissing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   /**
-   * Index of the last move played on the board, -1 for the starting position, or null
-   * until you move it yourself — which is what lets the board open on the move worth
-   * looking at without jumping back there every time the game is saved.
+   * Where you moved the board to, as the moves leading there, or null until you move it
+   * yourself — which is what lets the board open on the move worth looking at.
+   *
+   * Moves rather than node ids, because saving the review or the lines replaces the game
+   * and the tree is rebuilt with fresh ids: a path of the old ids pointed at nothing and
+   * the board fell back to the start. Moves survive the rebuild.
    */
-  const [moved, setMoved] = useState<Path | null>(null)
+  const [movedSans, setMovedSans] = useState<string[] | null>(null)
   /** A move double-clicked in the list, for the review to ask what to write about it. */
   const [asked, setAsked] = useState<number | null>(null)
   const [flipped, setFlipped] = useState(false)
@@ -281,6 +286,15 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
     [moveTree, openingPly],
   )
 
+  /** A path read against `tree` — the current one unless a move just grew a new one. */
+  const setMoved = useCallback(
+    (next: Path, tree: MoveTree = moveTree) => setMovedSans(sansAlong(tree, next)),
+    [moveTree],
+  )
+  const moved = useMemo(
+    () => (movedSans ? pathOfLine(moveTree, movedSans) : null),
+    [moveTree, movedSans],
+  )
   const path = moved ?? openingPath
   const onLine = useMemo(
     () => mainPath(moveTree, path.length).join('/') === path.join('/'),
@@ -316,7 +330,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
       const next = children[0]
       if (next) setMoved([...path, next.id])
     },
-    [moveTree, path],
+    [moveTree, path, setMoved],
   )
 
   /** Arrow keys step through the game, unless you are typing in the review. */
@@ -336,7 +350,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
 
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [step, replay.plies.length, moveTree])
+  }, [step, replay.plies.length, moveTree, setMoved])
 
   /**
    * Seconds spent on each ply, both sides, where the game carries clock readings.
@@ -744,7 +758,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
             onPlay={move => {
               const played = playAt(moveTree, path, move)
               if (!played) return
-              setMoved(played.path)
+              setMoved(played.path, played.tree)
               if (played.added) setEdited({ gameId: game.id, tree: played.tree })
             }}
           />
