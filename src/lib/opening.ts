@@ -519,8 +519,24 @@ export interface SubvariationRow {
   transposed: number
 }
 
-/** The deepest saved line a game reached inside the selection, as its tree path. */
+/**
+ * The deepest saved line a game played into inside the selection, as its tree path —
+ * or, when it played into none, the deepest it transposed into. A game that played 3.Nf3
+ * and later wandered into a sibling branch belongs to 3.Nf3, which is where its move
+ * order put it; filing it at the sibling split one line's games across two rows.
+ */
 function deepestInside(
+  nodes: OpeningNode[],
+  selection: OpeningNode[],
+  arrivals: Arrival[],
+): OpeningNode[] | null {
+  return (
+    deepestOf(nodes, selection, arrivals.filter(arrival => arrival.played)) ??
+    deepestOf(nodes, selection, arrivals)
+  )
+}
+
+function deepestOf(
   nodes: OpeningNode[],
   selection: OpeningNode[],
   arrivals: Arrival[],

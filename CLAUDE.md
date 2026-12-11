@@ -3520,6 +3520,13 @@ src/
   order inside it was −52 over twenty-three. Walking up from the leaves names that line
   and folds the one-offs.
 
+  **A game is placed at the deepest line it played into**, and only where it played into
+  none under the selection at the deepest it transposed into. Deepest-anywhere split the
+  six 3.Nf3 games of a QGD slice: two of them later wandered into Three Knights, a
+  sibling branch, so neither side reached five and the whole slice folded into QGD. The
+  move order is what put a game in a line; where it drifted afterwards is a count on the
+  row. It moved 247 of 1,696 routed games when it landed.
+
   **A game is placed by the line it ended in, not by the move order that got it there.**
   The second version keyed rows by route, which split one Catalan sub-variation into an
   English row and a Queen's Gambit row; by tree path they are one row until the

@@ -46,4 +46,13 @@ describe('rating by sub-variation', () => {
     expect(named.scandi).toBeUndefined()
     expect(few).toHaveLength(3)
   })
+
+  it('keeps a game at the line it played into, not a sibling it transposed into', () => {
+    // 4 play into the Advance; 1 more plays it and then transposes into the Panov
+    const wandered = games(1, panov, caro, advance, exchange)
+    wandered[0].arrivals[2].played = false
+    wandered[0].arrivals[3].played = false
+    const { rows } = groupBySubvariation(tree, [], [...games(4, advance, caro), ...wandered])
+    expect(rows.map(row => [row.chain.at(-1)!.opening.id, row.gameIds.length])).toEqual([['advance', 5]])
+  })
 })
