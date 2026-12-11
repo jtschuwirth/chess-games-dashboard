@@ -173,11 +173,6 @@ export function moveStepChanged(a: NewMoveStep, b: NewMoveStep): boolean {
   return JSON.stringify(moveStepBody(a)) !== JSON.stringify(moveStepBody(b))
 }
 
-/** Whether a step says anything, which is what the save button asks. */
-export function moveStepHasContent(step: NewMoveStep): boolean {
-  return step.title.trim().length > 0 || step.prompt.trim().length > 0
-}
-
 /**
  * A stored step in the shape the code expects, or nothing.
  *
@@ -251,11 +246,6 @@ export function stepGroups(steps: MoveStep[]): { name: string; steps: MoveStep[]
 /** What a step is called, falling back to something rather than to nothing. */
 export function stepTitle(step: MoveStep): string {
   return step.title.trim() || MOVE_STEP_KIND[step.kind].label
-}
-
-/** The gate of the loop: the first `gate` step, or nothing where you have written none. */
-export function gateStep(steps: MoveStep[]): MoveStep | null {
-  return sortSteps(steps).find(step => step.kind === 'gate') ?? null
 }
 
 /**
@@ -473,10 +463,6 @@ export function techniqueSummary(
     .join(' · ')
 }
 
-export function isFailureId(steps: MoveStep[], raw: string): raw is MoveFailureId {
-  return (failureIds(steps) as string[]).includes(raw)
-}
-
 /**
  * Whether a filing says a step of the loop failed.
  *
@@ -636,22 +622,6 @@ export function withCalculation(log: MoveLog, stepId: MoveStepId, lines: CalcLin
   const next: MoveLog = { ...log, calculations }
   if (Object.keys(calculations).length === 0) delete next.calculations
   return next
-}
-
-/** How many lines a calculation holds, sub-variations included, and how many were ruled out. */
-export function calcCounts(lines: CalcLine[]): { lines: number; rejected: number; holds: number } {
-  const counts = { lines: 0, rejected: 0, holds: 0 }
-  const walk = (list: CalcLine[]) => {
-    for (const line of list) {
-      if (!calcLineHasContent(line)) continue
-      counts.lines += 1
-      if (line.verdict === 'rejected') counts.rejected += 1
-      if (line.verdict === 'holds') counts.holds += 1
-      walk(line.children ?? [])
-    }
-  }
-  walk(lines)
-  return counts
 }
 
 /** Stored lines in the shape the code expects; a line saying nothing at all is dropped. */
@@ -825,20 +795,6 @@ export function uploadFrom(game: DailyGame): SyncedGame {
 }
 
 /* ------------------------------------------------------------ stored shapes */
-
-/**
- * A stored filing, or nothing where the loop no longer holds the step it names.
- *
- * Nothing rather than the string, so the move reads as unfiled rather than as a row the
- * tally cannot count — the rule an unknown shape filter already follows. There is no
- * forward reading of a renamed step, and there does not need to be: a step's id is minted
- * once and survives every rewording, which is the whole reason it is a document rather
- * than a word in a table.
- */
-export function readFailure(steps: MoveStep[], raw: unknown): MoveFailureId | null {
-  if (typeof raw !== 'string') return null
-  return isFailureId(steps, raw) ? raw : null
-}
 
 /**
  * A stored log in the shape the code expects.

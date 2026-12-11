@@ -454,19 +454,6 @@ export function resolveDay(day: PlanDay, template: PlanTask[]): PlanDay {
   return { ...day, tasks: template.map(blankTask) }
 }
 
-/** The plan with every day of it resolved, for the readers that measure the whole thing. */
-export function resolvePlan(plan: StudyPlan): StudyPlan {
-  if (!plan.template) return plan
-
-  return {
-    ...plan,
-    weeks: plan.weeks.map(week => ({
-      ...week,
-      days: week.days.map((day, index) => resolveDay(day, templateFor(plan, index))),
-    })),
-  }
-}
-
 /** A task is finished when every one of it is. */
 export function taskComplete(task: PlanTask): boolean {
   return task.target > 0 && task.done >= task.target

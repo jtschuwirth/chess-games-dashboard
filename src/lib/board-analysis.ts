@@ -7,8 +7,8 @@
  * and a model game. Every board in the app reads this one store, so there is one answer
  * and no screen can disagree with another about it.
  *
- * `localStorage` and a module-level listener set, the shape `setEngineMode` already
- * takes — read through `useSyncExternalStore` with a server snapshot of the default, so
+ * `localStorage` and a module-level listener set, the shape the folded panels already
+ * take — read through `useSyncExternalStore` with a server snapshot of the default, so
  * nothing flashes and nothing sets state in an effect.
  */
 

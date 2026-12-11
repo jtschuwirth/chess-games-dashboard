@@ -178,11 +178,6 @@ export function playMove(fen: string, input: string): PlayedMove | null {
   return null
 }
 
-/** The SAN for a legal move, otherwise null. */
-export function normalizeSan(fen: string, input: string): string | null {
-  return playMove(fen, input)?.san ?? null
-}
-
 /** The engine speaks UCI ("e2e4"); the move list speaks SAN. */
 export function sanFromUci(fen: string, uci: string): string | null {
   const from = uci.slice(0, 2)

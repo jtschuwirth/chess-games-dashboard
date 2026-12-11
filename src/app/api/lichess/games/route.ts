@@ -1,8 +1,13 @@
 import { NextResponse } from 'next/server'
+import { requireUser } from '@/lib/api-auth'
 import { fetchLichessGames } from '@/lib/providers/lichess'
 import { ProviderError, parseSyncParams } from '@/lib/providers/shared'
 
 export async function GET(request: Request) {
+  // signed in only, or the deployment is an open proxy spending its quota on strangers
+  const who = await requireUser(request)
+  if ('error' in who) return who.error
+
   try {
     const { username, max, timeClasses } = parseSyncParams(request.url)
     const { games, warnings } = await fetchLichessGames(username, max, timeClasses)

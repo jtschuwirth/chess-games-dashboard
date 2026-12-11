@@ -85,20 +85,6 @@ export interface GameCriteria {
   maxRating: number | null
 }
 
-export const ALL_GAMES: GameCriteria = {
-  timeControls: [],
-  source: 'both',
-  endedIn: null,
-  mistakes: null,
-  shape: null,
-  reviewed: null,
-  tag: null,
-  color: 'both',
-  since: 'all',
-  minRating: null,
-  maxRating: null,
-}
-
 /**
  * The one place that decides whether a game is in scope, so the dashboard and the
  * export endpoint can never drift apart. Games with no recorded rating survive a

@@ -304,21 +304,6 @@ export function commentAt(line: PatternLine, ply: number): string {
   return line.comments?.[String(ply)] ?? ''
 }
 
-/**
- * The line with one comment written, or cleared when the text is emptied.
- *
- * Clearing removes the key rather than storing an empty string, so a comment deleted
- * does not keep its marker on the move strip.
- */
-export function withComment(line: PatternLine, ply: number, text: string): PatternLine {
-  const comments = { ...(line.comments ?? {}) }
-
-  if (text.trim().length === 0) delete comments[String(ply)]
-  else comments[String(ply)] = text
-
-  return { ...line, comments }
-}
-
 /** The plies carrying a comment, so the move strip can mark where there is something to read. */
 export function commentedPlies(line: PatternLine): Set<number> {
   return new Set(
@@ -617,11 +602,6 @@ export function timesTagged(games: GameRecord[], pattern: PatternRecord): number
       total + trainableMistakes(game.review).filter(mistake => mistake.tags.includes(tag)).length,
     0,
   )
-}
-
-/** Patterns keyed by their tag, for turning a tag back into the thing it points at. */
-export function patternsByTag(patterns: PatternRecord[]): Map<string, PatternRecord> {
-  return new Map(patterns.map(pattern => [patternTag(pattern), pattern]))
 }
 
 /* ----------------------------------------------------------------- the tree */

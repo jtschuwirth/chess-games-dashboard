@@ -50,10 +50,6 @@ export const TRACKED_POOLS: TrackedPool[] = [
   },
 ]
 
-export function poolById(id: string): TrackedPool | undefined {
-  return TRACKED_POOLS.find(pool => pool.id === id)
-}
-
 /** `{ '2026-10-04': { 'chesscom:rapid': 1624 } }` — only days that had a game. */
 export type RatingHistory = Record<string, Record<string, number>>
 

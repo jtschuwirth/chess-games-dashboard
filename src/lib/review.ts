@@ -222,23 +222,6 @@ export function noteHasContent(note: MoveNote): boolean {
 }
 
 /**
- * The tags your notes carry, de-duplicated within the game.
- *
- * Deliberately separate from `tagsOf`, which feeds the Mistake database and the tag
- * filter. The same word means two opposite things in the two places — `hanging piece`
- * on a mistake is one you missed, on a note it is one you spotted — and folding them
- * into one count would make every figure in that table mean "times this came up",
- * which is not what anyone reads it as.
- */
-export function noteTagsOf(game: GameRecord): string[] {
-  const tags = new Set<string>()
-  for (const note of moveNotesOf(game.review)) {
-    for (const tag of note.tags) tags.add(tag)
-  }
-  return [...tags]
-}
-
-/**
  * The entries that describe a trainable pattern. A move marked unreasonable is left
  * out: the engine's objection stands, but there is nothing to practise, and counting
  * it would inflate whatever tag happens to sit on it.

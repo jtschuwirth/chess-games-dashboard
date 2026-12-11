@@ -179,7 +179,7 @@ export function failureTally(
   rows: FailureCount[]
   /** Moves filed as nothing the loop would have caught. */
   unavoidable: number
-  /** Moves the engine marked that nobody has filed yet. */
+  /** Moves filed under anything, a step the loop no longer holds included. */
   filed: number
 } {
   const counts = new Map<MoveFailureId, number>()

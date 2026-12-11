@@ -1,8 +1,9 @@
 import { MATE_SCORE, type Candidate, type Candidates } from './engine-protocol'
 
 /**
- * Stockfish running in the Node process behind `/api/engine`, so a phone can have a
- * position analysed without doing the work itself.
+ * Stockfish under Node, for the analysis skill's precompute script — a local, one search
+ * at a time runner. There is no engine route: the app itself only ever runs the engine
+ * in the browser.
  *
  * The same lite single-threaded build the browser uses, driven through the module's
  * `listener` hook — not `print`, which this build never calls, and which cost an hour
@@ -47,12 +48,8 @@ async function findWasm(): Promise<string> {
 }
 
 /**
- * Long enough that a slow cold start is not mistaken for a hung search, and short enough
- * that the route gives up before the platform does — `maxDuration` there is 60 too.
- *
- * A caller that is not a serverless function can ask for longer, and the precompute
- * runner does: a MultiPV search on a dense middlegame starts from a cleared hash and can
- * take minutes, which is fine on a desktop and is not a hang.
+ * The default before a search counts as hung. The precompute runner asks for longer: a
+ * MultiPV search on a dense middlegame starts from a cleared hash and can take minutes.
  */
 const SEARCH_TIMEOUT = 60_000
 

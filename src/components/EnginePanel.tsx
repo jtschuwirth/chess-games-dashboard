@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 import { placeOf, useAnalysisQueue } from '@/components/AnalyseButton'
-import EngineModeToggle from '@/components/EngineMode'
 import { Spinner } from '@/components/PageShell'
 import { formatDuration } from '@/lib/clocks'
 import { ENGINE_DEPTH, giftsFrom } from '@/lib/analysis'
@@ -221,10 +220,11 @@ export default function EnginePanel({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-3 flex-wrap border-t border-zinc-800 pt-3">
-        <EngineModeToggle />
-        {game.annotatedPgn && <CopyPgn pgn={game.annotatedPgn} />}
-      </div>
+      {game.annotatedPgn && (
+        <div className="flex justify-end border-t border-zinc-800 pt-3">
+          <CopyPgn pgn={game.annotatedPgn} />
+        </div>
+      )}
     </section>
   )
 }

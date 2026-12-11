@@ -31,16 +31,6 @@ export const RANK_LABEL: Record<IdeaRank, string> = {
   alternative: 'Alternative plans',
 }
 
-export const CITATION_LABEL: Record<StudyCitation['shows'], string> = {
-  well: 'played it',
-  badly: 'went wrong here',
-}
-
-export const CITATION_BADGE: Record<StudyCitation['shows'], string> = {
-  well: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  badly: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-}
-
 /** A study with nothing in it. A function, so no two callers share one set of arrays. */
 export function emptyStudy(): OpeningStudy {
   return { ideas: [], links: [], alsoReaches: [] }

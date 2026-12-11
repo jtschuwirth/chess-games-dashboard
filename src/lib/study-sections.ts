@@ -26,7 +26,6 @@ import type {
   NewStudySectionTemplate,
   PatternLine,
   StudyIdea,
-  StudyLink,
   StudyRef,
   StudySection,
   StudySectionKind,
@@ -586,9 +585,4 @@ export function emptySectionIdea(side?: Color, rank?: IdeaRank): StudyIdea {
   if (side) idea.side = side
   if (rank) idea.rank = rank
   return idea
-}
-
-/** Every link one section holds, which is what a `links` section edits. */
-export function sectionLinks(section: StudySection): StudyLink[] {
-  return section.links ?? []
 }

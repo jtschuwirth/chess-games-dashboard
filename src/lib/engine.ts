@@ -6,10 +6,6 @@
  *
  * Requests are queued rather than rejected when the engine is busy, because
  * analysing a set of games means thousands of sequential positions.
- *
- * The same positions can be sent to `/api/engine` instead — see `setEngineMode`. That
- * exists for phones, where doing the work locally is slow and the browser suspends the
- * tab the moment you look away.
  */
 import {
   MATE_SCORE,
@@ -24,11 +20,6 @@ const WORKER_PATH = '/stockfish-19-lite-single.js'
 export { MATE_SCORE, bestOf }
 export type { Candidate, Candidates, Evaluation }
 
-/** Where the work happens. */
-export type EngineMode = 'browser' | 'server'
-
-const MODE_KEY = 'engine-mode'
-
 interface Job {
   fen: string
   depth: number
@@ -40,8 +31,7 @@ interface Job {
    * Called as the search deepens, with everything known so far.
    *
    * It is what lets a board say `depth 14` and climb rather than sitting blank for a
-   * second and a half, and what makes an eval bar move. Only the browser engine has it:
-   * the service answers once, when it is done.
+   * second and a half, and what makes an eval bar move.
    */
   onProgress?: (candidates: Candidates) => void
   /**
@@ -50,19 +40,6 @@ interface Job {
    * `stop` is posted so it ends at once and its answer is neither cached nor delivered.
    */
   cancelled?: boolean
-}
-
-/**
- * The signed-in user's token, so the service can tell it is us. Imported lazily to keep
- * the auth bundle out of anything that only wants an evaluation.
- */
-async function idToken(): Promise<string | null> {
-  try {
-    const { auth } = await import('./firebase')
-    return (await auth.currentUser?.getIdToken()) ?? null
-  } catch {
-    return null
-  }
 }
 
 let worker: Worker | null = null
@@ -247,65 +224,8 @@ export function initEngine(): Promise<void> {
 }
 
 /**
- * Which engine answers. The browser's is free and private; the server's exists for
- * phones, where the local one is slow and the tab gets suspended the moment you switch
- * app. It is remembered per device, since that is what the choice is really about.
- */
-let mode: EngineMode = 'browser'
-const modeListeners = new Set<() => void>()
-
-/** Lets a control follow the choice without owning it — see `useSyncExternalStore`. */
-export function subscribeEngineMode(listener: () => void): () => void {
-  modeListeners.add(listener)
-  return () => modeListeners.delete(listener)
-}
-
-export function setEngineMode(next: EngineMode): void {
-  mode = next
-  try {
-    window.localStorage.setItem(MODE_KEY, next)
-  } catch {
-    // private window, or storage blocked: the choice just will not outlive the tab
-  }
-  if (next === 'server') terminateEngine()
-  for (const listener of modeListeners) listener()
-}
-
-export function getEngineMode(): EngineMode {
-  if (typeof window === 'undefined') return 'browser'
-
-  try {
-    const stored = window.localStorage.getItem(MODE_KEY)
-    if (stored === 'server' || stored === 'browser') mode = stored
-  } catch {
-    // fall through to whatever is in memory
-  }
-  return mode
-}
-
-/** Asks `/api/engine`, which runs the same build with the same contract. */
-async function searchOnServer(fen: string, depth: number, count: number): Promise<Candidates> {
-  const token = await idToken()
-  const response = await fetch('/api/engine', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ fen, depth, multipv: count }),
-  })
-
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}))
-    throw new Error(body.error ?? `The engine service answered ${response.status}.`)
-  }
-
-  return (await response.json()) as Candidates
-}
-
-/**
  * Queued, so callers can request thousands of positions without coordinating, and
- * cached by position so the two engines share one answer for the same question.
+ * cached by position so the same question is never asked twice.
  */
 export async function analyzeLines(
   fen: string,
@@ -343,16 +263,6 @@ export function search(
   // a search that asked for more lines also answers a request for fewer
   if (cached && cached.asked >= count) {
     return { promise: Promise.resolve(cached.result), cancel: () => {} }
-  }
-
-  if (getEngineMode() === 'server') {
-    let dropped = false
-    const promise = searchOnServer(fen, depth, count).then(result => {
-      if (dropped) throw new Error('Search called off')
-      cache.set(key, { asked: count, result })
-      return result
-    })
-    return { promise, cancel: () => { dropped = true } }
   }
 
   const job: Job = {
@@ -396,11 +306,6 @@ export function search(
 /** One position, one answer — what every caller but the second pass wants. */
 export async function analyzePosition(fen: string, depth: number): Promise<Evaluation> {
   return bestOf(await analyzeLines(fen, depth))
-}
-
-/** Positions repeat heavily across games of the same opening, so this saves real time. */
-export function cachedPositions(): number {
-  return cache.size
 }
 
 export function terminateEngine(): void {

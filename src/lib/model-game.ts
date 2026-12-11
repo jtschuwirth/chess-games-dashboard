@@ -108,16 +108,6 @@ export function modelGameMeta(game: ModelGame | NewModelGame): string {
     .join(' · ')
 }
 
-/** Whether there is anything worth storing, which is what the save button asks. */
-export function modelGameHasContent(game: NewModelGame): boolean {
-  return (
-    game.white.trim().length > 0 ||
-    game.black.trim().length > 0 ||
-    game.line.moves.length > 0 ||
-    game.description.trim().length > 0
-  )
-}
-
 /**
  * How a ply reads as a move — `11…cxd5`, or `move 11` where there is no move there.
  *

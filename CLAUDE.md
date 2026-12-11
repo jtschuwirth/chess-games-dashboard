@@ -226,7 +226,6 @@ src/
 │   └── api/
 │       ├── chesscom/games/route.ts
 │       ├── lichess/games/route.ts
-│       ├── engine/route.ts     # server-side Stockfish, Firebase token gated
 │       └── export/route.ts     # read-only JSON export, API-key gated
 ├── components/                 # PageShell, SyncPanel, OpeningForm, StatBlockCard,
 │                               # AnalyseButton,
@@ -235,7 +234,7 @@ src/
 │                               # MoveList, ReviewEditor, ReviewPanel, DrillCard,
 │                               # MoveTreeBoard, MoveNoteCard, ProposedMoves, TagPicker,
 │                               # PatternStudy, ExerciseCard, FilterPanel, MistakeHeatmap,
-│                               # EnginePanel, EngineMode, PatternForm, TagGroupsPanel,
+│                               # EnginePanel, PatternForm, TagGroupsPanel,
 │                               # StudyIdeaList, StudyIdeaRow, StudyLinks, LinkPicker,
 │                               # StudyComposer, StudySectionCard, DragHandle,
 │                               # TagVocabularyEditor, TagPills,
@@ -265,7 +264,7 @@ src/
 │   ├── clocks.ts               # per-move time, timeout KPI, phases, mistakes by phase
 │   ├── engine.ts               # Stockfish 19 lite in a worker, queued, FEN-cached
 │   ├── engine-protocol.ts      # what an evaluation is, shared by both engines
-│   ├── server-engine.ts        # the same engine under Node, behind /api/engine
+│   ├── server-engine.ts        # the same engine under Node, for the skill's precompute
 │   ├── analysis.ts             # move classification and the annotated PGN
 │   ├── analysis-queue.ts       # one first pass at a time, wherever it was started from
 │   ├── bands.ts                # standings, falls, severities — the bottom of the analysis
@@ -370,23 +369,14 @@ src/
   than approximate: an inaccuracy is a move that stayed in its band. `marks` on the account
   says which severities reach a screen, a count and a review, and defaults to `?` and `??`,
   which is what the app has always shown.
-- **The engine runs in the browser by default, and on the server on request.** `setEngineMode`
-  picks, per device, and `analyzePosition` hides which one answered — the four callers never know.
-  Browser is the default because it is free; the server exists for phones, where the local engine
-  is slow and the tab is suspended as soon as you switch app.
-- **`/api/engine` has three deployment traps, all of which only appear in production.** They are
-  worth knowing because each cost a build-and-run to find:
-  1. `firebase-admin/auth` cannot be loaded at all — jwks-rsa 4.1.0 declares jose 6 and then
-     `require`s it from CommonJS. So the token is checked against Google's `accounts:lookup`
-     with the public web API key, which is what that key is for, and verified tokens are cached
-     for five minutes so a game's eighty requests cost one round trip.
-  2. `require.resolve` does not survive the bundler. Anything derived from `createRequire` has
-     `.resolve` rewritten to return a module id, so the wasm path came back as the number 4626
-     and the engine died with `4626.replace is not a function`. `findWasm` probes real paths
-     instead and names what it tried when it fails.
-  3. The package ships two 99 MB builds, and tracing them took one function to 306 MB against
-     Vercel's 250 MB ceiling — the deploy would have failed on upload. `outputFileTracingExcludes`
-     keeps only the lite single-threaded build, at 3.5 MB.
+- **The engine runs in the browser, and only there.** There was an `/api/engine` route and a
+  per-device switch to send positions to it, for phones. It went, unused: one Stockfish per
+  server process read its output through a single shared listener, so two requests at once
+  could each be answered with the other's position. `lib/server-engine.ts` stays only for
+  the analysis skill's local precompute script, which searches one position at a time.
+  `firebase-admin/auth` still cannot be loaded at all — jwks-rsa 4.1.0 declares jose 6 and
+  then `require`s it from CommonJS — so tokens are checked against Google's
+  `accounts:lookup` with the public web API key, which is what that key is for.
 - **The engine runs in the browser**, Stockfish 19 lite single-threaded in a worker, copied to
   `/public` on postinstall and gitignored. Single-threaded is deliberate: the multi-threaded build
   needs cross-origin isolation headers. Lite is equally deliberate: the full build ships a 99 MB
@@ -655,8 +645,8 @@ src/
   this page had been breaking. The counts are still computed, because they decide which
   chips have nothing behind them and what the tooltip says, and a check asserts the promise
   is kept: with the queen filter on, the `??` chip counts 103 and pressing it delivers 103.
-  They are simply not drawn. `moveTotals` stays as well — it is what the analysis scripts
-  read, and it is where the 4.5%-against-14.3% reading came from.
+  They are simply not drawn. `moveTotals`, which counted the denominators, went with them
+  — nothing read it any more.
 
 - **A chip is already a pill, so the thing inside it must not be.** The **Where you stood**
   chips put `STANDING_BADGE` inside one: two borders around a word of 10px uppercase, and on
@@ -784,8 +774,8 @@ src/
 
   **It cost nothing to find, which is the point.** The first pass evaluates *every* one of
   your moves, not only the ones it ends up marking, so `analysis.moves` already holds the
-  93% where nothing went wrong — the denominator was on disk the whole time. `moveTotals`
-  is one pass over the same games the rows come from, bucketing by the same three keys.
+  93% where nothing went wrong — the denominator was on disk the whole time. It was
+  one pass over the same games the rows come from, bucketing by the same three keys.
   Same habit as `materialByPly` and the SAN parse: the answer was already there.
 
   **It is counted over the same games as the rows, deliberately, and not by
@@ -1198,8 +1188,8 @@ src/
   because the question it answers — do I want to be told — is about how you work rather
   than about where you are, so turning it on over a drill position leaves it on over a
   pattern's example and a model game. `lib/board-analysis.ts` is the store, read through
-  `useSyncExternalStore` with a server snapshot of the default, the shape `setEngineMode`
-  and the folded panels already take.
+  `useSyncExternalStore` with a server snapshot of the default, the shape the folded panels
+  already take.
 
   **Text and no arrows.** An arrow tells you where to look before you have looked, and
   every drill in this app is built on the opposite bargain — so the lines are written out
@@ -3563,18 +3553,11 @@ src/
   read time rather than stored, because syncs arrive newest-first and a game's predecessor often
   lands in a later sync.
 - **One token check for every route, and it is the only one.** `lib/api-auth.ts` holds it:
-  `requireUser` for a signed-in caller, `requireAdmin` for the deployment's owner, sharing one
-  verified-token cache. A second copy would be a second place to be subtly wrong, and would not
-  share the cache — which is what makes it affordable, since a game's analysis is eighty requests
-  carrying the same token. It checks tokens against Google's `accounts:lookup` rather than
-  firebase-admin, for the loading reason documented under `/api/engine`.
-- **Server-side analysis is for the owner, not for anyone signed in.** `/api/engine` is the one
-  endpoint that burns real CPU per request — a game is eighty positions at depth 21 — so every
-  account that can reach it can spend the deployment's compute, and signing in is free. `ADMIN_IDS`
-  is a comma-separated list of uids, read on the server only: deliberately not `NEXT_PUBLIC_`, so
-  the browser bundle never carries it and the client is never the thing deciding. Empty means
-  nobody, and the route refuses rather than opening up. Everyone else still has the engine — it
-  runs in their own browser, which is the default anyway.
+  `requireUser`, with one verified-token cache. The sync routes and the export all ask it —
+  the sync routes too, because an open one is a proxy for anybody to spend the deployment's
+  function time and the provider's patience with our User-Agent on. A second copy would be
+  a second place to be subtly wrong. It checks tokens against Google's `accounts:lookup`
+  rather than firebase-admin, for the loading reason under the engine note above.
 - **The export authenticates as you and returns your data.** It was a shared `EXPORT_API_KEY` plus
   an `EXPORT_UID` naming whose data to hand over: two things to configure, one secret that could
   leak everything, and a design that could only ever serve one person. Now it takes the Firebase ID
@@ -4323,8 +4306,8 @@ src/
   split and is what makes any of this safe: a move filed under a step keeps its filing
   through every rewording, and a count is only comparable across months if the thing
   counted stays the same thing. A filing naming a step you have since removed reads as
-  *a step the loop no longer has* rather than vanishing, and `readFailure` drops it from
-  the tally rather than inventing a row for it.
+  *a step the loop no longer has* rather than vanishing, and the tally has no row for it,
+  since its rows are the steps the loop holds; it still counts towards `filed`.
 
   **There is no legacy shape to read forward**, because there was nothing to read it
   forward *to*: the stored steps are the vocabulary now, so a log written against the old
@@ -4596,6 +4579,7 @@ and the second is *Read N more* on the dashboard, and both are the user's to run
 yarn dev
 yarn build
 yarn lint
+yarn test   # vitest: src/**/*.test.ts, the rules that have broken before
 ```
 
 ## Removed on purpose

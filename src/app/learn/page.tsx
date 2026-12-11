@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import Chip from '@/components/Chip'
 import DrillCardView from '@/components/DrillCard'
-import EngineModeToggle from '@/components/EngineMode'
 import FilterPanel, { FilterGroup, FilterRow } from '@/components/FilterPanel'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import { terminateEngine } from '@/lib/engine'
@@ -559,13 +558,7 @@ function LearnBody({ userId }: { userId: string }) {
               </>
             )}
 
-            {/*
-              Where the engine runs is a property of the deal rather than of the page:
-              a phone's tab is suspended the moment you switch app, which is the whole
-              reason the server mode exists, and it is read here beside what it reads.
-            */}
-            <FilterRow label="Engine" title="Where the search runs — your own browser, or the server">
-              <EngineModeToggle />
+            <FilterRow label="From" title="Where these positions come from">
               {!fromGuides(source) ? (
                 <Link
                   href={`/dashboard${writeFilters(filters)}`}

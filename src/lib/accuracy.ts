@@ -17,11 +17,6 @@ export function isComparable(game: GameRecord): boolean {
   return game.analysis !== undefined && !isStale(game)
 }
 
-/** How many games in a slice the engine has looked at closely enough to count. */
-export function comparableGames(games: GameRecord[]): GameRecord[] {
-  return games.filter(isComparable)
-}
-
 /**
  * The window an evaluation is squeezed into before a loss is measured.
  *

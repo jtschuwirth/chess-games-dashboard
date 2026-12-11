@@ -1,7 +1,7 @@
 /**
- * What an engine answers with, shared by the one in the browser and the one behind
- * `/api/engine`. Kept apart from both so the server can import it without dragging in
- * Worker code, and the browser without dragging in Node.
+ * What an engine answers with, shared by the one in the browser and the Node one the
+ * analysis skill's precompute script drives. Kept apart from both so neither drags in
+ * the other's Worker or Node code.
  */
 
 /** A forced mate is worth more than any material count; clamp it so arithmetic still works. */

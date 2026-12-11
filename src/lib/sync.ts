@@ -1,3 +1,4 @@
+import { auth } from './firebase'
 import type { ProviderResponse, ProviderSource, TimeClass } from '@/types/chess'
 
 const ENDPOINT: Record<ProviderSource, string> = {
@@ -17,7 +18,10 @@ export async function fetchProviderGames(
     timeClasses: timeClasses.join(','),
   })
 
-  const response = await fetch(`${ENDPOINT[source]}?${params}`)
+  const token = await auth.currentUser?.getIdToken()
+  const response = await fetch(`${ENDPOINT[source]}?${params}`, {
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  })
   const body = await response.json()
 
   if (!response.ok) {

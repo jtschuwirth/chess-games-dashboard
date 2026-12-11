@@ -235,8 +235,12 @@ function getConfig(userId: string): Promise<AccountConfig> {
   const cached = configCache.get(userId)
   if (cached) return cached
 
+  /*
+    A failed read is not cached as "the defaults": the tag editor would then show the seed
+    list, and saving it would write the seed over the real vocabulary. The error reaches
+    the page's own LoadError, and the next read tries again.
+  */
   const loading = getProfileDoc(userId)
-    .catch(() => null)
     .then(data => {
       const raw = (data ?? {}) as { analysis?: Partial<AnalysisSettings>; tags?: unknown }
       return { analysis: normalizeSettings(raw.analysis), tags: normalizeTagGroups(raw.tags) }
@@ -246,6 +250,7 @@ function getConfig(userId: string): Promise<AccountConfig> {
       applyTagGroups(loaded.tags)
       return loaded
     })
+  loading.catch(() => configCache.delete(userId))
 
   configCache.set(userId, loading)
   return loading
@@ -356,7 +361,14 @@ export async function saveGames(userId: string, games: SyncedGame[]): Promise<Sa
   for (let i = 0; i < records.length; i += BATCH_LIMIT) {
     const batch = writeBatch(db)
     for (const game of records.slice(i, i + BATCH_LIMIT)) {
-      const { id, ...rest } = game
+      const { id, ...all } = game
+      // a re-pasted upload whose PGN names no clock must not wipe the one set on it by hand
+      const keepClock = game.source === 'upload' && !game.timeControl && existing.has(id)
+      const rest: Partial<typeof all> = { ...all }
+      if (keepClock) {
+        delete rest.timeControl
+        delete rest.timeClass
+      }
       batch.set(
         doc(db, 'users', userId, 'games', id),
         { ...rest, syncedAt: serverTimestamp() },
@@ -376,7 +388,7 @@ export async function saveGames(userId: string, games: SyncedGame[]): Promise<Sa
   try {
     const all = await getGames(userId)
     const stored = await getRatingHistory(userId)
-    await saveRatingHistory(userId, mergeHistory(stored, closingRatings(all)))
+    await saveRatingHistory(userId, mergeHistory(stored, closingRatings(all)), stored)
   } catch {
     // a sync that stored its games has done its job; the history catches up next time
   }
@@ -1041,9 +1053,14 @@ export async function getRatingHistory(
   )
 }
 
-/** Writes only the years that changed, which after a sync is usually one. */
-export async function saveRatingHistory(userId: string, history: RatingHistory): Promise<void> {
-  const years = splitByYear(history)
+/** Writes only the years that changed from `previous`, which after a sync is usually one. */
+export async function saveRatingHistory(
+  userId: string,
+  history: RatingHistory,
+  previous: RatingHistory = {},
+): Promise<void> {
+  const same = (day: string) => JSON.stringify(history[day]) === JSON.stringify(previous[day])
+  const years = splitByYear(history).filter(year => !Object.keys(year.days).every(same))
   if (years.length === 0) return
 
   const batch = writeBatch(db)

@@ -2,7 +2,10 @@ import { NextResponse } from 'next/server'
 import { deny, requireUser } from '@/lib/api-auth'
 import { getAdminDb } from '@/lib/firebase-admin'
 import { buildExport } from '@/lib/export'
-import { isSinceKey, matchesCriteria, type GameCriteria, type SinceKey } from '@/lib/game-filters'
+import { matchesCriteria } from '@/lib/game-filters'
+import { readFilters } from '@/lib/dashboard-filters'
+import { normalizeAnalysis } from '@/lib/analysis'
+import { applySettings, normalizeSettings } from '@/lib/settings'
 import { normalizeOpening } from '@/lib/opening'
 import { applyTagGroups, normalizeTagGroups } from '@/lib/tags'
 import type { GameRecord, OpeningLine, UserProfile } from '@/types/chess'
@@ -31,36 +34,9 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams
   const limit = Number(params.get('limit') ?? DEFAULT_GAME_LIMIT)
 
-  const rating = (key: string) => {
-    const value = Number(params.get(key))
-    return Number.isFinite(value) && value > 0 ? Math.round(value) : null
-  }
-
-  const since = params.get('since')
-  const color = params.get('color')
-  const source = params.get('source')
-  const review = params.get('review')
-  const criteria: GameCriteria = {
-    source: source === 'chesscom' || source === 'lichess' ? source : 'both',
-    endedIn: params.get('phase') || null,
-    // `arc:held` or `name:a clean win`; an unknown value is simply no filter
-    shape: params.get('shape') || null,
-    mistakes: (['blunder', 'mistake', 'clean', 'analysed', 'unanalysed'] as const).includes(
-      params.get('mistakes') as 'blunder',
-    )
-      ? (params.get('mistakes') as 'blunder')
-      : null,
-    reviewed: review === 'yes' || review === 'no' ? review : null,
-    tag: params.get('tag') || null,
-    color: color === 'white' || color === 'black' ? color : 'both',
-    timeControls: (params.get('tc') ?? '')
-      .split(',')
-      .map(value => value.trim())
-      .filter(value => /^\d+\+\d+$/.test(value)),
-    since: since && isSinceKey(since) ? (since as SinceKey) : 'all',
-    minRating: rating('minElo'),
-    maxRating: rating('maxElo'),
-  }
+  // the dashboard's own reader, so a link copied off the dashboard is the same slice here;
+  // the opening it carries is ignored, since the export breaks down by every line
+  const criteria = readFilters(params)
 
   const options = {
     includeGames: params.get('games') !== '0',
@@ -89,6 +65,10 @@ export async function GET(request: Request) {
      * document is already in hand, so it costs nothing.
      */
     applyTagGroups(normalizeTagGroups(data.tags))
+    // and its analysis settings, for the same reason: the marks, the counts and the phases
+    // are derived from them, as `getGames` derives them in the browser
+    const thresholds = normalizeSettings(data.analysis)
+    applySettings(thresholds)
     const profile: UserProfile = {
       chesscomUsername: data.chesscomUsername ?? null,
       lichessUsername: data.lichessUsername ?? null,
@@ -97,7 +77,12 @@ export async function GET(request: Request) {
 
     const now = new Date()
     const games = gamesSnap.docs
-      .map(doc => ({ ...doc.data(), id: doc.id }) as GameRecord)
+      .map(doc => {
+        const game = { ...doc.data(), id: doc.id } as GameRecord
+        return game.analysis
+          ? { ...game, analysis: normalizeAnalysis(game.analysis, thresholds) }
+          : game
+      })
       .filter(game => matchesCriteria(game, criteria, now))
     // through the normaliser, like the client read: `keys` is derived there, and an
     // opening that arrives here as a bare cast matches nothing at all

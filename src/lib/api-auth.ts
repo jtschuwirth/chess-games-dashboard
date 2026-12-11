@@ -13,10 +13,9 @@ const LOOKUP = 'https://identitytoolkit.googleapis.com/v1/accounts:lookup'
 /**
  * Tokens already checked, against when they expire and who they belong to.
  *
- * A single game's analysis is eighty requests carrying the same token, and asking Google
- * to re-check it eighty times would add a round trip to every position for nothing. Five
- * minutes is well inside the hour a Firebase token lasts, so a revoked session stops
- * working quickly.
+ * A sync and an export each carry the same token, and asking Google to re-check it every
+ * time would add a round trip for nothing. Five minutes is well inside the hour a
+ * Firebase token lasts, so a revoked session stops working quickly.
  */
 const verified = new Map<string, { uid: string; until: number }>()
 
@@ -71,28 +70,6 @@ export async function uidForToken(token: string): Promise<string | null> {
 }
 
 /**
- * The accounts allowed to spend this deployment's own resources.
- *
- * `ADMIN_IDS` is a comma-separated list of Firebase uids and is deliberately not
- * `NEXT_PUBLIC_`: it is read on the server only, so the browser bundle never carries it
- * and the client cannot be the thing that decides.
- */
-export function adminIds(): string[] {
-  return (process.env.ADMIN_IDS ?? '')
-    .split(',')
-    .map(id => id.trim())
-    .filter(id => id.length > 0)
-}
-
-export function isAdmin(uid: string): boolean {
-  return adminIds().includes(uid)
-}
-
-export interface Caller {
-  uid: string
-}
-
-/**
  * The signed-in caller, or a response to return instead.
  *
  * Routes read as `const who = await requireUser(request); if ('error' in who) return
@@ -114,20 +91,4 @@ export async function requireUser(
 
   if (!uid) return { error: deny('That sign-in was not accepted.', 401) }
   return { uid }
-}
-
-/** The signed-in caller, refused unless they are listed in `ADMIN_IDS`. */
-export async function requireAdmin(
-  request: Request,
-): Promise<{ uid: string } | { error: NextResponse }> {
-  const who = await requireUser(request)
-  if ('error' in who) return who
-
-  if (adminIds().length === 0) {
-    return { error: deny('No administrators are configured on this deployment.', 503) }
-  }
-  if (!isAdmin(who.uid)) {
-    return { error: deny('This is restricted to the deployment owner.', 403) }
-  }
-  return who
 }

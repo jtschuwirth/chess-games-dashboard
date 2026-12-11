@@ -152,9 +152,6 @@ export function readTags(raw: unknown): string[] {
 /** Enough for any vocabulary worth reading, and a ceiling on the document's size. */
 export const MAX_STUDY_TAGS = 120
 
-/** What a tag on a study that the vocabulary does not offer is filed under. */
-export const UNFILED_STUDY_TAG = 'Not in your vocabulary'
-
 /**
  * An id for a tag you have just added.
  *

@@ -60,11 +60,6 @@ export function breadthOf(holds: number, looked: number, config = settings()): B
   return holds >= Math.min(looked, config.lines) ? 'stable' : 'tight'
 }
 
-/** Your material minus theirs, in pawns, in a position. */
-export function materialBalance(fen: string, you: 'white' | 'black'): number {
-  return materialEdge(fen, you).pawns
-}
-
 /** The figurines, solid-black only — one colour renders the same in every font. */
 const GLYPH: Record<string, string> = { q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
 
@@ -674,11 +669,6 @@ export function verdictsOf(game: GameRecord, config = settings()): Record<string
       ]
     }),
   )
-}
-
-export function verdictAt(game: GameRecord, ply: number): MoveVerdict | null {
-  const found = verdictsOf(game)[String(ply)]
-  return found && !found.dismissed ? found : null
 }
 
 /** What is left to judge: marked moves with no verdict, dismissed or otherwise. */
