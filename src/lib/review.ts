@@ -526,6 +526,10 @@ export function candidateMoves(analysis: StoredAnalysis | undefined): MistakeCan
  */
 export function missingFrom(mistake: ReviewedMistake): string | null {
   if (mistake.unreasonable || isStarOnly(mistake)) return null
+  // tags and nothing written is a complete entry too: filing a move needs no essay
+  const written =
+    mistake.intent?.trim() || mistake.cause.trim() || mistake.signal.trim() || betterMovesOf(mistake).length > 0
+  if (!written && mistake.tags.length > 0) return null
   if (mistake.cause.trim().length === 0) return 'say why it is a mistake'
   if (mistake.tags.length === 0) return 'add at least one tag'
   return null

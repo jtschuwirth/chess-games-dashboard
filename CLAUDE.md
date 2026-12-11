@@ -1533,6 +1533,13 @@ src/
   leaving an empty one. In the review form, the star on an entry with nothing else written
   is enough for Save.
 
+  **Tags need no write-up either.** An entry carrying tags and nothing written — no
+  intent, cause, signal or line — saves as it is: filing a move under `fork` is a
+  judgement in its own right, and the cause was only ever required so a written entry
+  would say why. Unlike a star it **is** a review: the tags are what the Mistake database
+  counts and the moves filter narrows by, so a tagged move reads as looked at. Once
+  anything is written beside the tags, the cause is asked for again.
+
 - **What is written is laid over the games, never into them.** Writing a review back into
   the page's `games` would rebuild the deal: a write-up is what puts a position in the
   `reviewed` source, so the queue would gain or lose a card and every later one would
