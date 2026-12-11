@@ -37,7 +37,7 @@ import { normalizeStudyRecord, studyRecordBody } from './studies'
 import { normalizeStudyTags, studyTagsBody, type StudyTag } from './study-tags'
 import { normalizeSectionTemplate, sectionTemplateBody } from './study-sections'
 import { modelGameBody, normalizeModelGame } from './model-game'
-import { isUnnamed } from './upload'
+import { isUnnamed, type UploadPatch } from './upload'
 import {
   closingRatings,
   joinYears,
@@ -74,7 +74,6 @@ import type {
   StudyRecord,
   StudySectionTemplate,
   SyncedGame,
-  TimeClass,
   UserProfile,
 } from '@/types/chess'
 
@@ -427,70 +426,20 @@ export async function saveAnalysis(
  * a single extra read: the games are already loaded.
  */
 /**
- * The clock an uploaded game was played at, set by hand.
- *
- * A pasted PGN often carries no `TimeControl` header — a game off a board, one out of a
- * book, a position a friend sent — so it arrives with no control at all and falls out of
- * every clock reading and out of the Control row, which is derived from the controls the
- * games actually carry. There is nothing to look it up from, so the only place the answer
- * exists is you.
- *
- * `timeClass` goes with it rather than being derived later, because it is stored on every
- * game by both providers and a game carrying one without the other would be the only
- * document in the collection where the two could disagree.
- *
- * Only the two fields: a `merge` write, so the analysis, the review and the drills on that
- * game are untouched.
+ * An uploaded game's own facts — the day, the round, who it was against, the ratings, the
+ * result, the clock — as the Edit form on its page hands them over, in one `merge` write
+ * so the analysis, the review and the drills on it are untouched. `uploadPatch` builds it;
+ * a cleared round or rating change is a `deleteField`, never a stored null.
  */
-export async function setGameControl(
-  userId: string,
-  gameId: string,
-  timeControl: string,
-  timeClass: TimeClass,
-): Promise<void> {
+export async function updateUpload(userId: string, gameId: string, patch: UploadPatch): Promise<void> {
+  const { round, ratingChange, ...rest } = patch
   await setDoc(
     doc(db, 'users', userId, 'games', gameId),
-    { timeControl, timeClass },
-    { merge: true },
-  )
-}
-
-/**
- * The round an uploaded game was played in, and the time that puts it in order with the
- * day's others (`roundTime`). Null clears the round with a `deleteField`.
- */
-export async function setGameRound(
-  userId: string,
-  gameId: string,
-  round: number | null,
-  playedAt: number,
-): Promise<void> {
-  await setDoc(
-    doc(db, 'users', userId, 'games', gameId),
-    { round: round === null ? deleteField() : round, playedAt },
-    { merge: true },
-  )
-}
-
-/** Who an uploaded game was against, for a PGN that said `?`. Only the one field. */
-export async function setGameOpponent(userId: string, gameId: string, opponent: string): Promise<void> {
-  await setDoc(doc(db, 'users', userId, 'games', gameId), { opponent }, { merge: true })
-}
-
-/**
- * What an uploaded game did to your rating, which only you can know — an over-the-board
- * game's rating change is on a federation's list, not in its PGN. Null clears it, and is
- * a `deleteField` rather than a stored null, so an upload nobody filled in carries
- * nothing at all.
- */
-export async function setGameRatingChange(
-  userId: string,
-  gameId: string,
-  delta: number | null,
-): Promise<void> {
-  await setDoc(
-    doc(db, 'users', userId, 'games', gameId),
-    { ratingChange: delta === null ? deleteField() : delta },
+    {
+      ...rest,
+      round: round === null ? deleteField() : round,
+      ratingChange: ratingChange === null ? deleteField() : ratingChange,
+    },
     { merge: true },
   )
 }

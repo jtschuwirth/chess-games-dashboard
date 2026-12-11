@@ -3195,7 +3195,7 @@ src/
 
 - **An upload's opponent and round are yours to correct, in the table and after.** A
   study chapter often names a player `?`, and a game against `?` cannot be found again
-  in a list, so the opponent is a box in the import table and on the game's page, and
+  in a list, so the opponent is a box in the import table and in the game's Edit form, and
   the uploads list flags `no name` in amber the way it flags `no clock`. `isUnnamed` is
   the one test for it — `?`, empty, or the colour `parseUpload` fell back to.
 
@@ -3239,15 +3239,18 @@ src/
   a game is the whole of adding it, and it appears on every screen that draws the filter
   panel at once.
 
-  **It is the dashboard's Control row, not a control of its own.** The first version was
-  a box with its own Set button wedged into the facts grid — a new way to pick a clock,
-  on a screen where picking a clock already has one, which is how an app ends up with a
-  bespoke widget per feature. It is `FilterRow` and the same `Chip` the filter panel is
-  made of, listing the clocks your games actually carry off the same `timeControlsIn`,
-  and pressing one is the whole of setting it. The typed box is what chips cannot cover:
-  the row is derived from the games, so until something carries 30+30 there is nothing to
-  press. The facts grid keeps an ordinary `Fact`, reading `no clock` in amber — the same
-  words the uploads list uses for the same absence.
+  **An upload's facts are one form, saved by a button.** They began as four controls
+  that each wrote themselves — the clock on a chip press, the opponent, the round and
+  the rating change on leaving a box — which is the opposite of how everything else here
+  is edited and meant a typo was on the server before you had finished it. `UploadDetails`
+  shows them as facts; **Edit** turns the date, round, opponent, both ratings, the result,
+  the clock and the rating change into one form, and **Save** is one `updateUpload`. The
+  clock keeps the chips of the controls you already play beside a typed box, for one none
+  of your games carries yet. `uploadPatch` is the rule, pure and tested: it names the
+  boxes it cannot read rather than saving around them, a cleared round or rating change
+  becomes a `deleteField`, and a new day or round re-places the game with `roundTime`.
+  The moves and the side are deliberately not in it — the analysis and the review are
+  about your moves in this game, and changing either would leave them describing another.
 
 - **One list of sections, and Back goes where you came from.** Three screens were naming
   the app's own parts: the home page had a table of nine cards, every detail page had its
@@ -3525,8 +3528,8 @@ src/
 - **A game's rating change is stored where a site says it, entered where only you know
   it, and derived where neither.** Lichess reports the exact change and `ratingAfter`
   used to add it to the rating and throw it away; it is kept as `ratingChange` now, so a
-  re-sync backfills it. An uploaded game — mostly over the board — has a box on its
-  page, because a federation's list is not in any PGN. chess.com reports only the
+  re-sync backfills it. An uploaded game — mostly over the board — has a box in its
+  Edit form, because a federation's list is not in any PGN. chess.com reports only the
   rating after, so its change is derived on read by `ratingChanges`: this game's rating
   minus the one before it in the same pool, from `withRatingsBefore`, over **all** the
   games, since the predecessor is usually outside the slice. A lichess game with no

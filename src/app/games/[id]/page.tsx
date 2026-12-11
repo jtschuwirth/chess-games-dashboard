@@ -26,9 +26,8 @@ import OpeningRoute from '@/components/OpeningRoute'
 import StatusTag from '@/components/StatusTag'
 import BackLink from '@/components/BackLink'
 import ColorDot from '@/components/ColorDot'
+import UploadDetails from '@/components/UploadDetails'
 import { readFrom, withFrom } from '@/lib/nav'
-import Chip from '@/components/Chip'
-import { FilterGrid, FilterRow } from '@/components/FilterPanel'
 import { replayGame } from '@/lib/board'
 import {
   alignClocks,
@@ -36,16 +35,14 @@ import {
   formatDuration,
   formatTimeControl,
   longestThinks,
-  parseControlInput,
   thinkPerPly,
-  timeControlsIn,
   type LongThink,
 } from '@/lib/clocks'
 import { opponentMoves } from '@/lib/analysis'
 import { onAnalysed } from '@/lib/analysis-queue'
 import { readFilters, writeFilters } from '@/lib/dashboard-filters'
-import { getGames, getOpenings, getPatterns, getTagGroups, saveVariations, setGameControl, setGameOpponent, setGameRatingChange, setGameRound } from '@/lib/firestore'
-import { formatDelta, parseDeltaInput, ratingChanges } from '@/lib/rating-change'
+import { getGames, getOpenings, getPatterns, getTagGroups, saveVariations } from '@/lib/firestore'
+import { formatDelta, ratingChanges } from '@/lib/rating-change'
 import { buildOpeningTree, openingRoute, routeSteps } from '@/lib/opening'
 import { patternTags } from '@/lib/pattern'
 import { positionKeyMap, scopeGames } from '@/lib/scope'
@@ -57,10 +54,9 @@ import {
   reviewedPlies,
 } from '@/lib/review'
 import { DEFAULT_TAG_GROUPS, type TagGroup } from '@/lib/tags'
-import { isUnnamed, roundOf, roundTime, timeClassOf } from '@/lib/upload'
 import { endingOf } from '@/lib/termination'
 import { COLOR_LABEL, SOURCE_LABEL } from '@/types/chess'
-import type { Color, GameRecord, GameResult, GameReview, OpeningLine, PatternRecord, TimeClass } from '@/types/chess'
+import type { Color, GameRecord, GameResult, GameReview, OpeningLine, PatternRecord } from '@/types/chess'
 
 const RESULT_COLOR: Record<GameResult, string> = {
   win: 'text-emerald-400',
@@ -121,157 +117,11 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 /**
- * The clock an uploaded game was played at, which only you can know.
- *
- * A pasted PGN usually carries no `TimeControl` — a game off a board, one out of a book —
- * so it arrives with no control at all, and a game with none falls out of every clock
- * reading *and* out of the dashboard's Control row, which is built from the controls the
- * games actually carry. There is nothing to look it up from, so this is the only place
- * the answer can come from.
- *
- * **It is the dashboard's Control row, not a control of its own.** The first version was
- * a bespoke box with its own Set button wedged into the facts grid — a new way to pick a
- * clock, on a screen where picking a clock already has one. This is `FilterRow` and the
- * same `Chip` the filter panel is made of, listing the clocks your games actually carry,
- * off the same `timeControlsIn`. Pressing one is the whole of setting it.
- *
- * The box is for the clock you have never played, which is the only case chips cannot
- * cover: the row is derived from the games, so until some game carries 30+30 there is
- * nothing to press. Typed the way it is spoken — `30+30` is thirty minutes and a
- * thirty-second increment — and `parseControlInput` does the conversion the app already
- * does in the other direction. One it cannot read is refused rather than guessed at,
- * since a control nobody meant would put a chip in the filter row that nothing matches.
- *
- * Shown only on an upload. A synced game's clock is what the site reported, and an
- * editable row there would invite correcting a fact rather than supplying a missing one.
+ * What the game did to your rating: the site's figure, or one worked out from the game
+ * before it. An upload's is typed in, in `UploadDetails`.
  */
-/**
- * The tournament round of an uploaded game. Setting it moves the game to its place in
- * the day — `roundTime` — so the lists read a tournament in the order it was played.
- */
-function RoundFact({
-  userId,
-  game,
-  onSet,
-}: {
-  userId: string
-  game: GameRecord
-  onSet: (round: number | null, playedAt: number) => void
-}) {
-  const [error, setError] = useState(false)
-  const [saving, setSaving] = useState(false)
-
-  async function commit(raw: string) {
-    const round = raw.trim() === '' ? null : (roundOf(raw) ?? NaN)
-    if (Number.isNaN(round)) {
-      setError(true)
-      return
-    }
-    if (round === (game.round ?? null)) return
-    const playedAt = roundTime(game.playedAt, round ?? undefined)
-    setSaving(true)
-    try {
-      await setGameRound(userId, game.id, round, playedAt)
-      onSet(round, playedAt)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <div className="flex flex-col">
-      <span className="text-xs uppercase tracking-wide text-zinc-500">Round</span>
-      <input
-        key={`${game.id}:${game.round ?? ''}`}
-        defaultValue={game.round === undefined ? '' : String(game.round)}
-        onChange={() => setError(false)}
-        onBlur={event => commit(event.target.value)}
-        onKeyDown={event => {
-          if (event.key === 'Enter') event.currentTarget.blur()
-        }}
-        disabled={saving}
-        inputMode="numeric"
-        placeholder="—"
-        aria-label="Round"
-        className={`w-16 bg-zinc-950 border rounded-md px-2 py-0.5 text-sm tabular-nums text-zinc-200 outline-none ${
-          error ? 'border-red-500/60' : 'border-zinc-800 focus:border-zinc-600'
-        }`}
-      />
-    </div>
-  )
-}
-
-/**
- * Who an uploaded game was against. A study chapter often says `?`, and a game against
- * `?` is one you cannot find again in a list — so on an upload the name is a box, saved
- * when it is left, the rating change's rule. A synced game's opponent is the site's.
- */
-function OpponentName({
-  userId,
-  game,
-  onSet,
-}: {
-  userId: string
-  game: GameRecord
-  onSet: (opponent: string) => void
-}) {
-  const [saving, setSaving] = useState(false)
-  const unnamed = isUnnamed(game.opponent)
-
-  async function commit(raw: string) {
-    const opponent = raw.trim()
-    if (opponent === '' || opponent === game.opponent) return
-    setSaving(true)
-    try {
-      await setGameOpponent(userId, game.id, opponent)
-      onSet(opponent)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <span className="inline-flex items-center gap-1.5 text-sm text-zinc-100">
-      vs
-      <input
-        key={`${game.id}:${game.opponent}`}
-        defaultValue={unnamed ? '' : game.opponent}
-        onBlur={event => commit(event.target.value)}
-        onKeyDown={event => {
-          if (event.key === 'Enter') event.currentTarget.blur()
-        }}
-        disabled={saving}
-        placeholder="who was it?"
-        aria-label="Opponent"
-        className={`w-44 bg-zinc-950 border rounded-md px-2 py-0.5 text-sm outline-none placeholder:text-zinc-600 ${
-          unnamed ? 'border-amber-700' : 'border-zinc-800 focus:border-zinc-600'
-        }`}
-      />
-      {game.opponentRating ? <span className="text-zinc-400">({game.opponentRating})</span> : null}
-    </span>
-  )
-}
-
-/**
- * What the game did to your rating: the site's figure, one worked out from the game
- * before it, or — on an upload — a box, because the change after an over-the-board game
- * is on a federation's list and in no PGN. Saved when the box is left, like every other
- * typed value here, and cleared by emptying it.
- */
-function RatingFact({
-  userId,
-  game,
-  games,
-  onSet,
-}: {
-  userId: string
-  game: GameRecord
-  games: GameRecord[]
-  onSet: (delta: number | null) => void
-}) {
+function RatingFact({ game, games }: { game: GameRecord; games: GameRecord[] }) {
   const change = useMemo(() => ratingChanges(games).get(game.id), [games, game.id])
-  const [error, setError] = useState(false)
-  const [saving, setSaving] = useState(false)
 
   const tone = !change
     ? 'text-zinc-500'
@@ -281,165 +131,23 @@ function RatingFact({
         ? 'text-red-400'
         : 'text-zinc-300'
 
-  if (game.source !== 'upload') {
-    return (
-      <Fact
-        label="Rating"
-        value={
-          <span
-            className={`tabular-nums ${tone}`}
-            title={
-              change?.origin === 'derived'
-                ? 'Worked out from the rating after the game before it, in the same pool'
-                : undefined
-            }
-          >
-            {game.userRating ?? '—'}
-            {change && ` (${formatDelta(change.delta)})`}
-          </span>
-        }
-      />
-    )
-  }
-
-  async function commit(raw: string) {
-    const delta = parseDeltaInput(raw)
-    if (delta === undefined) {
-      setError(true)
-      return
-    }
-    if (delta === (game.ratingChange ?? null)) return
-    setSaving(true)
-    try {
-      await setGameRatingChange(userId, game.id, delta)
-      onSet(delta)
-    } finally {
-      setSaving(false)
-    }
-  }
-
   return (
-    <div className="flex flex-col">
-      <span
-        className="text-xs uppercase tracking-wide text-zinc-500"
-        title="What this game did to your rating — +8, −12 — for an over-the-board game the site cannot report"
-      >
-        Rating change
-      </span>
-      <input
-        key={`${game.id}:${game.ratingChange ?? ''}`}
-        defaultValue={game.ratingChange === undefined ? '' : formatDelta(game.ratingChange)}
-        onChange={() => setError(false)}
-        onBlur={event => commit(event.target.value)}
-        onKeyDown={event => {
-          if (event.key === 'Enter') event.currentTarget.blur()
-        }}
-        disabled={saving}
-        placeholder="+8"
-        aria-label="Rating change from this game"
-        className={`w-20 bg-zinc-950 border rounded-md px-2 py-0.5 text-sm tabular-nums outline-none transition-colors ${tone} ${
-          error ? 'border-red-500/60' : 'border-zinc-800 focus:border-zinc-600'
-        }`}
-      />
-    </div>
-  )
-}
-
-function ControlRow({
-  userId,
-  game,
-  games,
-  onSet,
-}: {
-  userId: string
-  game: GameRecord
-  /** Every game, for the clocks you already play — the dashboard's own list. */
-  games: GameRecord[]
-  onSet: (timeControl: string, timeClass: TimeClass) => void
-}) {
-  const [typed, setTyped] = useState('')
-  const [typing, setTyping] = useState(false)
-  const [saving, setSaving] = useState<string | null>(null)
-  const [error, setError] = useState(false)
-
-  const controls = useMemo(() => timeControlsIn(games), [games])
-
-  async function set(control: string) {
-    setSaving(control)
-    setError(false)
-    try {
-      const timeClass = timeClassOf(control)
-      await setGameControl(userId, game.id, control, timeClass)
-      onSet(control, timeClass)
-      setTyping(false)
-      setTyped('')
-    } finally {
-      setSaving(null)
-    }
-  }
-
-  function setTypedControl() {
-    const control = parseControlInput(typed)
-    if (!control) {
-      setError(true)
-      return
-    }
-    set(control)
-  }
-
-  return (
-    <FilterGrid>
-      <FilterRow
-        label="Control"
-        title="The clock this game was played at, which a pasted PGN usually does not say"
-      >
-        {controls.map(option => (
-          <Chip
-            key={option.key}
-            active={game.timeControl === option.key}
-            disabled={saving !== null}
-            onClick={() => set(option.key)}
-            title={`${option.games} of your games`}
-          >
-            {saving === option.key ? '…' : option.label}
-          </Chip>
-        ))}
-
-        {typing ? (
-          <>
-            <input
-              value={typed}
-              autoFocus
-              onChange={event => {
-                setTyped(event.target.value)
-                setError(false)
-              }}
-              onKeyDown={event => {
-                if (event.key === 'Enter') setTypedControl()
-                if (event.key === 'Escape') setTyping(false)
-              }}
-              placeholder="30+30"
-              aria-label="A clock you have not played yet"
-              className={`w-20 bg-zinc-950 border rounded-full px-3 py-1 text-xs text-zinc-100 outline-none tabular-nums transition-colors ${
-                error ? 'border-red-500/60' : 'border-zinc-700 focus:border-zinc-500'
-              }`}
-            />
-            <button
-              type="button"
-              onClick={setTypedControl}
-              disabled={saving !== null}
-              className="text-xs text-zinc-500 hover:text-zinc-100 transition-colors disabled:opacity-40"
-            >
-              {saving ? '…' : 'Set'}
-            </button>
-          </>
-        ) : (
-          <Chip active={false} onClick={() => setTyping(true)} title="A clock none of your games carries yet">
-            + another
-          </Chip>
-        )}
-      </FilterRow>
-    </FilterGrid>
+    <Fact
+      label="Rating"
+      value={
+        <span
+          className={`tabular-nums ${tone}`}
+          title={
+            change?.origin === 'derived'
+              ? 'Worked out from the rating after the game before it, in the same pool'
+              : undefined
+          }
+        >
+          {game.userRating ?? '—'}
+          {change && ` (${formatDelta(change.delta)})`}
+        </span>
+      }
+    />
   )
 }
 
@@ -918,22 +626,10 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
             <ColorDot color={game.color} size="w-2.5 h-2.5" />
             {COLOR_LABEL[game.color]}
           </span>
-          {game.source === 'upload' ? (
-            <OpponentName
-              userId={userId}
-              game={game}
-              onSet={opponent =>
-                setGames(current =>
-                  (current ?? []).map(entry => (entry.id === gameId ? { ...entry, opponent } : entry)),
-                )
-              }
-            />
-          ) : (
-            <span className="text-sm text-zinc-100">
-              vs {game.opponent}
-              {game.opponentRating ? ` (${game.opponentRating})` : ''}
-            </span>
-          )}
+          <span className="text-sm text-zinc-100">
+            vs {game.opponent}
+            {game.opponentRating ? ` (${game.opponentRating})` : ''}
+          </span>
           {/* the same component the game list uses, so the two views cannot drift */}
           {hasReview(game) && <StatusTag tone="review">◆ reviewed</StatusTag>}
           {analysed && (
@@ -956,70 +652,37 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
           </a>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <Fact label="Played" value={new Date(game.playedAt).toLocaleDateString()} />
-          <Fact
-            label="Control"
-            value={
-              game.timeControl ? (
-                `${formatTimeControl(game.timeControl)} · ${game.timeClass}`
-              ) : (
-                /* a thing to go and set rather than a blank, as the uploads list says it */
-                <span className="text-amber-400">no clock</span>
-              )
-            }
-          />
-          <Fact label="Ended by" value={endingOf(game)} />
-          {game.source === 'upload' && (
-            <RoundFact
-              userId={userId}
-              game={game}
-              onSet={(round, playedAt) =>
-                setGames(current =>
-                  (current ?? []).map(entry => {
-                    if (entry.id !== gameId) return entry
-                    const next = { ...entry, playedAt }
-                    if (round === null) delete next.round
-                    else next.round = round
-                    return next
-                  }),
-                )
-              }
-            />
-          )}
-          <RatingFact
+        {game.source === 'upload' ? (
+          <UploadDetails
             userId={userId}
             game={game}
             games={games ?? []}
-            onSet={delta =>
+            onSaved={patch =>
+              // the page's own copy, so the readouts below follow without a round trip
               setGames(current =>
                 (current ?? []).map(entry => {
                   if (entry.id !== gameId) return entry
-                  const next = { ...entry }
-                  if (delta === null) delete next.ratingChange
-                  else next.ratingChange = delta
+                  const { round, ratingChange, ...rest } = patch
+                  const next: GameRecord = { ...entry, ...rest }
+                  if (round === null) delete next.round
+                  else next.round = round
+                  if (ratingChange === null) delete next.ratingChange
+                  else next.ratingChange = ratingChange
                   return next
                 }),
               )
             }
           />
-        </div>
-
-        {/* only on a game you brought in: a synced one's clock is what the site reported */}
-        {game.source === 'upload' && (
-          <ControlRow
-            userId={userId}
-            game={game}
-            games={games ?? []}
-            onSet={(timeControl, timeClass) =>
-              // the page's own copy, so the readouts below follow without a round trip
-              setGames(current =>
-                (current ?? []).map(entry =>
-                  entry.id === gameId ? { ...entry, timeControl, timeClass } : entry,
-                ),
-              )
-            }
-          />
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <Fact label="Played" value={new Date(game.playedAt).toLocaleDateString()} />
+            <Fact
+              label="Control"
+              value={game.timeControl ? `${formatTimeControl(game.timeControl)} · ${game.timeClass}` : '—'}
+            />
+            <Fact label="Ended by" value={endingOf(game)} />
+            <RatingFact game={game} games={games ?? []} />
+          </div>
         )}
 
         <div className="text-xs">

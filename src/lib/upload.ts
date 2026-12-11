@@ -1,7 +1,8 @@
 import { Chess } from 'chess.js'
 import { clocksFromPgn, movesFromPgn, readablePgn } from './providers/shared'
-import { timeControlKey } from './clocks'
-import type { Color, GameResult, SyncedGame, TimeClass } from '@/types/chess'
+import { formatTimeControl, parseControlInput, timeControlKey } from './clocks'
+import { formatDelta, parseDeltaInput } from './rating-change'
+import type { Color, GameRecord, GameResult, SyncedGame, TimeClass } from '@/types/chess'
 
 /**
  * Games you brought in yourself: an over-the-board game, a friend's, one from a book.
@@ -287,3 +288,98 @@ export function parseUploads(text: string, options: UploadOptions): UploadResult
 
   return { games, warnings }
 }
+
+/* ------------------------------------------- editing an upload after the fact */
+
+/** The Edit form on an uploaded game's page, as typed. */
+export interface UploadForm {
+  /** `yyyy-mm-dd` */
+  date: string
+  round: string
+  opponent: string
+  opponentRating: string
+  userRating: string
+  result: GameResult
+  /** `90+30`, or empty for no clock */
+  clock: string
+  /** `+8`, `-12`, or empty */
+  ratingChange: string
+}
+
+/** What `updateUpload` writes. A null round or rating change is cleared. */
+export interface UploadPatch {
+  playedAt: number
+  round: number | null
+  opponent: string
+  opponentRating: number | null
+  userRating: number | null
+  result: GameResult
+  timeControl: string
+  timeClass: TimeClass
+  ratingChange: number | null
+}
+
+const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+
+/** The form as the game stands, to start editing from. */
+export function uploadForm(game: GameRecord): UploadForm {
+  return {
+    date: dayOf(game.playedAt),
+    round: game.round === undefined ? '' : String(game.round),
+    opponent: isUnnamed(game.opponent) ? '' : game.opponent,
+    opponentRating: game.opponentRating === null ? '' : String(game.opponentRating),
+    userRating: game.userRating === null ? '' : String(game.userRating),
+    result: game.result,
+    clock: game.timeControl ? formatTimeControl(game.timeControl) : '',
+    ratingChange: game.ratingChange === undefined ? '' : formatDelta(game.ratingChange),
+  }
+}
+
+const ratingOf = (raw: string): number | null | undefined => {
+  if (raw.trim() === '') return null
+  const value = Number(raw.trim())
+  return Number.isInteger(value) && value > 0 && value < 4000 ? value : undefined
+}
+
+/**
+ * The form checked and turned into fields, or the names of the boxes that will not read.
+ * The day and the round together decide `playedAt` — `roundTime` — so a tournament keeps
+ * reading in the order it was played; the time of day is otherwise left as it was.
+ */
+export function uploadPatch(
+  game: GameRecord,
+  form: UploadForm,
+): { patch: UploadPatch; errors: [] } | { patch: null; errors: (keyof UploadForm)[] } {
+  const errors: (keyof UploadForm)[] = []
+  const day = Date.parse(`${form.date}T12:00:00Z`)
+  if (!Number.isFinite(day)) errors.push('date')
+  const round = form.round.trim() === '' ? null : (roundOf(form.round) ?? undefined)
+  if (round === undefined) errors.push('round')
+  const opponentRating = ratingOf(form.opponentRating)
+  if (opponentRating === undefined) errors.push('opponentRating')
+  const userRating = ratingOf(form.userRating)
+  if (userRating === undefined) errors.push('userRating')
+  const control = form.clock.trim() === '' ? '' : parseControlInput(form.clock)
+  if (control === null) errors.push('clock')
+  const ratingChange = parseDeltaInput(form.ratingChange)
+  if (ratingChange === undefined) errors.push('ratingChange')
+  if (errors.length > 0) return { patch: null, errors }
+
+  const sameDay = form.date === dayOf(game.playedAt)
+  const sameRound = (round ?? undefined) === game.round
+  return {
+    patch: {
+      playedAt: sameDay && sameRound ? game.playedAt : roundTime(day, round ?? undefined),
+      round: round!,
+      opponent: form.opponent.trim() || game.opponent,
+      opponentRating: opponentRating!,
+      userRating: userRating!,
+      result: form.result,
+      timeControl: control!,
+      timeClass: timeClassOf(control!),
+      ratingChange: ratingChange!,
+    },
+    errors: [],
+  }
+}
+

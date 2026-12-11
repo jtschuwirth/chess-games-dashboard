@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { isUnnamed, parseUploads, roundOf } from './upload'
+import { isUnnamed, parseUploads, roundOf, uploadForm, uploadPatch } from './upload'
+import type { GameRecord } from '@/types/chess'
 
 // The shapes a lichess study export carries, each of which once cost a whole game
 const study = `[Event "Reviews - Classicals OTB: IRT Sub 1800"]
@@ -94,6 +95,33 @@ describe('a tournament', () => {
 
   it('knows an opponent the PGN did not name', () => {
     expect(['?', '', 'White', 'Luis'].map(isUnnamed)).toEqual([true, true, true, false])
+  })
+})
+
+describe('editing an uploaded game', () => {
+  const [parsed] = parseUploads(study, { side: 'detect', usernames: [] }).games
+  const game = { ...parsed, id: 'upload_x', round: 2, ratingChange: 8 } as GameRecord
+  const start = uploadForm(game)
+
+  it('starts the form from the game as it stands, and changes nothing if saved as is', () => {
+    expect(start).toMatchObject({ date: '2026-01-10', round: '2', opponent: 'Mauricio Espinoza', ratingChange: '+8' })
+    expect(uploadPatch(game, start).patch?.playedAt).toBe(game.playedAt)
+  })
+
+  it('places a new day and round at noon plus a minute a round', () => {
+    const { patch } = uploadPatch(game, { ...start, date: '2026-02-01', round: '5' })
+    expect(new Date(patch!.playedAt).toISOString()).toBe('2026-02-01T12:05:00.000Z')
+  })
+
+  it('clears the round and the rating change when emptied, and reads the clock as spoken', () => {
+    const { patch } = uploadPatch(game, { ...start, round: '', ratingChange: '', clock: '90+30', userRating: '1610' })
+    expect(patch).toMatchObject({ round: null, ratingChange: null, timeControl: '5400+30', timeClass: 'classical', userRating: 1610 })
+  })
+
+  it('refuses what it cannot read and names the boxes', () => {
+    const { patch, errors } = uploadPatch(game, { ...start, round: 'x', clock: 'soon', opponentRating: '-3', ratingChange: '++8' })
+    expect(patch).toBeNull()
+    expect(errors.sort()).toEqual(['clock', 'opponentRating', 'ratingChange', 'round'])
   })
 })
 
