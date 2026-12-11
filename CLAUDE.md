@@ -1312,6 +1312,12 @@ src/
   deck held in state, which is one more copy of the truth to keep in step with the rows
   that produced it.
 
+  **Nothing is dealt until Apply.** The page opens on the panel and its counts alone, with
+  no position and no board: a drill over everything is the deal nobody asks for, and
+  building it — every card off every game, then the board and the engine — was the wait
+  on the way in. `applied` is null until the first press. An address that already carries
+  a slice deals at once, because it is somebody's committed deal rather than a fresh visit.
+
   **The chip counts stay on the draft**, which is the point of the split rather than a
   consequence of it: a chip says what pressing it would give you, and after a press the
   panel has to go on answering that question about the slice it is now describing. So

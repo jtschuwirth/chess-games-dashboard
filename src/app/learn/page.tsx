@@ -126,18 +126,27 @@ function LearnBody({ userId }: { userId: string }) {
    * The rows above still count against the draft, so a chip says what pressing Apply
    * would give you rather than what the deal in front of you holds.
    */
+  /*
+    Null until Apply is pressed: the page opens on the panel alone, because a drill over
+    everything is the one deal nobody wants, and dealing it cost the wait on the way in.
+    A link that already carries a slice is somebody's committed deal, so it deals at once.
+  */
   const [applied, setApplied] = useState<{
     source: DrillSource
     filters: Filters
     cards: DrillFilter
-  }>(() => ({
-    source: (() => {
-      const raw = searchParams.get('from')
-      return raw && isDrillSource(raw) ? raw : 'reviewed'
-    })(),
-    filters: readFilters(searchParams),
-    cards: readDrillFilter(new URLSearchParams(searchParams.toString())),
-  }))
+  } | null>(() =>
+    searchParams.toString() === ''
+      ? null
+      : {
+          source: (() => {
+            const raw = searchParams.get('from')
+            return raw && isDrillSource(raw) ? raw : 'reviewed'
+          })(),
+          filters: readFilters(searchParams),
+          cards: readDrillFilter(new URLSearchParams(searchParams.toString())),
+        },
+  )
   const [refreshing, setRefreshing] = useState(false)
   const [index, setIndex] = useState(0)
   /**
@@ -168,6 +177,7 @@ function LearnBody({ userId }: { userId: string }) {
    * would deal something other than what it showed.
    */
   const search = useMemo(() => {
+    if (!applied) return ''
     const query = new URLSearchParams(writeFilters(applied.filters).replace(/^\?/, ''))
     if (applied.source !== 'reviewed') query.set('from', applied.source)
     Object.entries(writeDrillFilter(applied.cards)).forEach(([key, value]) =>
@@ -287,20 +297,25 @@ function LearnBody({ userId }: { userId: string }) {
    * past cards in the old one — which would leave "position 7 of 40" on a list of three.
    */
   const dealtScoped = useMemo(
-    () => scopeGames(games ?? [], tree, keys, applied.filters),
-    [games, tree, keys, applied.filters],
+    () => (applied ? scopeGames(games ?? [], tree, keys, applied.filters) : []),
+    [games, tree, keys, applied],
   )
-  const dealtSheets = useMemo(() => sheetsToDrill(guides, applied.source), [guides, applied.source])
+  const dealtSheets = useMemo(
+    () => (applied ? sheetsToDrill(guides, applied.source) : []),
+    [guides, applied],
+  )
   const dealt = useMemo(
     () =>
-      fromGuides(applied.source)
-        ? buildExerciseCards(dealtSheets)
-        : buildDrillCards(dealtScoped, applied.source),
-    [dealtScoped, applied.source, dealtSheets],
+      !applied
+        ? []
+        : fromGuides(applied.source)
+          ? buildExerciseCards(dealtSheets)
+          : buildDrillCards(dealtScoped, applied.source),
+    [dealtScoped, applied, dealtSheets],
   )
   const queue = useMemo(
-    () => shuffleByWeight(dealt.filter(card => matchesDrill(card, applied.cards)), seed),
-    [dealt, applied.cards, seed],
+    () => (applied ? shuffleByWeight(dealt.filter(card => matchesDrill(card, applied.cards)), seed) : []),
+    [dealt, applied, seed],
   )
   const cards = useMemo(
     () => queue.map(card => ({ ...card, stat: results[card.key] ?? card.stat })),
@@ -376,10 +391,12 @@ function LearnBody({ userId }: { userId: string }) {
    * Read off what is **applied** rather than off the panel, because it is a statement
    * about the deal in front of you — the panel's own figure is the Apply button's.
    */
-  const readout = (
+  const readout = !applied ? (
+    <>nothing dealt yet</>
+  ) : (
     <>
       {progress.positions} position{progress.positions === 1 ? '' : 's'} ·{' '}
-      {fromGuides(applied.source)
+      {applied && fromGuides(applied.source)
         ? `${dealtSheets.length} sheet${dealtSheets.length === 1 ? '' : 's'}`
         : `${dealtScoped.length} game${dealtScoped.length === 1 ? '' : 's'}`}
     </>
@@ -393,6 +410,7 @@ function LearnBody({ userId }: { userId: string }) {
   const narrowed = available.length - pending
   /** Whether the panel has been moved off what is being drilled. */
   const dirty =
+    !applied ||
     source !== applied.source ||
     writeFilters(filters) !== writeFilters(applied.filters) ||
     !sameDrillFilter(cardFilter, applied.cards)
@@ -617,7 +635,7 @@ function LearnBody({ userId }: { userId: string }) {
               >
                 {dirty ? `Apply · ${pending} position${pending === 1 ? '' : 's'}` : 'Applied'}
               </button>
-              {dirty && (
+              {dirty && applied && (
                 <button
                   onClick={() => {
                     setSource(applied.source)
@@ -631,7 +649,7 @@ function LearnBody({ userId }: { userId: string }) {
               )}
             </div>
 
-            <p className="text-xs text-zinc-500">
+            {applied && <p className="text-xs text-zinc-500">
               {progress.tried} tried · {progress.sticking} sticking
               {narrowed > 0 && (
                 <>
@@ -648,12 +666,12 @@ function LearnBody({ userId }: { userId: string }) {
                   </span>
                 </>
               )}
-            </p>
+            </p>}
           </div>
         }
       />
 
-      {current ? (
+      {!applied ? null : current ? (
         <DrillCardView
           key={current.key}
           userId={userId}
