@@ -40,6 +40,12 @@ describe('a lichess study export', () => {
     expect(games.map(game => game.moves.length)).toEqual([6, 4])
   })
 
+  it('stores the game as played: no comments, no arrows, no sublines', () => {
+    expect(games[0].moves).toEqual(['e4', 'c6', 'Nf3', 'd5', 'exd5', 'cxd5'])
+    const stored = JSON.stringify(games[0])
+    for (const trace of ['consider', '%cal', '%csl', 'Bg4']) expect(stored).not.toContain(trace)
+  })
+
   it('takes your side from the way the study is turned when no username matches', () => {
     expect(games.map(game => [game.color, game.opponent, game.result])).toEqual([
       ['black', 'Mauricio Espinoza', 'win'],
