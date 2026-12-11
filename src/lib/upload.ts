@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js'
-import { clocksFromPgn, movesFromPgn } from './providers/shared'
+import { clocksFromPgn, movesFromPgn, readablePgn } from './providers/shared'
 import { timeControlKey } from './clocks'
 import type { Color, GameResult, SyncedGame, TimeClass } from '@/types/chess'
 
@@ -69,8 +69,13 @@ function fingerprint(parts: string[]): string {
   return hash.toString(16).padStart(8, '0')
 }
 
-/** PGN dates are `2026.10.04`, sometimes with `??` where a part is unknown. */
-function parsePgnDate(date: string | undefined, time: string | undefined): number {
+/**
+ * PGN dates are `2026.10.04`, sometimes with `??` where a part is unknown. The first
+ * readable one wins — a lichess study chapter with `Date "????.??.??"` still has the day
+ * it was written in `UTCDate`, which beats filing a game under today.
+ */
+function parsePgnDate(dates: (string | undefined)[], time: string | undefined): number {
+  const date = dates.find(candidate => Number((candidate ?? '').split('.')[0]) >= 1500)
   const [year, month, day] = (date ?? '').split('.').map(part => Number(part))
   if (!Number.isFinite(year) || year < 1500) return Date.now()
 
@@ -83,6 +88,12 @@ function parsePgnDate(date: string | undefined, time: string | undefined): numbe
     Number.isFinite(minute) ? minute : 0,
     Number.isFinite(second) ? second : 0,
   )
+}
+
+/** Whether a PGN says when it was played, or `parseUpload` had to fall back to today. */
+export function hasPgnDate(pgn: string): boolean {
+  const headers = pgnHeaders(pgn)
+  return [headers.Date, headers.UTCDate].some(date => Number((date ?? '').split('.')[0]) >= 1500)
 }
 
 /**
@@ -106,13 +117,24 @@ function resultFor(raw: string | undefined, color: Color): GameResult | null {
   return null
 }
 
-/** Which side you are: what you asked for, or whichever name matches one of yours. */
-function sideOf(side: UploadSide, usernames: string[], white: string, black: string): Color {
+/**
+ * Which side you are: what you asked for, or whichever name matches one of yours, or
+ * the way a lichess study turned the board — an over-the-board game names you as you
+ * are, not as your username, and the study is turned to your side.
+ */
+function sideOf(
+  side: UploadSide,
+  usernames: string[],
+  white: string,
+  black: string,
+  orientation: string | undefined,
+): Color {
   if (side !== 'detect') return side
 
   const mine = usernames.map(name => name.trim().toLowerCase()).filter(name => name.length > 0)
   if (mine.includes(black.trim().toLowerCase())) return 'black'
-  return 'white'
+  if (mine.includes(white.trim().toLowerCase())) return 'white'
+  return orientation === 'black' ? 'black' : 'white'
 }
 
 /**
@@ -126,7 +148,7 @@ function sideOf(side: UploadSide, usernames: string[], white: string, black: str
 export function pgnHeaders(pgn: string): Record<string, string> {
   const chess = new Chess()
   try {
-    chess.loadPgn(pgn.trim())
+    chess.loadPgn(readablePgn(pgn))
   } catch {
     return {}
   }
@@ -155,7 +177,7 @@ export function parseUpload(
   const headers = pgnHeaders(pgn)
   const white = headers.White ?? 'White'
   const black = headers.Black ?? 'Black'
-  const color = sideOf(options.side, options.usernames, white, black)
+  const color = sideOf(options.side, options.usernames, white, black, headers.Orientation)
 
   const resolved = resultFor(headers.Result, color)
   // Canonical when it parses, empty when it does not: an unreadable clock should show
@@ -171,7 +193,7 @@ export function parseUpload(
     source: 'upload',
     sourceId: fingerprint([moves.join(' '), white, black, headers.Date ?? '']),
     url: headers.Link ?? headers.Site ?? '',
-    playedAt: parsePgnDate(headers.Date ?? headers.UTCDate, headers.UTCTime ?? headers.Time),
+    playedAt: parsePgnDate([headers.Date, headers.UTCDate], headers.UTCTime ?? headers.Time),
     timeClass: timeClassOf(control),
     timeControl: control,
     color,
@@ -196,13 +218,35 @@ export function parseUpload(
   }
 }
 
+/**
+ * The name that plays in most of a file's games, when it plays in at least half of them.
+ * A file of your own over-the-board games names you as you are rather than by any
+ * username, so this is how `detect` finds you there — ahead of the way a study happened
+ * to be turned, which is sometimes the opponent's side.
+ */
+export function regularPlayer(pgns: string[]): string | null {
+  const counts = new Map<string, number>()
+  for (const pgn of pgns) {
+    const headers = pgnHeaders(pgn)
+    for (const name of new Set([headers.White, headers.Black])) {
+      const key = (name ?? '').trim().toLowerCase()
+      if (key.length > 0 && key !== '?') counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+  }
+  const [name, count] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? [null, 0]
+  return name && count >= 2 && count * 2 >= pgns.length ? name : null
+}
+
 /** A whole paste, which may hold one game or a file of them. */
 export function parseUploads(text: string, options: UploadOptions): UploadResult {
   const games: SyncedGame[] = []
   const warnings: string[] = []
+  const pgns = splitPgnGames(text)
+  const regular = options.side === 'detect' ? regularPlayer(pgns.filter(pgn => movesFromPgn(pgn).length > 0)) : null
+  const withRegular = regular ? { ...options, usernames: [...options.usernames, regular] } : options
 
-  splitPgnGames(text).forEach((pgn, index) => {
-    const { game, warning } = parseUpload(pgn, options, index)
+  pgns.forEach((pgn, index) => {
+    const { game, warning } = parseUpload(pgn, withRegular, index)
     if (game) games.push(game)
     if (warning) warnings.push(warning)
   })

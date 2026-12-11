@@ -3173,6 +3173,26 @@ src/
   kind — because that is work left rather than a statistic, and it is the one field only
   this page's game view can supply.
 
+- **A paste is read into a table, and only Import writes.** A lichess study export is
+  sixty chapters, and some of them are not games of yours: a tournament's header
+  chapter with no moves, a game you were reviewing for somebody else. So Read gives one
+  row per game — the date, who played, your side, the result, the clock — and a row can
+  be dropped, turned to the other side, dated and given a clock before anything is
+  stored. *Clock for all* is there because an over-the-board PGN almost never carries a
+  `TimeControl` and a tournament's games share one.
+
+  Three things a study export carries used to cost whole games, and `readablePgn` and
+  `parseUpload` deal with each. Two comments back to back — what you wrote, then the
+  arrows — which chess.js refuses, so they are merged: that alone was 38 of 51 games. A
+  draw written `0.5-0.5`. And `Date "????.??.??"`, which filed the game under today;
+  `UTCDate` is read next, and a row with neither is outlined in amber.
+
+  **Which side is you** has a third answer after the usernames: the name that plays in
+  at least half of the file's games (`regularPlayer`), because an over-the-board game
+  names you as you are rather than by any username — and then the study's `Orientation`,
+  which is how lichess turned the board and is sometimes the opponent's side, so it
+  comes last.
+
 - **A game you brought in can be told what clock it was played at.** A pasted PGN usually
   carries no `TimeControl` — a game off a board, one out of a book — so it arrives with
   none, and a game with none falls out of every clock reading *and* out of the Control

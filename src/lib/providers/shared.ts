@@ -38,11 +38,23 @@ export function parseList(raw: string | null): string[] {
     .filter(Boolean)
 }
 
+/**
+ * A PGN as chess.js will read it. A lichess study writes two comments back to back — what
+ * you typed, then the arrows — and chess.js refuses the second; a hand-entered draw can
+ * end `0.5-0.5`. Both are merged or rewritten here rather than costing the whole game.
+ */
+export function readablePgn(pgn: string): string {
+  return pgn
+    .trim()
+    .replace(/\}\s*\{/g, ' ')
+    .replace(/(^|\s)(?:0\.5-0\.5|½-½)(?=\s*$)/, '$11/2-1/2')
+}
+
 /** SAN move list from a PGN. Returns [] rather than throwing so one odd game can't fail a sync. */
 export function movesFromPgn(pgn: string): string[] {
   const chess = new Chess()
   try {
-    chess.loadPgn(pgn.trim())
+    chess.loadPgn(readablePgn(pgn))
   } catch {
     return []
   }
