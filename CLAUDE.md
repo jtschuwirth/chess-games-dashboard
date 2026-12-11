@@ -3507,9 +3507,14 @@ src/
   `groupBySubvariation` places each game at the deepest saved line it reached inside
   the selection and walks the tree from the leaves up; a line with fewer than
   `MIN_ROW_GAMES` hands its games to its parent, which counts them with the games that
-  stopped there and reads `· other lines` once anything under it has a row of its own.
-  The branch one level under the selection is the floor and is a row whatever is left,
-  since handing it up would mix it with the other branches. Two fixed depths were tried
+  stopped there. The parent is a row under its **own** name beside any child that
+  stands on its own — `Caro Kann` and `Caro Kann › Advance` — so no line is a row twice
+  and none reads `· other lines`. **There is no floor**: it was the branch one level
+  under the selection, a row whatever was left, and it filled the table with one-game
+  openings, which is the opposite of what the table is for — the lines you meet often
+  and what they cost. A branch that never reaches five comes back as `few` and is one
+  `Lines under 5 games each` row, so the sum still adds up; with a line picked, those
+  games and the ones that stopped at it are one row named after the line. Two fixed depths were tried
   first and both were wrong: cut at the leaf it was a list of one-game rows, and cut two
   levels down the Exchange Variation read −3 over sixty games while the 4.Nf3 move
   order inside it was −52 over twenty-three. Walking up from the leaves names that line

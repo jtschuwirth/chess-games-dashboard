@@ -507,7 +507,7 @@ export function normalizeOpening(raw: Omit<OpeningLine, 'keys'>): OpeningLine {
 
 /* ------------------------------------------- as deep as the games allow */
 
-/** The fewest games a row of the rating table may hold, unless it is a whole branch. */
+/** The fewest games a line needs to be a row of the rating table. */
 export const MIN_ROW_GAMES = 5
 
 export interface SubvariationRow {
@@ -517,11 +517,6 @@ export interface SubvariationRow {
   gameIds: string[]
   /** How many of them reached the line by a move order that is not its own. */
   transposed: number
-  /**
-   * Some line under this one has a row of its own, so this one holds what is left —
-   * the games that stopped here and the ones in sub-variations too small to stand.
-   */
-  rest: boolean
 }
 
 /** The deepest saved line a game reached inside the selection, as its tree path. */
@@ -558,9 +553,11 @@ function deepestInside(
  * So the tree is walked **from the leaves up**: a line becomes a row once it holds
  * `MIN_ROW_GAMES`, and what is too small to stand is handed to its parent, which counts
  * it with the games that stopped there. A deep line you play often is named; a stray
- * one-off is folded into the line above it. The branch one level under the selection is
- * the floor — it is a row whatever is left, because handing it up would mix it with the
- * other branches, and those are already the rows of the table below.
+ * one-off is folded into the line above it. A parent is a row under its own name beside
+ * the children that stand on their own — Caro Kann and Caro Kann › Advance are two rows,
+ * and no line is ever a row twice. There is no floor: a whole branch with fewer than the
+ * minimum is not a row either, and its games come back in `few`, because the table is
+ * for the lines you meet often.
  *
  * **A game is placed by the line it ended in, not by the move order that got it there**,
  * so transpositions into one line are one row, with how many came in that way counted.
@@ -572,7 +569,7 @@ export function groupBySubvariation(
   selection: OpeningNode[],
   games: { id: string; arrivals: Arrival[] }[],
   minimum: number = MIN_ROW_GAMES,
-): { rows: SubvariationRow[]; leftover: string[] } {
+): { rows: SubvariationRow[]; leftover: string[]; few: string[] } {
   const ending = new Map<string, { id: string; arrivals: Arrival[] }[]>()
   const leftover: string[] = []
 
@@ -587,21 +584,13 @@ export function groupBySubvariation(
   }
 
   const rows: SubvariationRow[] = []
-  const floor = selection.length + 1
 
   /** What the node hands upwards: its games that did not become a row. */
   function walk(node: OpeningNode, chain: OpeningNode[]): { id: string; arrivals: Arrival[] }[] {
-    let carved = false
     const held = [...(ending.get(node.opening.id) ?? [])]
+    for (const child of node.children) held.push(...walk(child, [...chain, child]))
 
-    for (const child of node.children) {
-      const before = rows.length
-      held.push(...walk(child, [...chain, child]))
-      if (rows.length > before) carved = true
-    }
-
-    if (held.length === 0) return []
-    if (held.length < minimum && chain.length > floor) return held
+    if (held.length === 0 || held.length < minimum) return held
 
     rows.push({
       chain,
@@ -610,13 +599,13 @@ export function groupBySubvariation(
         const reached = game.arrivals.find(arrival => arrival.node.opening.id === node.opening.id)
         return !reached || !reached.played
       }).length,
-      rest: carved,
     })
     return []
   }
 
+  const few: string[] = []
   const roots = selection.length > 0 ? selection[selection.length - 1].children : nodes
-  for (const root of roots) walk(root, [...selection, root])
+  for (const root of roots) few.push(...walk(root, [...selection, root]).map(game => game.id))
 
-  return { rows, leftover }
+  return { rows, leftover, few }
 }

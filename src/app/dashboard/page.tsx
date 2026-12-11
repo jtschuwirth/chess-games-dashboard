@@ -31,6 +31,7 @@ import {
   openingRoute,
   routeSteps,
   groupBySubvariation,
+  MIN_ROW_GAMES,
   type OpeningNode,
   type RouteStep,
 } from '@/lib/opening'
@@ -311,7 +312,7 @@ function DashboardBody({ userId }: { userId: string }) {
     if (!pool) return []
 
     const byId = new Map(scoped.map(game => [game.id, game]))
-    const { rows, leftover } = groupBySubvariation(
+    const { rows, leftover, few } = groupBySubvariation(
       tree,
       path,
       scoped.map(game => ({
@@ -328,7 +329,6 @@ function DashboardBody({ userId }: { userId: string }) {
         lead: row.chain.slice(0, path.length).map(entry => entry.opening.name),
         names: row.chain.slice(path.length).map(entry => entry.opening.name),
         color: row.chain.find(entry => entry.opening.color !== 'any')?.opening.color,
-        rest: row.rest,
         transposed: row.transposed,
         moves: formatMoves(node.opening.moves),
         tally: eloTally(gamesOf(row.gameIds), changes),
@@ -336,16 +336,41 @@ function DashboardBody({ userId }: { userId: string }) {
       }
     })
 
-    if (leftover.length > 0) {
-      result.push({
-        key: 'none',
-        lead: path.map(entry => entry.opening.name),
-        names: [current ? 'no saved line under it' : 'Not in a saved opening'],
-        color: path.find(entry => entry.opening.color !== 'any')?.opening.color,
-        transposed: 0,
-        tally: eloTally(gamesOf(leftover), changes),
-        onSelect: current ? undefined : () => patch({ opening: UNCLASSIFIED_OPENING, arrival: null }),
-      })
+    const color = path.find(entry => entry.opening.color !== 'any')?.opening.color
+    if (current) {
+      // what stopped at the picked line, and what is under it too seldom to stand: the line itself
+      const own = [...leftover, ...few]
+      if (own.length > 0) {
+        result.push({
+          key: 'none',
+          lead: path.slice(0, -1).map(entry => entry.opening.name),
+          names: [current.opening.name],
+          color,
+          transposed: 0,
+          moves: formatMoves(current.opening.moves),
+          tally: eloTally(gamesOf(own), changes),
+        })
+      }
+    } else {
+      if (leftover.length > 0) {
+        result.push({
+          key: 'none',
+          lead: [],
+          names: ['Not in a saved opening'],
+          transposed: 0,
+          tally: eloTally(gamesOf(leftover), changes),
+          onSelect: () => patch({ opening: UNCLASSIFIED_OPENING, arrival: null }),
+        })
+      }
+      if (few.length > 0) {
+        result.push({
+          key: 'few',
+          lead: [],
+          names: [`Lines under ${MIN_ROW_GAMES} games each`],
+          transposed: 0,
+          tally: eloTally(gamesOf(few), changes),
+        })
+      }
     }
 
     return result.sort((a, b) => a.tally.net - b.tally.net || b.tally.counted - a.tally.counted)

@@ -15,11 +15,6 @@ export interface EloRow {
   names: string[]
   /** The side the line is saved for, as the dot. */
   color?: OpeningColor
-  /**
-   * A line under this one has a row of its own, so this row is what is left: the games
-   * that stopped here and the ones in sub-variations too small to stand alone.
-   */
-  rest?: boolean
   /** How many of the games reached the line by a move order that is not its own. */
   transposed: number
   /** The moves of the line, for when even the names do not say. */
@@ -168,14 +163,6 @@ export default function EloPanel({
                             </span>
                           </span>
                         ))}
-                        {row.rest && (
-                          <span
-                            className="text-zinc-500"
-                            title="The sub-variations with rows of their own are counted there; this is the rest"
-                          >
-                            {' '}· other lines
-                          </span>
-                        )}
                       </button>
                       <div className="text-[11px] text-zinc-600 mt-0.5 flex gap-2 flex-wrap">
                         {row.moves && <span className="font-mono">{row.moves}</span>}
