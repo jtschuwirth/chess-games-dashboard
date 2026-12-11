@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
@@ -10,7 +10,11 @@ import PlanTemplateCard from '@/components/PlanTemplateCard'
 import PlanWeekCard from '@/components/PlanWeekCard'
 import BackLink from '@/components/BackLink'
 import { formatMoment } from '@/lib/days'
-import { deletePlan, getGames, getPlans, getRatingHistory, updatePlan } from '@/lib/firestore'
+import { deletePlan, getGames, getOpenings, getPlans, getRatingHistory, updatePlan } from '@/lib/firestore'
+import GameRow from '@/components/GameRow'
+import { withFrom } from '@/lib/nav'
+import { buildOpeningTree, gamePositionKeys, openingRoute, routeSteps } from '@/lib/opening'
+import { ratingChanges } from '@/lib/rating-change'
 import { clearDraft, planChanged, readDraft, writeDraft } from '@/lib/plan-draft'
 import {
   buildWeek,
@@ -32,7 +36,7 @@ import {
 } from '@/lib/plan'
 import type { RatingHistory } from '@/lib/rating-history'
 import { ghostTarget, useTaskDrag } from '@/lib/use-task-drag'
-import type { GameRecord, NewStudyPlan, StudyPlan } from '@/types/chess'
+import type { GameRecord, NewStudyPlan, OpeningLine, StudyPlan } from '@/types/chess'
 
 /**
  * Which week to open on arrival: the one today falls in, or failing that the first with
@@ -54,6 +58,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
   const router = useRouter()
   const [plan, setPlan] = useState<StudyPlan | null>(null)
   const [games, setGames] = useState<GameRecord[]>([])
+  const [openings, setOpenings] = useState<OpeningLine[]>([])
   const [history, setHistory] = useState<RatingHistory>({})
   const [missing, setMissing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -74,12 +79,34 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
   /** When a draft restored from this device was last edited, or null if there was none. */
   const [restored, setRestored] = useState<number | null>(null)
 
+  /*
+    A day's games are drawn by the dashboard's own row, so a game reads the same in both
+    places: its clock, its opening route, what it did to your rating, the engine's marks.
+    The route is worked out per drawn game, which is only the open days' handful.
+  */
+  const tree = useMemo(() => buildOpeningTree(openings), [openings])
+  const changes = useMemo(() => ratingChanges(games), [games])
+  const gameRow = useCallback(
+    (game: GameRecord) => (
+      <GameRow
+        key={game.id}
+        userId={userId}
+        game={game}
+        route={routeSteps(openingRoute(tree, game, gamePositionKeys(game.moves)))}
+        change={changes.get(game.id)}
+        href={withFrom(`/games/${game.id}`, `/plans/${planId}`)}
+      />
+    ),
+    [userId, tree, changes, planId],
+  )
+
   useEffect(() => {
     let live = true
 
-    Promise.all([getPlans(userId), getGames(userId), getRatingHistory(userId)])
-      .then(([plans, loadedGames, loadedHistory]) => {
+    Promise.all([getPlans(userId), getGames(userId), getRatingHistory(userId), getOpenings(userId)])
+      .then(([plans, loadedGames, loadedHistory, loadedOpenings]) => {
         if (!live) return
+        setOpenings(loadedOpenings)
         const found = plans.find(entry => entry.id === planId) ?? null
 
         /*
@@ -421,6 +448,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
             plan={plan}
             index={index}
             games={games}
+            gameRow={gameRow}
             today={today}
             history={history}
             startOpen={index === openWeek}

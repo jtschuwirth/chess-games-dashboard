@@ -3939,11 +3939,12 @@ src/
   plan. It steps back a calendar day rather than subtracting six hours of milliseconds, for the
   same reason `dateAt` counts on the calendar. The plan's own dates are untouched: `dayKey` still
   answers which calendar day a plan day is.
-- **A day's game rows carry no tags.** They ran to nine on one game, which squeezed the
-  opponent's name out of the row and carried the review pill off the edge of the card — the tags
-  belong to the game view, where there is room to read them. The row says result, who, class and
-  whether it has been reviewed, and the class rather than the control because "blitz" lands where
-  "180+2" has to be decoded.
+- **A day's games are the dashboard's own rows.** `GameRow` draws them — the clock
+  badge, the opening route, what the game did to your rating, the engine's marks — so a
+  game reads the same under a plan day as in the game list. The plan page hands the
+  day a `gameRow` render function, because the row needs the opening tree and the
+  rating changes and those are the page's to load; the route is worked out per drawn
+  game, which is the open days' handful.
 - **Plan days are counted on the calendar, not in milliseconds.** `startDate + index * DAY_MS` is
   wrong twice a year: a day is 23 or 25 hours across a clock change, so adding fixed milliseconds
   lands an hour short and every later day reads as the one before it at 23:00. A plan running

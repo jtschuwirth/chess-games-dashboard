@@ -20,6 +20,7 @@ export default function PlanWeekCard({
   plan,
   index,
   games,
+  gameRow,
   today,
   history,
   startOpen,
@@ -31,6 +32,7 @@ export default function PlanWeekCard({
   plan: StudyPlan
   index: number
   games: GameRecord[]
+  gameRow: (game: GameRecord) => React.ReactNode
   /** Where today sits in the plan, so the right day is badged. Null when it is outside. */
   today: PlanPosition | null
   /** Daily closes, which is where the week's rating comes from. */
@@ -125,6 +127,7 @@ export default function PlanWeekCard({
                 date={dayDate(plan, index, dayIndex)}
                 isToday={today?.week === index && today.day === dayIndex}
                 games={games}
+                gameRow={gameRow}
                 drag={drag}
                 save={save}
                 onChange={update =>

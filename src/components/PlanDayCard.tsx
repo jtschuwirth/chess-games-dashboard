@@ -2,9 +2,6 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
-import StatusTag from '@/components/StatusTag'
-import { withFrom } from '@/lib/nav'
 import {
   dayProgress,
   formatDay,
@@ -17,9 +14,8 @@ import {
   withTaskNote,
   type TaskAt,
 } from '@/lib/plan'
-import { hasReview } from '@/lib/review'
 import { dropSlot, dropTarget, type TaskDragController } from '@/lib/use-task-drag'
-import type { GameRecord, GameResult, PlanDay, PlanTask } from '@/types/chess'
+import type { GameRecord, PlanDay, PlanTask } from '@/types/chess'
 
 /**
  * Saving one day and leaving the rest of the plan alone.
@@ -37,18 +33,6 @@ export interface DaySave {
   /** Whether this is the one just written, for the word that says so. */
   justSaved: (week: number, day: number) => boolean
   save: (week: number, day: number) => void
-}
-
-const RESULT_COLOR: Record<GameResult, string> = {
-  win: 'text-emerald-400',
-  loss: 'text-red-400',
-  draw: 'text-zinc-400',
-}
-
-const RESULT_LABEL: Record<GameResult, string> = {
-  win: 'Win',
-  loss: 'Loss',
-  draw: 'Draw',
 }
 
 function StepButton({
@@ -415,6 +399,7 @@ export default function PlanDayCard({
   date,
   isToday,
   games,
+  gameRow,
   drag,
   save,
   onChange,
@@ -435,6 +420,8 @@ export default function PlanDayCard({
   date: number
   isToday: boolean
   games: GameRecord[]
+  /** One game as the dashboard's list draws it, so a day's games read the same there. */
+  gameRow: (game: GameRecord) => React.ReactNode
   drag: TaskDragController
   /** Writing this day by itself, which is how a day's work is kept without the rest. */
   save: DaySave
@@ -465,8 +452,6 @@ export default function PlanDayCard({
   */
   const [open, setOpen] = useState(() => isToday || !isDaySettled(day))
 
-  /* the page this card is on, so a link out to a game knows the way back to this plan */
-  const here = usePathname() ?? ''
 
   const { done, total } = dayProgress(day)
   const played = useMemo(() => gamesOn(games, date), [games, date])
@@ -673,39 +658,8 @@ export default function PlanDayCard({
                 .
               </p>
             ) : (
-              <div className="flex flex-col divide-y divide-zinc-800/70">
-                {/*
-                  No tags here. They are the whole point of the game view and they ran to
-                  nine on one game, which squeezed the opponent's name out of the row and
-                  carried the review pill off the edge of the card. The row answers "what
-                  did I play today", and the class says more at a glance than the control:
-                  "blitz" lands where "180+2" has to be decoded.
-                */}
-                {played.map(game => (
-                  <Link
-                    key={game.id}
-                    href={withFrom(`/games/${game.id}`, here)}
-                    className="flex items-center gap-2 py-2 text-sm hover:bg-zinc-800/50 -mx-2 px-2 rounded transition-colors"
-                  >
-                    <span
-                      className={`text-xs font-bold w-10 shrink-0 ${RESULT_COLOR[game.result]}`}
-                    >
-                      {RESULT_LABEL[game.result]}
-                    </span>
-                    <span className="text-zinc-300 truncate min-w-0">
-                      {game.color === 'white' ? 'White' : 'Black'} vs {game.opponent}
-                    </span>
-                    <span className="text-xs text-zinc-600 shrink-0">{game.timeClass}</span>
-
-                    <span className="ml-auto shrink-0">
-                      {hasReview(game) ? (
-                        <StatusTag tone="review">◆ reviewed</StatusTag>
-                      ) : (
-                        <span className="text-xs text-zinc-700">not reviewed</span>
-                      )}
-                    </span>
-                  </Link>
-                ))}
+              <div className="-mx-2 flex flex-col divide-y divide-zinc-800 border border-zinc-800 rounded-xl overflow-hidden">
+                {played.map(game => gameRow(game))}
               </div>
             )}
           </div>
