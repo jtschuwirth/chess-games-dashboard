@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import Chip from '@/components/Chip'
-import Panel, { useFolded } from '@/components/Section'
+import { useFolded } from '@/components/Section'
 import { controlsByClass, gamePhases, toggleClass, type ControlOption } from '@/lib/clocks'
 import {
   ALL_OPENINGS,
@@ -63,24 +63,23 @@ const COLOR_OPTIONS: { value: Color | 'both'; label: string }[] = [
   { value: 'black', label: COLOR_LABEL.black },
 ]
 
+const LABEL = 'text-[11px] font-semibold uppercase tracking-[0.06em] text-zinc-500'
+
 function FilterLabel({ children, title }: { children: React.ReactNode; title?: string }) {
   return (
-    <span
-      title={title}
-      className="text-xs uppercase tracking-wide text-zinc-500 sm:pt-1.5 sm:text-right"
-    >
+    <span title={title} className={LABEL}>
       {children}
     </span>
   )
 }
 
 /**
- * One row of the filter: its name on the left, its control on the right.
+ * One row of a filter: its name above, its control under it.
  *
- * Exported because the rows a page adds have to be rows of the *same* grid, not a second
- * stack underneath it. They were their own `flex flex-col` with their own labels, which
- * is how a panel of ten tidy rows came to end in seven that lined up with nothing — the
- * complaint was that it read as a pile of buttons, and that is why.
+ * Exported because every screen that narrows something draws its rows with this, so the
+ * look of a filter is decided here and nowhere else. The name sat in a column to the left
+ * until the redesign; stacked, a row is as wide as the panel and a segmented control can
+ * take the whole of it.
  */
 export function FilterRow({
   label,
@@ -93,44 +92,238 @@ export function FilterRow({
   children: React.ReactNode
 }) {
   return (
-    <>
+    <div className="flex flex-col gap-2 min-w-0">
       <FilterLabel title={title}>{label}</FilterLabel>
-      <div className="flex gap-1.5 flex-wrap items-center min-w-0">{children}</div>
-    </>
+      <div className="flex gap-2 flex-wrap items-center min-w-0">{children}</div>
+    </div>
   )
 }
 
-/**
- * A heading over a run of rows, spanning both columns.
- *
- * Seventeen rows is a wall whatever you do to them; two groups of eight with a name over
- * each is a thing you can look through. The split is real rather than decorative: the
- * first group narrows which **games** are in the slice, the second narrows which **moves**
- * of those games you are reading.
- */
-export function FilterGroup({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="sm:col-span-2 text-[10px] uppercase tracking-[0.12em] text-zinc-600 border-t border-zinc-800 pt-3 mt-1 first:border-0 first:pt-0 first:mt-0">
-      {children}
-    </span>
-  )
-}
-
-/**
- * The table the rows sit in: one track for the names, one for the controls.
- *
- * Exported for the page that filters something other than a slice of games — the
- * patterns finder narrows write-ups and has no use for a single one of the rows below,
- * but it is the same control doing the same job and must not be a second answer to how
- * wide a label column is.
- */
+/** The rows, one under another. */
 export function FilterGrid({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-col gap-5">{children}</div>
+}
+
+/**
+ * A one-choice row: a dark track with the picked value raised in it.
+ *
+ * The many-choice rows are `Chip`s; one that can only ever hold one value is this, so the
+ * difference between the two kinds of row is visible before anything is pressed.
+ */
+export function Segmented<T>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  /** For screen readers: what the group is choosing. */
+  label: string
+  options: { value: T; label: React.ReactNode; title?: string; disabled?: boolean }[]
+  value: T
+  onChange: (value: T) => void
+}) {
   return (
-    <div className="grid sm:grid-cols-[7rem_1fr] gap-x-4 gap-y-2.5 items-start">{children}</div>
+    <div
+      role="group"
+      aria-label={label}
+      className="flex flex-wrap w-full gap-0.5 p-[3px] bg-zinc-950 border border-zinc-800 rounded-[10px]"
+    >
+      {options.map(option => {
+        const on = option.value === value
+        return (
+          <button
+            key={String(option.value)}
+            type="button"
+            onClick={() => onChange(option.value)}
+            disabled={option.disabled && !on}
+            aria-pressed={on}
+            title={option.title}
+            className={`flex-auto inline-flex items-center justify-center gap-1.5 h-[30px] px-2 rounded-[7px] text-[13px] font-medium whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+              on
+                ? 'bg-zinc-800 text-zinc-50 shadow-[0_1px_2px_rgba(0,0,0,0.45)] ring-1 ring-inset ring-zinc-700'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            {option.label}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
+/** One thing narrowing a slice, as the pill that names it and the press that lifts it. */
+export interface FilterPill {
+  key: string
+  label: string
+  onRemove: () => void
+}
 
+const ICONS = {
+  games: (
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <path d="M3 12h18M12 3v18" />
+      <rect x="3" y="3" width="9" height="9" rx="2" fill="currentColor" stroke="none" opacity="0.35" />
+      <rect x="12" y="12" width="9" height="9" rx="2" fill="currentColor" stroke="none" opacity="0.35" />
+    </>
+  ),
+  positions: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </>
+  ),
+}
+
+/**
+ * The box every filter sits in: a heading that says what the slice is, the pills naming
+ * what narrows it, the rows, and a footer for the page's own button.
+ *
+ * Every filtering screen draws this, so the look is changed here and nowhere else — the
+ * games filter, the positions and moves beside it, the patterns and studies finders.
+ */
+export function FilterFrame({
+  id,
+  title,
+  subtitle,
+  icon = 'games',
+  onReset,
+  actions,
+  pills,
+  emptyPills,
+  above,
+  footer,
+  children,
+}: {
+  /** Stable key for the remembered fold state. */
+  id: string
+  title: string
+  subtitle: React.ReactNode
+  icon?: keyof typeof ICONS
+  /** Shown only when there is something to reset. */
+  onReset?: () => void
+  actions?: React.ReactNode
+  /** What narrows the slice; the strip is left out when this is not given. */
+  pills?: FilterPill[]
+  emptyPills?: string
+  /** A strip of its own under the heading — saved slices, say. */
+  above?: React.ReactNode
+  footer?: React.ReactNode
+  children: React.ReactNode
+}) {
+  const [folded, toggle] = useFolded(id)
+  const fold = folded ? `Open ${title}` : `Fold ${title} away`
+
+  return (
+    <section
+      aria-label={title}
+      className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col min-w-0"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-4 pl-5 pr-4">
+        <span className="w-10 h-10 shrink-0 rounded-[10px] bg-zinc-800/80 text-zinc-300 flex items-center justify-center">
+          <svg
+            viewBox="0 0 24 24"
+            className="w-[18px] h-[18px]"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            {ICONS[icon]}
+          </svg>
+        </span>
+        <div className="flex-1 min-w-[8rem] flex flex-col gap-0.5">
+          <h2 className="text-[15px] font-semibold leading-5 text-zinc-100">{title}</h2>
+          <p className="text-[13px] leading-[18px] text-zinc-400 tabular-nums">{subtitle}</p>
+        </div>
+        {actions}
+        {onReset && (
+          <button
+            type="button"
+            onClick={onReset}
+            className="h-8 px-2.5 rounded-lg text-[13px] font-medium text-zinc-400 hover:text-zinc-100 transition-colors"
+          >
+            Reset
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={!folded}
+          aria-label={fold}
+          title={fold}
+          className="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg border border-zinc-800 text-zinc-300 hover:border-zinc-600 transition-colors"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className={`w-4 h-4 transition-transform ${folded ? '-rotate-90' : ''}`}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
+      </div>
+
+      {pills && (
+        <div className="flex flex-wrap items-center gap-2 px-5 py-3 min-h-[50px] border-t border-zinc-800/70 bg-zinc-950/40">
+          {pills.length === 0 ? (
+            <span className="text-xs text-zinc-500">{emptyPills ?? 'No filters'}</span>
+          ) : (
+            pills.map(pill => (
+              <span
+                key={pill.key}
+                className="inline-flex items-center gap-1 h-[26px] pl-2.5 pr-[3px] rounded-full bg-zinc-800 border border-zinc-700 text-xs font-medium text-zinc-200"
+              >
+                {pill.label}
+                <button
+                  type="button"
+                  onClick={pill.onRemove}
+                  aria-label={`Remove ${pill.label}`}
+                  title={`Stop narrowing by ${pill.label}`}
+                  className="w-5 h-5 flex items-center justify-center rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-zinc-700 transition-colors"
+                >
+                  <svg viewBox="0 0 24 24" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </span>
+            ))
+          )}
+        </div>
+      )}
+
+      {above && (
+        <div className="flex flex-wrap items-center gap-2 px-5 py-3 border-t border-zinc-800/70 bg-zinc-950/40">
+          {above}
+        </div>
+      )}
+
+      {!folded && (
+        <>
+          <div className="flex flex-col gap-5 px-5 py-5 border-t border-zinc-800/70">{children}</div>
+          {footer && (
+            <div className="flex flex-col gap-3 px-5 py-4 border-t border-zinc-800/70">{footer}</div>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
 
 const MISTAKE_OPTIONS: { value: NonNullable<Filters['mistakes']>; label: string }[] = [
   { value: 'analysed', label: 'Analysed' },
@@ -141,6 +334,18 @@ const MISTAKE_OPTIONS: { value: NonNullable<Filters['mistakes']>; label: string 
   { value: 'clean', label: 'No blunder or mistake' },
 ]
 
+/** The window as a segmented control has room for it; the long form is the tooltip. */
+const PERIOD_SHORT: Record<string, string> = {
+  all: 'All',
+  '1w': '1W',
+  '1m': '1M',
+  '3m': '3M',
+  '6m': '6M',
+  '12m': '1Y',
+  '24m': '2Y',
+  '36m': '3Y',
+}
+
 const CLASS_NAME: Record<string, string> = {
   bullet: 'Bullet',
   blitz: 'Blitz',
@@ -150,7 +355,7 @@ const CLASS_NAME: Record<string, string> = {
 }
 
 const SELECT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-sm text-zinc-200 outline-none focus:border-zinc-600 min-w-0'
+  'h-[38px] bg-zinc-950 border border-zinc-800 rounded-[10px] px-3 text-[13px] text-zinc-200 outline-none focus:border-zinc-600 min-w-0'
 
 /** One thing narrowing the slice, as the pill that names it and the press that lifts it. */
 interface ActiveFilter {
@@ -265,16 +470,6 @@ function activeFilters(
   return active
 }
 
-/** A small labelled control, for the rows that hold three of them side by side. */
-function Inline({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
-  return (
-    <label className="flex items-center gap-2 min-w-0" title={title}>
-      <span className="text-[11px] uppercase tracking-wide text-zinc-500 shrink-0">{label}</span>
-      {children}
-    </label>
-  )
-}
-
 /**
  * The one scope control, shared by every dashboard that reads a slice of your games.
  *
@@ -306,6 +501,9 @@ export default function FilterPanel({
   scope = true,
   count,
   footer,
+  extraTitle = 'Moves',
+  extraSubtitle,
+  extraAbove,
 }: {
   filters: Filters
   setFilters: (next: Filters) => void
@@ -345,11 +543,18 @@ export default function FilterPanel({
   scope?: boolean
   /** What the slice amounts to, where a page counts it in something other than games. */
   count?: React.ReactNode
-  /** Drawn under the table — the presets, and what the page reads off its slice. */
+  /** Drawn under the rows — the Apply button, and what the page reads off its slice. */
   footer?: React.ReactNode
+  /**
+   * With `extra`, the page's own rows get a panel of their own beside the games one —
+   * Positions on the drill, Moves on the mistakes page — and `footer` goes in that one.
+   */
+  extraTitle?: string
+  extraSubtitle?: React.ReactNode
+  /** A strip over the page's own rows: the drill's saved slices. */
+  extraAbove?: React.ReactNode
 }) {
   const active = scope ? activeFilters(filters, allNodes, availableControls) : []
-  const isFiltered = active.length > 0 || (extraActive ?? 0) > 0
   const { endedIn, shape, mistakes, reviewed, opening } = filters
   const { source, timeControls, color, since, minRating, maxRating } = filters
   const unclassifiedView = opening === UNCLASSIFIED_OPENING
@@ -365,378 +570,446 @@ export default function FilterPanel({
   const showMore = !moreFolded || hiddenActive > 0
 
   const classes = controlsByClass(availableControls)
+  const reset = () => (onReset ? onReset() : setFilters(DEFAULT_FILTERS))
+  const pageActive = extraActive ?? 0
+  const gamesCount =
+    scoped.length === games.length ? `${games.length} games` : `${scoped.length} of ${games.length} games`
 
-  return (
-    <Panel
-      id="filters"
-      title="Filters"
-      meta={
-        <span className="flex items-center gap-1.5 flex-wrap">
-          <span className="tabular-nums">
-            {count ??
-              (scoped.length === games.length
-                ? `${games.length} games`
-                : `${scoped.length} of ${games.length} games`)}
-          </span>
-          {active.map(item => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => patch(item.clear)}
-              title={`Stop narrowing by ${item.label}`}
-              className="inline-flex items-center gap-1 rounded-full bg-zinc-800 border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-200 hover:border-zinc-500 hover:bg-zinc-700 transition-colors"
-            >
-              {item.label}
-              <span aria-hidden="true" className="text-zinc-500">
-                ✕
-              </span>
-            </button>
-          ))}
-        </span>
-      }
-      actions={
-        <>
-          {isFiltered && (
-            <button
-              onClick={() => (onReset ? onReset() : setFilters(DEFAULT_FILTERS))}
-              className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
-            >
-              Reset
-            </button>
-          )}
-          <button
-            onClick={refresh}
-            disabled={refreshing}
-            title="Games load from a local cache — this re-reads them from Firestore"
-            className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors disabled:opacity-40"
-          >
-            {refreshing ? 'Refreshing…' : 'Refresh'}
-          </button>
-        </>
-      }
+  const refreshButton = (
+    <button
+      onClick={refresh}
+      disabled={refreshing}
+      title="Games load from a local cache — this re-reads them from Firestore"
+      className="h-8 px-2.5 rounded-lg text-[13px] font-medium text-zinc-500 hover:text-zinc-200 transition-colors disabled:opacity-40"
     >
-      <FilterGrid>
-        {/* a heading over the only group is a line that separates nothing */}
-        {extra && scope && <FilterGroup>Which games</FilterGroup>}
+      {refreshing ? 'Refreshing…' : 'Refresh'}
+    </button>
+  )
 
-        {/* Only where there are games to narrow — see `scope`. */}
-        {scope && (
-          <>
-          <FilterLabel>Opening</FilterLabel>
-          <div className="flex flex-col gap-1.5 min-w-0">
-            <select
-              value={opening}
-              onChange={event => patch({ opening: event.target.value, arrival: null })}
-              className={`${SELECT} sm:max-w-md`}
-            >
-              <option value={ALL_OPENINGS}>All games</option>
-              {allNodes.map(node => (
-                <option key={node.opening.id} value={node.opening.id}>
-                  {'— '.repeat(node.depth)}
-                  {openingLabel(node.opening)}
-                </option>
+  const noSavedOpening = openings.length === 0 && (
+    <p className="text-xs text-zinc-500">
+      <Link href="/openings" className="underline text-zinc-300">
+        Save an opening
+      </Link>{' '}
+      to break these numbers down by line.
+    </p>
+  )
+
+  const gameRows = (
+    <>
+      <FilterRow label="Opening">
+        <div className="flex flex-col gap-1.5 min-w-0 w-full">
+          <select
+            value={opening}
+            onChange={event => patch({ opening: event.target.value, arrival: null })}
+            className={`${SELECT} w-full h-10`}
+          >
+            <option value={ALL_OPENINGS}>All openings</option>
+            {allNodes.map(node => (
+              <option key={node.opening.id} value={node.opening.id}>
+                {'— '.repeat(node.depth)}
+                {openingLabel(node.opening)}
+              </option>
+            ))}
+            <option value={UNCLASSIFIED_OPENING}>Not in a saved opening</option>
+          </select>
+
+          {(path.length > 1 || unclassifiedView) && (
+            <div className="flex items-center gap-1.5 text-xs flex-wrap">
+              <button
+                onClick={() => patch({ opening: ALL_OPENINGS, arrival: null })}
+                className="text-zinc-500 hover:text-zinc-100 transition-colors"
+              >
+                All openings
+              </button>
+              {unclassifiedView && (
+                <>
+                  <span className="text-zinc-700">›</span>
+                  <span className="text-zinc-200">Not in a saved opening</span>
+                </>
+              )}
+              {path.map((node, index) => (
+                <span key={node.opening.id} className="flex items-center gap-1.5">
+                  <span className="text-zinc-700">›</span>
+                  <button
+                    onClick={() => patch({ opening: node.opening.id, arrival: null })}
+                    className={
+                      index === path.length - 1
+                        ? 'text-zinc-200'
+                        : 'text-zinc-500 hover:text-zinc-100 transition-colors'
+                    }
+                  >
+                    {openingLabel(node.opening)}
+                  </button>
+                </span>
               ))}
-              <option value={UNCLASSIFIED_OPENING}>Not in a saved opening</option>
-            </select>
+            </div>
+          )}
+        </div>
+      </FilterRow>
 
-            {(path.length > 1 || unclassifiedView) && (
-              <div className="flex items-center gap-1.5 text-xs flex-wrap">
-                <button
-                  onClick={() => patch({ opening: ALL_OPENINGS, arrival: null })}
-                  className="text-zinc-500 hover:text-zinc-100 transition-colors"
-                >
-                  All games
-                </button>
-                {unclassifiedView && (
+      {/*
+        Only once a line is picked. The question is how you got into *this* opening,
+        and over all games there is no "this" to have arrived at.
+      */}
+      {arrivals && (
+        <FilterRow
+          label="Arrived"
+          title="Whether the game played this line's own move order, or reached it from a move order saved for something else"
+        >
+          <Segmented
+            label="Arrived"
+            value={filters.arrival}
+            onChange={value => patch({ arrival: value })}
+            options={[
+              { value: null, label: 'Any' },
+              ...ARRIVAL_OPTIONS.map(option => ({
+                value: option.value,
+                label: option.label,
+                title: `${arrivals[option.value]} of them`,
+                disabled: arrivals[option.value] === 0,
+              })),
+            ]}
+          />
+        </FilterRow>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-[1.45fr_1fr]">
+        <FilterRow label="Site">
+          <Segmented
+            label="Site"
+            value={source}
+            onChange={value => patch({ source: value })}
+            options={SOURCE_OPTIONS.map(option => ({
+              value: option.value,
+              label: option.value === 'both' ? 'Any' : option.label,
+            }))}
+          />
+        </FilterRow>
+        <FilterRow label="I played">
+          <Segmented
+            label="Colour"
+            value={color}
+            onChange={value => patch({ color: value })}
+            options={COLOR_OPTIONS.map(option => ({
+              value: option.value,
+              label:
+                option.value === 'both' ? (
+                  'Either'
+                ) : (
                   <>
-                    <span className="text-zinc-700">›</span>
-                    <span className="text-zinc-200">Not in a saved opening</span>
+                    <span
+                      aria-hidden="true"
+                      className={`w-2.5 h-2.5 rounded-full ${
+                        option.value === 'white' ? 'bg-zinc-100' : 'bg-zinc-950 ring-1 ring-zinc-500'
+                      }`}
+                    />
+                    {option.label}
                   </>
-                )}
-                {path.map((node, index) => (
-                  <span key={node.opening.id} className="flex items-center gap-1.5">
-                    <span className="text-zinc-700">›</span>
-                    <button
-                      onClick={() => patch({ opening: node.opening.id, arrival: null })}
-                      className={
-                        index === path.length - 1
-                          ? 'text-zinc-200'
-                          : 'text-zinc-500 hover:text-zinc-100 transition-colors'
-                      }
-                    >
-                      {openingLabel(node.opening)}
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
+                ),
+            }))}
+          />
+        </FilterRow>
+      </div>
 
-          {/*
-            Only once a line is picked. The question is how you got into *this* opening,
-            and over all games there is no "this" to have arrived at.
-          */}
-          {arrivals && (
-            <FilterRow
-              label="Arrived"
-              title="Whether the game played this line's own move order, or reached it from a move order saved for something else"
+      {/*
+        Two widths of one question. A class chip stands for every control rated in that
+        class, and lights half-way when only some of them are on; a class you have turned
+        on shows its controls under it, with *All* for the whole class and each clock on
+        its own — pressing one clock of a full class narrows to that clock.
+      */}
+      <FilterRow
+        label="Time control"
+        title="A class turns on every control rated in it; a control on its own narrows to that clock"
+      >
+        <Chip active={timeControls.length === 0} onClick={() => patch({ timeControls: [] })}>
+          Any
+        </Chip>
+        {classes.map(group => {
+          const keys = group.controls.map(control => control.key)
+          const on = keys.filter(key => timeControls.includes(key)).length
+          const single = group.controls.length === 1
+          return (
+            <Chip
+              key={group.timeClass}
+              active={on === keys.length}
+              partial={on > 0 && on < keys.length}
+              onClick={() => patch({ timeControls: toggleClass(timeControls, keys) })}
+              title={
+                single
+                  ? `${group.games} game${group.games === 1 ? '' : 's'}`
+                  : `Every ${group.timeClass} control — ${group.games} games`
+              }
             >
-              <Chip active={filters.arrival === null} onClick={() => patch({ arrival: null })}>
-                any
+              {CLASS_NAME[group.timeClass]}
+              {single && <span className="opacity-60">{group.controls[0].label}</span>}
+            </Chip>
+          )
+        })}
+      </FilterRow>
+      {classes
+        .filter(
+          group =>
+            group.controls.length > 1 &&
+            group.controls.some(control => timeControls.includes(control.key)),
+        )
+        .map(group => {
+          const keys = group.controls.map(control => control.key)
+          const all = keys.every(key => timeControls.includes(key))
+          const others = timeControls.filter(key => !keys.includes(key))
+          return (
+            <div
+              key={group.timeClass}
+              role="group"
+              aria-label={`${CLASS_NAME[group.timeClass]} controls`}
+              className="flex gap-1.5 flex-wrap -mt-3"
+            >
+              <Chip active={all} onClick={() => patch({ timeControls: [...others, ...keys] })}>
+                All {group.timeClass}
               </Chip>
-              {ARRIVAL_OPTIONS.map(option => (
+              {group.controls.map(control => (
                 <Chip
-                  key={option.value}
-                  active={filters.arrival === option.value}
-                  disabled={filters.arrival !== option.value && arrivals[option.value] === 0}
-                  onClick={() => patch({ arrival: option.value })}
-                  title={`${arrivals[option.value]} of them`}
+                  key={control.key}
+                  active={!all && timeControls.includes(control.key)}
+                  onClick={() =>
+                    patch({
+                      timeControls: all
+                        ? [...others, control.key]
+                        : toggle(timeControls, control.key),
+                    })
+                  }
+                  title={`${control.games} game${control.games === 1 ? '' : 's'}`}
                 >
-                  {option.label}
+                  <span className="font-mono tabular-nums">{control.label}</span>
                 </Chip>
               ))}
-            </FilterRow>
-          )}
+            </div>
+          )
+        })}
 
-          <FilterRow label="Site">
-            {SOURCE_OPTIONS.map(option => (
-              <Chip
-                key={option.value}
-                active={source === option.value}
-                onClick={() => patch({ source: option.value })}
-              >
-                {option.label}
-              </Chip>
-            ))}
-          </FilterRow>
+      <FilterRow label="Played within">
+        <Segmented
+          label="Period"
+          value={since}
+          onChange={value => patch({ since: value })}
+          options={SINCE_OPTIONS.map(option => ({
+            value: option.value,
+            label: PERIOD_SHORT[option.value] ?? option.label,
+            title: option.value === 'all' ? 'All time' : `Last ${option.label}`,
+          }))}
+        />
+      </FilterRow>
+    </>
+  )
 
-          {/*
-            Two widths of one question. A class chip stands for every control rated in that
-            class, and lights half-way when only some of them are on; the controls beside it
-            stay, because 10+0 and 15+10 are both rapid and play nothing alike. A class with
-            one control is one chip — two chips meaning the same press would be furniture.
-          */}
-          <FilterRow
-            label="Control"
-            title="A class turns on every control rated in it; a control on its own narrows to that clock"
-          >
-            <Chip active={timeControls.length === 0} onClick={() => patch({ timeControls: [] })}>
-              any
-            </Chip>
-            {classes.map(group => {
-              const keys = group.controls.map(control => control.key)
-              const on = keys.filter(key => timeControls.includes(key)).length
-              const single = group.controls.length === 1
-
-              return (
-                <span
-                  key={group.timeClass}
-                  className="inline-flex items-center gap-1 flex-wrap pl-2 ml-0.5 border-l border-zinc-800"
-                >
-                  <Chip
-                    active={on === keys.length}
-                    partial={on > 0 && on < keys.length}
-                    onClick={() => patch({ timeControls: toggleClass(timeControls, keys) })}
-                    title={
-                      single
-                        ? `${group.games} game${group.games === 1 ? '' : 's'}`
-                        : `Every ${group.timeClass} control — ${group.games} games`
-                    }
-                  >
-                    <span className="font-medium">{CLASS_NAME[group.timeClass]}</span>
-                    {single && <span className="opacity-60"> {group.controls[0].label}</span>}
-                  </Chip>
-                  {!single &&
-                    group.controls.map(control => (
-                      <Chip
-                        key={control.key}
-                        active={timeControls.includes(control.key)}
-                        onClick={() => patch({ timeControls: toggle(timeControls, control.key) })}
-                        title={`${control.games} game${control.games === 1 ? '' : 's'}`}
-                      >
-                        {control.label}
-                      </Chip>
-                    ))}
-                </span>
-              )
-            })}
-          </FilterRow>
-
-          <FilterRow label="Colour">
-            {COLOR_OPTIONS.map(option => (
-              <Chip
-                key={option.value}
-                active={color === option.value}
-                onClick={() => patch({ color: option.value })}
-              >
-                {option.label}
-              </Chip>
-            ))}
-          </FilterRow>
-
-          <FilterRow label="Period">
-            {SINCE_OPTIONS.map(option => (
-              <Chip
-                key={option.value}
-                active={since === option.value}
-                onClick={() => patch({ since: option.value })}
-              >
-                {option.label}
-              </Chip>
-            ))}
-          </FilterRow>
-
-          <span className="sm:col-span-2">
-            {hiddenActive > 0 ? (
-              <span className="text-[10px] uppercase tracking-[0.12em] text-zinc-600">More</span>
-            ) : (
-              <button
-                type="button"
-                onClick={toggleMore}
-                aria-expanded={showMore}
-                className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-              >
-                {showMore ? '− Fewer filters' : '+ More filters'}
-                <span className="text-zinc-700"> · phase, engine, shape, review, rating</span>
-              </button>
-            )}
-          </span>
-
-          {showMore && (
-            <>
-              <FilterLabel>Game</FilterLabel>
-              <div className="flex gap-x-4 gap-y-2 flex-wrap items-center min-w-0">
-                <Inline label="Ended in">
-                  <select
-                    value={endedIn ?? ''}
-                    onChange={event => patch({ endedIn: event.target.value || null })}
-                    className={SELECT}
-                  >
-                    <option value="">any phase</option>
-                    {gamePhases().map(phase => (
-                      <option key={phase.label} value={phase.label}>
-                        {phase.name} ({phase.label})
-                      </option>
-                    ))}
-                  </select>
-                </Inline>
-
-                <Inline label="Engine">
-                  <select
-                    value={mistakes ?? ''}
-                    onChange={event =>
-                      patch({ mistakes: (event.target.value || null) as Filters['mistakes'] })
-                    }
-                    className={SELECT}
-                  >
-                    <option value="">any game</option>
-                    {MISTAKE_OPTIONS.map(option => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </Inline>
-
-                <Inline
-                  label="Shape"
-                  title="Only analysed games have a shape, so this hides the ones the engine has not seen"
-                >
-                  <select
-                    value={shape ?? ''}
-                    onChange={event => patch({ shape: event.target.value || null })}
-                    className={SELECT}
-                  >
-                    <option value="">any shape</option>
-                    <optgroup label="What became of the lead">
-                      {SHAPE_OPTIONS.grouped.map(group => (
-                        <option key={group.arc} value={`arc:${group.arc}`}>
-                          {ARC_LABEL[group.arc]}
-                        </option>
-                      ))}
-                    </optgroup>
-                    {SHAPE_OPTIONS.grouped.map(group => (
-                      <optgroup key={group.arc} label={ARC_LABEL[group.arc]}>
-                        {group.names.map(name => (
-                          <option key={name} value={`name:${name}`}>
-                            {name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                    <optgroup label="Decided off the board">
-                      {SHAPE_OPTIONS.offBoard.map(name => (
-                        <option key={name} value={`name:${name}`}>
-                          {name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
-                </Inline>
-              </div>
-
-              <FilterRow label="Review">
-                {REVIEW_OPTIONS.map(option => (
-                  <Chip
-                    key={option.label}
-                    active={reviewed === option.value}
-                    onClick={() => patch({ reviewed: option.value })}
-                    title={option.title}
-                  >
-                    {option.label}
-                  </Chip>
-                ))}
-              </FilterRow>
-
-              <FilterRow label="My rating" title="Your own rating after the game, not the opponent's">
-                <div className="flex items-center gap-2 text-xs text-zinc-500">
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    value={minRating ?? ''}
-                    onChange={event =>
-                      patch({ minRating: event.target.value ? Number(event.target.value) : null })
-                    }
-                    placeholder="any"
-                    aria-label="Lowest rating"
-                    className="w-20 bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-sm text-zinc-200 outline-none focus:border-zinc-600"
-                  />
-                  <span>to</span>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    value={maxRating ?? ''}
-                    onChange={event =>
-                      patch({ maxRating: event.target.value ? Number(event.target.value) : null })
-                    }
-                    placeholder="any"
-                    aria-label="Highest rating"
-                    className="w-20 bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-sm text-zinc-200 outline-none focus:border-zinc-600"
-                  />
-                </div>
-              </FilterRow>
-            </>
-          )}
-          </>
+  const moreRows = (
+    <>
+      <button
+        type="button"
+        onClick={hiddenActive > 0 ? undefined : toggleMore}
+        aria-expanded={showMore}
+        className="-mx-5 -mb-5 px-5 py-3 flex items-center gap-2.5 border-t border-zinc-800/70 text-[13px] font-medium text-zinc-300 hover:text-zinc-100 transition-colors text-left"
+      >
+        <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+          <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+          <circle cx="15" cy="7" r="2" />
+          <circle cx="9" cy="17" r="2" />
+        </svg>
+        <span className="whitespace-nowrap">More filters</span>
+        <span className="text-zinc-500 font-normal truncate">Phase, engine, shape, review, rating</span>
+        <span className="flex-1" />
+        {hiddenActive === 0 && (
+          <svg viewBox="0 0 24 24" className={`w-4 h-4 text-zinc-500 transition-transform ${showMore ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
         )}
+      </button>
 
-        {/*
-          Rows a particular dashboard adds — the mark a mistake carried, the piece that
-          moved. Inside the grid, so they are rows of the same table.
-        */}
-        {extra}
-      </FilterGrid>
+      {showMore && (
+        <div className="flex flex-col gap-5 pt-6">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <FilterRow label="Ended in">
+              <select
+                value={endedIn ?? ''}
+                onChange={event => patch({ endedIn: event.target.value || null })}
+                className={`${SELECT} w-full`}
+              >
+                <option value="">Any phase</option>
+                {gamePhases().map(phase => (
+                  <option key={phase.label} value={phase.label}>
+                    {phase.name} ({phase.label})
+                  </option>
+                ))}
+              </select>
+            </FilterRow>
 
-      {footer}
+            <FilterRow label="Engine">
+              <select
+                value={mistakes ?? ''}
+                onChange={event =>
+                  patch({ mistakes: (event.target.value || null) as Filters['mistakes'] })
+                }
+                className={`${SELECT} w-full`}
+              >
+                <option value="">Any game</option>
+                {MISTAKE_OPTIONS.map(option => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </FilterRow>
 
-      {openings.length === 0 && (
-        <p className="text-xs text-zinc-500">
-          <Link href="/openings" className="underline text-zinc-300">
-            Save an opening
-          </Link>{' '}
-          to break these numbers down by line.
-        </p>
+            <FilterRow
+              label="Shape"
+              title="Only analysed games have a shape, so this hides the ones the engine has not seen"
+            >
+              <select
+                value={shape ?? ''}
+                onChange={event => patch({ shape: event.target.value || null })}
+                className={`${SELECT} w-full`}
+              >
+                <option value="">Any shape</option>
+                <optgroup label="What became of the lead">
+                  {SHAPE_OPTIONS.grouped.map(group => (
+                    <option key={group.arc} value={`arc:${group.arc}`}>
+                      {ARC_LABEL[group.arc]}
+                    </option>
+                  ))}
+                </optgroup>
+                {SHAPE_OPTIONS.grouped.map(group => (
+                  <optgroup key={group.arc} label={ARC_LABEL[group.arc]}>
+                    {group.names.map(name => (
+                      <option key={name} value={`name:${name}`}>
+                        {name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+                <optgroup label="Decided off the board">
+                  {SHAPE_OPTIONS.offBoard.map(name => (
+                    <option key={name} value={`name:${name}`}>
+                      {name}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </FilterRow>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-[1.2fr_1fr]">
+            <FilterRow label="Review">
+              <Segmented
+                label="Review"
+                value={reviewed}
+                onChange={value => patch({ reviewed: value })}
+                options={REVIEW_OPTIONS.map(option => ({
+                  value: option.value,
+                  label: option.value === null ? 'Any' : option.value === 'yes' ? 'Reviewed' : 'Not reviewed',
+                  title: option.title,
+                }))}
+              />
+            </FilterRow>
+
+            <FilterRow label="My rating" title="Your own rating after the game, not the opponent's">
+              <div className="flex items-center gap-2 w-full">
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  value={minRating ?? ''}
+                  onChange={event =>
+                    patch({ minRating: event.target.value ? Number(event.target.value) : null })
+                  }
+                  placeholder="Min"
+                  aria-label="Lowest rating"
+                  className={`${SELECT} flex-1 w-0 tabular-nums`}
+                />
+                <span aria-hidden="true" className="text-zinc-600">
+                  –
+                </span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  value={maxRating ?? ''}
+                  onChange={event =>
+                    patch({ maxRating: event.target.value ? Number(event.target.value) : null })
+                  }
+                  placeholder="Max"
+                  aria-label="Highest rating"
+                  className={`${SELECT} flex-1 w-0 tabular-nums`}
+                />
+              </div>
+            </FilterRow>
+          </div>
+        </div>
       )}
-    </Panel>
+    </>
+  )
+
+  const pills = active.map(item => ({
+    key: item.key,
+    label: item.label,
+    onRemove: () => patch(item.clear),
+  }))
+
+  // the page's own rows have a panel of their own beside the games one
+  if (extra) {
+    return (
+      <div className={`grid gap-4 items-start ${scope ? 'lg:grid-cols-2' : ''}`}>
+        {scope && (
+          <FilterFrame
+            id="filters"
+            title="Games"
+            subtitle={gamesCount}
+            onReset={active.length > 0 ? () => setFilters(DEFAULT_FILTERS) : undefined}
+            actions={refreshButton}
+            pills={pills}
+            emptyPills="No filters — every game is included"
+          >
+            {gameRows}
+            {moreRows}
+          </FilterFrame>
+        )}
+        <FilterFrame
+          id={`filters-${extraTitle.toLowerCase()}`}
+          title={extraTitle}
+          icon="positions"
+          subtitle={
+            extraSubtitle ??
+            count ??
+            (pageActive > 0 ? `${pageActive} condition${pageActive === 1 ? '' : 's'} set` : 'Nothing narrowed')
+          }
+          onReset={pageActive > 0 || active.length > 0 ? reset : undefined}
+          above={extraAbove}
+          footer={footer}
+        >
+          {extra}
+        </FilterFrame>
+        {noSavedOpening}
+      </div>
+    )
+  }
+
+  return (
+    <FilterFrame
+      id="filters"
+      title="Games"
+      subtitle={count ?? gamesCount}
+      onReset={active.length > 0 || pageActive > 0 ? reset : undefined}
+      actions={refreshButton}
+      pills={scope ? pills : undefined}
+      emptyPills="No filters — every game is included"
+      footer={
+        footer || noSavedOpening ? (
+          <>
+            {footer}
+            {noSavedOpening}
+          </>
+        ) : undefined
+      }
+    >
+      {scope && gameRows}
+      {scope && moreRows}
+    </FilterFrame>
   )
 }

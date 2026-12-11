@@ -635,6 +635,31 @@ src/
   "stop narrowing". The page hands over how many of its own rows are active and what to do
   about them, and there is one button, which appears only once something is narrowed.
 
+- **The filter's look lives in one file, and the redesign is what made that true.**
+  `FilterPanel.tsx` exports every piece a filtering screen draws — `FilterFrame` (the
+  box: an icon, the title, a line saying what the slice is, Reset, the fold, a strip of
+  removable pills, a strip for saved slices, the rows and a footer), `FilterRow` (the
+  name **above** its control now, rather than in a label column), `FilterGrid` and
+  `Segmented` — and `Chip` is the other half. The games dashboard, the mistakes page,
+  the drill and the patterns and studies finders all draw from those, so changing how a
+  filter looks is a change to two files.
+
+  **One choice is a segmented track, many choices are chips.** Site, colour, the window,
+  review and arrival can only ever hold one value, so they are a dark track with the
+  pick raised in it; anything that can hold several is a `Chip`, outlined and green when
+  on. The difference between the two kinds of row is visible before anything is pressed.
+  The track wraps rather than scrolling at phone width.
+
+  **A page's own rows are a panel of their own, beside the games.** The drill's
+  positions and the mistakes page's moves were a second group inside one tall box; now
+  `extraTitle` puts them in a second `FilterFrame` next to the games one on a wide
+  screen, and the page's `footer` — the drill's Apply — sits under the rows it applies.
+  The drill's saved slices are the strip over its rows.
+
+  **A class you turn on shows its clocks under it.** *All rapid* is the whole class and a
+  clock on its own narrows to that clock — pressing 15+10 while all of rapid is on leaves
+  15+10, rather than taking it away, which is what toggling used to do.
+
 - **The fractions came off the chips, and were fixed on the way.** Every chip read
   `164/2946`, which is seven rows of digits to look past — and worse, it was measured
   against the whole slice, so with two filters on a chip went on claiming 506 after the

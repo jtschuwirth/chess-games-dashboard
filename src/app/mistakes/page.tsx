@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import AccuracyPanel from '@/components/AccuracyPanel'
-import FilterPanel, { FilterGroup, FilterRow } from '@/components/FilterPanel'
+import FilterPanel, { FilterRow } from '@/components/FilterPanel'
 import Chip from '@/components/Chip'
 import MistakeHeatmap from '@/components/MistakeHeatmap'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
@@ -368,10 +368,9 @@ function MistakesBody({ userId }: { userId: string }) {
           setFilters(DEFAULT_FILTERS)
           setMistakeFilter(NO_MISTAKE_FILTER)
         }}
+        extraTitle="Moves"
         extra={
           <>
-            <FilterGroup>Which moves</FilterGroup>
-
             <FilterRow label="Mark">
               {marks.map(mark => (
                 <Chip

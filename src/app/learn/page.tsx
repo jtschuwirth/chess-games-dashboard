@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import Chip from '@/components/Chip'
 import DrillCardView from '@/components/DrillCard'
-import FilterPanel, { FilterGroup, FilterRow } from '@/components/FilterPanel'
+import FilterPanel, { FilterRow } from '@/components/FilterPanel'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import { terminateEngine } from '@/lib/engine'
 import { queueBusy } from '@/lib/analysis-queue'
@@ -460,10 +460,36 @@ function LearnBody({ userId }: { userId: string }) {
           setFilters(DEFAULT_FILTERS)
           setCardFilter(NO_DRILL_FILTER)
         }}
+        extraTitle="Positions"
+        /*
+          The slices worth keeping, as a strip over the rows: a preset *is* these rows set
+          in one press. It sets the draft like any other chip; Apply deals it.
+        */
+        extraAbove={
+          <>
+            <span
+              className="inline-flex items-center gap-1.5 mr-1 text-xs font-medium text-zinc-500"
+              title="A whole set of rows in one press — the source, the games and the cards together"
+            >
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+                <path d="M6 3h12v18l-6-4-6 4z" />
+              </svg>
+              Saved slices
+            </span>
+            {DRILL_PRESETS.map(preset => (
+              <Chip
+                key={preset.id}
+                active={matchesPreset(preset, source, filters, cardFilter)}
+                onClick={() => apply(preset)}
+                title={preset.hint}
+              >
+                {preset.label}
+              </Chip>
+            ))}
+          </>
+        }
         extra={
           <>
-            <FilterGroup>Which positions</FilterGroup>
-
             <FilterRow
               label="Drill"
               title="Which set of positions the deal is made from"
@@ -602,31 +628,10 @@ function LearnBody({ userId }: { userId: string }) {
               )}
             </FilterRow>
 
-            {/*
-              The slices worth keeping, as the last row of the same table rather than a
-              strip under it — a preset *is* these rows, set in one press, so it belongs
-              among them. A press sets the draft like any other chip; Apply deals it.
-              One of them can light up because a preset either is this slice or is not.
-            */}
-            <FilterRow
-              label="Saved slices"
-              title="A whole set of rows in one press — the source, the games and the cards together"
-            >
-              {DRILL_PRESETS.map(preset => (
-                <Chip
-                  key={preset.id}
-                  active={matchesPreset(preset, source, filters, cardFilter)}
-                  onClick={() => apply(preset)}
-                  title={preset.hint}
-                >
-                  {preset.label}
-                </Chip>
-              ))}
-            </FilterRow>
           </>
         }
         footer={
-          <div className="border-t border-zinc-800 pt-3 flex flex-col gap-2">
+          <div className="flex flex-col gap-2">
             {/*
               **Apply, because a deal is not a list.** Every other panel in this app
               narrows as you press, which is right when what is being narrowed is a list
@@ -639,7 +644,7 @@ function LearnBody({ userId }: { userId: string }) {
               <button
                 onClick={applyFilters}
                 disabled={!dirty}
-                className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                className="h-10 px-5 text-sm font-semibold bg-emerald-400 text-emerald-950 rounded-[10px] hover:bg-emerald-300 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {dirty ? `Apply · ${pending} position${pending === 1 ? '' : 's'}` : 'Applied'}
               </button>

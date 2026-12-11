@@ -6,8 +6,7 @@ import { useSearchParams } from 'next/navigation'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import { drillSummary } from '@/lib/pattern-drill'
 import Chip from '@/components/Chip'
-import Panel from '@/components/Section'
-import { FilterGrid, FilterRow } from '@/components/FilterPanel'
+import { FilterFrame, FilterGrid, FilterRow } from '@/components/FilterPanel'
 import PatternForm from '@/components/PatternForm'
 import { getGames, getOpenings, getPatternTags, getPatterns, savePattern } from '@/lib/firestore'
 import {
@@ -358,25 +357,15 @@ function PatternsBody({ userId }: { userId: string }) {
             this on one screen and like a loose stack of buttons on another would be two
             answers to one question.
           */}
-          <Panel
-            id="patterns-filters"
-            title="Filters"
-            meta={
-              `${shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`}` +
+          <FilterFrame
+ id="patterns-filters"
+ title="Find"
+ icon="search"
+ subtitle={`${shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`}` +
               ` write-up${rows.length === 1 ? '' : 's'}` +
-              (narrowed ? ' · narrowed' : '')
-            }
-            actions={
-              narrowed && (
-                <button
-                  onClick={() => setFind(NOTHING)}
-                  className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
-                >
-                  Reset
-                </button>
-              )
-            }
-          >
+              (narrowed ? ' · narrowed' : '')}
+ onReset={narrowed ? () => setFind(NOTHING) : undefined}
+ >
             <FilterGrid>
               <FilterRow label="Find">
                 <input
@@ -445,7 +434,7 @@ function PatternsBody({ userId }: { userId: string }) {
               </FilterRow>
 
             </FilterGrid>
-          </Panel>
+          </FilterFrame>
 
           {shown.length === 0 ? (
             <p className="py-10 text-center text-sm text-zinc-500">

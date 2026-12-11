@@ -5,9 +5,8 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import Chip from '@/components/Chip'
 import ColorDot from '@/components/ColorDot'
-import { FilterGrid, FilterRow } from '@/components/FilterPanel'
+import { FilterFrame, FilterGrid, FilterRow } from '@/components/FilterPanel'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
-import Panel from '@/components/Section'
 import { getStudies, getStudyTags, saveStudyRecord } from '@/lib/firestore'
 import { sectionCount } from '@/lib/study-sections'
 import {
@@ -362,25 +361,15 @@ function StudiesBody({ userId }: { userId: string }) {
             </p>
           ) : (
             <>
-              <Panel
-                id="studies-filters"
-                title="Filters"
-                meta={
-                  `${shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`}` +
+              <FilterFrame
+ id="studies-filters"
+ title="Find"
+ icon="search"
+ subtitle={`${shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`}` +
                   ` stud${rows.length === 1 ? 'y' : 'ies'}` +
-                  (narrowed ? ' · narrowed' : '')
-                }
-                actions={
-                  narrowed && (
-                    <button
-                      onClick={() => setFilters(NO_STUDY_FILTERS)}
-                      className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
-                    >
-                      Reset
-                    </button>
-                  )
-                }
-              >
+                  (narrowed ? ' · narrowed' : '')}
+ onReset={narrowed ? () => setFilters(NO_STUDY_FILTERS) : undefined}
+ >
                 <FilterGrid>
                   <FilterRow label="Find">
                     <input
@@ -455,7 +444,7 @@ function StudiesBody({ userId }: { userId: string }) {
                         </FilterRow>
                       )}
                 </FilterGrid>
-              </Panel>
+              </FilterFrame>
 
               {shown.length === 0 ? (
                 <p className="py-10 text-center text-sm text-zinc-500">
