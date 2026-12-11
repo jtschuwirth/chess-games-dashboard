@@ -308,7 +308,7 @@ export default function UploadPanel({
                           }`}
                         />
                         <span className="block text-xs text-zinc-600 truncate max-w-xs">
-                          {game.opponentRating ? `${game.opponentRating} · ` : ''}
+                          {game.opponentRating !== null ? `${game.opponentRating} · ` : ''}
                           {game.openingName && game.openingName !== '?' ? game.openingName : ''}
                         </span>
                       </td>

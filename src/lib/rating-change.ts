@@ -95,24 +95,27 @@ export function eloTally(games: GameRecord[], changes: Map<string, RatingChange>
   return { net, counted, games: games.length }
 }
 
-/** `+12`, `−8`, `0` — a signed figure with a real minus sign, which a hyphen is not. */
+/**
+ * `+12`, `−8.2`, `0` — a signed figure with a real minus sign, which a hyphen is not. FIDE
+ * changes carry a decimal, so up to two are kept; a whole number is written without one.
+ */
 export function formatDelta(delta: number): string {
-  const rounded = Math.round(delta)
+  const rounded = Math.round(delta * 100) / 100
   if (rounded > 0) return `+${rounded}`
   if (rounded < 0) return `−${Math.abs(rounded)}`
   return '0'
 }
 
 /**
- * A rating change typed the way it is said: `+8`, `-12`, `−5`, `7`.
+ * A rating change typed the way it is said: `+8`, `-12`, `−5`, `7`, `8.2`, `-3,4`.
  *
  * Null for an empty box, which is how a figure is cleared, and `undefined` for anything
  * it cannot read — the two have to differ, because one is a request and the other is a
  * typo.
  */
 export function parseDeltaInput(raw: string): number | null | undefined {
-  const text = raw.trim().replace('−', '-')
+  const text = raw.trim().replace('−', '-').replace(',', '.')
   if (text.length === 0) return null
-  if (!/^[+-]?\d{1,4}$/.test(text)) return undefined
+  if (!/^[+-]?\d{1,4}(\.\d{1,2})?$/.test(text)) return undefined
   return Number(text)
 }

@@ -85,7 +85,7 @@ export default function GameRow({
             </span>
             <span className="text-sm text-zinc-100 truncate">
               vs {game.opponent}
-              {game.opponentRating ? ` (${game.opponentRating})` : ''}
+              {game.opponentRating !== null ? ` (${game.opponentRating})` : ''}
             </span>
             {game.eco && <span className="text-xs text-zinc-500">{game.eco}</span>}
 

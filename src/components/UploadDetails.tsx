@@ -67,7 +67,7 @@ export default function UploadDetails({
             value={
               isUnnamed(game.opponent)
                 ? missing('no name')
-                : `${game.opponent}${game.opponentRating ? ` (${game.opponentRating})` : ''}`
+                : `${game.opponent}${game.opponentRating !== null ? ` (${game.opponentRating})` : ''}`
             }
           />
           <Fact

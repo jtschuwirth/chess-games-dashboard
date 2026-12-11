@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isUnnamed, parseUploads, roundOf, uploadForm, uploadPatch } from './upload'
+import { formatDelta, parseDeltaInput } from './rating-change'
 import type { GameRecord } from '@/types/chess'
 
 // The shapes a lichess study export carries, each of which once cost a whole game
@@ -116,6 +117,13 @@ describe('editing an uploaded game', () => {
   it('clears the round and the rating change when emptied, and reads the clock as spoken', () => {
     const { patch } = uploadPatch(game, { ...start, round: '', ratingChange: '', clock: '90+30', userRating: '1610' })
     expect(patch).toMatchObject({ round: null, ratingChange: null, timeControl: '5400+30', timeClass: 'classical', userRating: 1610 })
+  })
+
+  it('takes a rating of 0, which is FIDE unrated, and a change with a decimal', () => {
+    const { patch } = uploadPatch(game, { ...start, opponentRating: '0', userRating: '0', ratingChange: '8.2' })
+    expect(patch).toMatchObject({ opponentRating: 0, userRating: 0, ratingChange: 8.2 })
+    expect([parseDeltaInput('-3,4'), parseDeltaInput('−0.5'), parseDeltaInput('8.234')]).toEqual([-3.4, -0.5, undefined])
+    expect([formatDelta(8.2), formatDelta(-3.4), formatDelta(12), formatDelta(8.2 + 3.4)]).toEqual(['+8.2', '−3.4', '+12', '+11.6'])
   })
 
   it('refuses what it cannot read and names the boxes', () => {

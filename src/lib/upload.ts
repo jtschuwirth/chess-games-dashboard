@@ -335,10 +335,11 @@ export function uploadForm(game: GameRecord): UploadForm {
   }
 }
 
+/** A rating as typed: empty for none, and 0 allowed — FIDE's unrated, and everyone under 1400. */
 const ratingOf = (raw: string): number | null | undefined => {
   if (raw.trim() === '') return null
   const value = Number(raw.trim())
-  return Number.isInteger(value) && value > 0 && value < 4000 ? value : undefined
+  return Number.isInteger(value) && value >= 0 && value < 4000 ? value : undefined
 }
 
 /**

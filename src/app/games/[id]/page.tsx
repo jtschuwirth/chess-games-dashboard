@@ -628,7 +628,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
           </span>
           <span className="text-sm text-zinc-100">
             vs {game.opponent}
-            {game.opponentRating ? ` (${game.opponentRating})` : ''}
+            {game.opponentRating !== null ? ` (${game.opponentRating})` : ''}
           </span>
           {/* the same component the game list uses, so the two views cannot drift */}
           {hasReview(game) && <StatusTag tone="review">◆ reviewed</StatusTag>}
