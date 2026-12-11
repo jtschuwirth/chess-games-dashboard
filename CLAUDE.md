@@ -167,7 +167,8 @@ the patterns those studies are made of, and the model games showing them played.
    answer withheld until you have tried. Everything that decides the deal is **one panel**:
    the dashboard's own filters, then which set you are drilling — `from my reviews`,
    `from my starred moves` or `from every flagged mistake` — then where you stood when
-   the move was played, what became of the game and the mark, then where the engine
+   the move was played, what became of the game, which phase it was played in and the
+   mark, then where the engine
    runs. Under the table are the **saved slices**: a press that sets the whole thing,
    so *the moves I played from winning that left me level or worse* is one chip rather
    than three controls found in two places. The board is the only way to answer; play the move and press
@@ -1315,8 +1316,9 @@ src/
   **Nothing is dealt until Apply.** The page opens on the panel and its counts alone, with
   no position and no board: a drill over everything is the deal nobody asks for, and
   building it — every card off every game, then the board and the engine — was the wait
-  on the way in. `applied` is null until the first press. An address that already carries
-  a slice deals at once, because it is somebody's committed deal rather than a fresh visit.
+  on the way in. `applied` is null until the first press, whatever the address carries:
+  the address is the panel, so a reload or a link restores the rows and still waits for
+  Apply.
 
   **The chip counts stay on the draft**, which is the point of the split rather than a
   consequence of it: a chip says what pressing it would give you, and after a press the
@@ -1324,11 +1326,20 @@ src/
   `available` is derived from the panel and `dealt` from `applied`, and the button carries
   the figure where the two meet — `Apply · 6 positions` is what you would be dealt.
 
-  **The filters are in the query string**, like every other dashboard's: `writeDrillFilter`
-  and `readDrillFilter` put the page's own three rows beside the game filters, and the
-  address is written from what is **applied**, so a link is a slice somebody is drilling
-  rather than one somebody was considering. An unknown value is dropped on read, the rule
-  every filter here follows.
+  **The filters are in the query string**, like every other dashboard's, and written as
+  you press, the dashboard's rule: `writeDrillFilter` and `readDrillFilter` put the
+  page's own rows beside the game filters, so leaving the page and coming back finds the
+  panel as you left it. It was written from what was applied, which left the address bare
+  until the first Apply and lost a half-set panel on every reload. An unknown value is
+  dropped on read, the rule every filter here follows.
+
+  **Played in is the mistakes page's row, asked of a card.** `phaseOfCard` reads the
+  move's number against your own `gamePhases`, the same lookup `phaseOfMove` makes for a
+  mistake row, so "only endgame positions" is the endgame you defined. It travels as
+  `played` rather than `phase`, which is already the dashboard's *Ended in* — the one
+  asks how long the game lasted, this asks when the move was played. A position off a
+  coach's sheet has no game, so it is dropped by the row rather than guessed at, and the
+  row is hidden on those sources like the others.
 
   **The presets became the last row of the same table.** They were a strip under it with
   their own heading, which is a second control shape for something that is exactly these

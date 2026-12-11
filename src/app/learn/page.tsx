@@ -20,6 +20,7 @@ import {
 } from '@/lib/dashboard-filters'
 import { getGames, getGuides, getOpenings, getPatterns, getTagGroups } from '@/lib/firestore'
 import { activeMarks, countBy, markTint } from '@/lib/mistakes'
+import { gamePhases } from '@/lib/clocks'
 import { buildOpeningTree, findPath, flattenTree } from '@/lib/opening'
 import { patternTags } from '@/lib/pattern'
 import { arrivalCounts, positionKeyMap, scopeGames } from '@/lib/scope'
@@ -28,6 +29,7 @@ import { STANDING_INK, STANDING_LABEL, STANDINGS } from '@/lib/verdict'
 import {
   DRILL_PRESETS,
   readDrillFilter,
+  phaseOfCard,
   sameDrillFilter,
   writeDrillFilter,
   activeDrillRows,
@@ -107,9 +109,7 @@ function LearnBody({ userId }: { userId: string }) {
   /**
    * The three this page adds, which narrow the **cards** rather than the games.
    *
-   * They are deliberately not in the query string: the dashboard's filters are, because
-   * the game view walks the same slice and a link has to restore it, and nothing else
-   * reads a drill's own rows.
+   * They sit in the query string beside the dashboard's, so a reload keeps them.
    */
   const [cardFilter, setCardFilter] = useState<DrillFilter>(() =>
     readDrillFilter(new URLSearchParams(searchParams.toString())),
@@ -127,26 +127,15 @@ function LearnBody({ userId }: { userId: string }) {
    * would give you rather than what the deal in front of you holds.
    */
   /*
-    Null until Apply is pressed: the page opens on the panel alone, because a drill over
-    everything is the one deal nobody wants, and dealing it cost the wait on the way in.
-    A link that already carries a slice is somebody's committed deal, so it deals at once.
+    Null until Apply is pressed, even when the address carries a slice: the page opens on
+    the panel alone, because dealing is the wait on the way in and the address is the
+    panel, not a deal.
   */
   const [applied, setApplied] = useState<{
     source: DrillSource
     filters: Filters
     cards: DrillFilter
-  } | null>(() =>
-    searchParams.toString() === ''
-      ? null
-      : {
-          source: (() => {
-            const raw = searchParams.get('from')
-            return raw && isDrillSource(raw) ? raw : 'reviewed'
-          })(),
-          filters: readFilters(searchParams),
-          cards: readDrillFilter(new URLSearchParams(searchParams.toString())),
-        },
-  )
+  } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [index, setIndex] = useState(0)
   /**
@@ -170,22 +159,16 @@ function LearnBody({ userId }: { userId: string }) {
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 0x7fffffff))
 
   /**
-   * The slice in the path, the drill's own rows included.
-   *
-   * It is written from what is **applied** rather than from the panel, so the address is
-   * always the deal you are looking at — a link that restored a draft nobody committed
-   * would deal something other than what it showed.
+   * The slice in the path, the drill's own rows included — the **panel**, written as you
+   * press, like the dashboard's. A reload or a link restores the panel; Apply still deals.
    */
   const search = useMemo(() => {
-    if (!applied) return ''
-    const query = new URLSearchParams(writeFilters(applied.filters).replace(/^\?/, ''))
-    if (applied.source !== 'reviewed') query.set('from', applied.source)
-    Object.entries(writeDrillFilter(applied.cards)).forEach(([key, value]) =>
-      query.set(key, value),
-    )
+    const query = new URLSearchParams(writeFilters(filters).replace(/^\?/, ''))
+    if (source !== 'reviewed') query.set('from', source)
+    Object.entries(writeDrillFilter(cardFilter)).forEach(([key, value]) => query.set(key, value))
     const text = query.toString()
     return text ? `?${text}` : ''
-  }, [applied])
+  }, [filters, source, cardFilter])
 
   const patch = useCallback((changes: Partial<Filters>) => {
     setFilters(prev => ({ ...prev, ...changes }))
@@ -333,6 +316,10 @@ function LearnBody({ userId }: { userId: string }) {
     [countsFor],
   )
   const byArc = useMemo(() => countBy(countsFor('arcs'), card => card.arc ?? ''), [countsFor])
+  const byPhase = useMemo(
+    () => countBy(countsFor('phases'), card => phaseOfCard(card) ?? ''),
+    [countsFor],
+  )
   const byMark = useMemo(
     () => countBy(countsFor('marks'), card => card.playedTag ?? ''),
     [countsFor],
@@ -550,6 +537,27 @@ function LearnBody({ userId }: { userId: string }) {
                         title={`${count} position${count === 1 ? '' : 's'} from a game you ${ARC_LABEL[arc]}`}
                       >
                         {ARC_LABEL[arc]}
+                      </Chip>
+                    )
+                  })}
+                </FilterRow>
+
+                <FilterRow
+                  label="Played in"
+                  title="The phase of the game the move was played in, in your own move numbers"
+                >
+                  {gamePhases().map(phase => {
+                    const count = byPhase.get(phase.label) ?? 0
+                    const on = cardFilter.phases.includes(phase.label)
+                    return (
+                      <Chip
+                        key={phase.label}
+                        active={on}
+                        onClick={() => toggle('phases', phase.label)}
+                        disabled={count === 0 && !on}
+                        title={`${phase.name} — ${count} position${count === 1 ? '' : 's'}`}
+                      >
+                        {phase.name}
                       </Chip>
                     )
                   })}

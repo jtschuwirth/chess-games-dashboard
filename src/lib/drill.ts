@@ -7,6 +7,8 @@ import { betterMovesOf, firstMoveOf, isFault, playableMoves, trainableMistakes }
 import { ARCS, arcOf, shapeOf, type Arc } from './shape'
 import { STANDINGS, holdsFrom, standingOf, type Standing } from './verdict'
 import { settings } from './settings'
+import { gamePhases } from './clocks'
+import { phaseOfMove } from './mistakes'
 import type {
   Color,
   DrillStat,
@@ -644,9 +646,16 @@ export interface DrillFilter {
   arcs: Arc[]
   /** The engine's mark on the move you played, `??` or `?`. */
   marks: string[]
+  /** The phase the move was played in, by its label (`51+`) — your own phases. */
+  phases: string[]
 }
 
-export const NO_DRILL_FILTER: DrillFilter = { stood: [], arcs: [], marks: [] }
+export const NO_DRILL_FILTER: DrillFilter = { stood: [], arcs: [], marks: [], phases: [] }
+
+/** The phase a card's move was played in; null off a coach's sheet, which has no game. */
+export function phaseOfCard(card: DrillCard): string | null {
+  return card.from === 'game' ? phaseOfMove(card.moveNumber, gamePhases()) : null
+}
 
 /**
  * The drill's own rows as a query string, beside the dashboard's.
@@ -662,6 +671,8 @@ export function writeDrillFilter(filter: DrillFilter): Record<string, string> {
   if (filter.stood.length > 0) query.stood = filter.stood.join(',')
   if (filter.arcs.length > 0) query.arc = filter.arcs.join(',')
   if (filter.marks.length > 0) query.mark = filter.marks.join(',')
+  // `played`, because `phase` is already the dashboard's Ended in
+  if (filter.phases.length > 0) query.played = filter.phases.join(',')
   return query
 }
 
@@ -676,6 +687,7 @@ export function readDrillFilter(params: URLSearchParams): DrillFilter {
     arcs: list('arc').filter((value): value is Arc => (ARCS as readonly string[]).includes(value)),
     // a mark is whatever the account shows, which is a setting rather than a fixed list
     marks: list('mark').filter(value => value === '??' || value === '?' || value === '?!'),
+    phases: list('played').filter(value => gamePhases().some(phase => phase.label === value)),
   }
 }
 
@@ -712,6 +724,11 @@ export function matchesDrill(card: DrillCard, filter: DrillFilter): boolean {
     if (!card.playedTag || !filter.marks.includes(card.playedTag)) return false
   }
 
+  if (filter.phases.length > 0) {
+    const phase = phaseOfCard(card)
+    if (!phase || !filter.phases.includes(phase)) return false
+  }
+
   return true
 }
 
@@ -728,7 +745,7 @@ export function exceptDrill(filter: DrillFilter, row: keyof DrillFilter): DrillF
 
 /** How many of the drill's own rows are narrowing, for the filter panel's one Reset. */
 export function activeDrillRows(filter: DrillFilter): number {
-  return [filter.stood, filter.arcs, filter.marks].filter(row => row.length > 0).length
+  return [filter.stood, filter.arcs, filter.marks, filter.phases].filter(row => row.length > 0).length
 }
 
 /** Adds or removes one value from a row, which is what pressing a chip means. */
@@ -795,7 +812,7 @@ export const DRILL_PRESETS: DrillPreset[] = [
     hint: 'The moves you played from winning that left you level or worse — from all your games, reviewed or not',
     source: 'all',
     filters: DEFAULT_FILTERS,
-    cards: { stood: ['winning'], arcs: [], marks: ['??'] },
+    cards: { stood: ['winning'], arcs: [], marks: ['??'], phases: [] },
   },
 ]
 
