@@ -2,6 +2,7 @@ import Link from 'next/link'
 import AnalyseButton from '@/components/AnalyseButton'
 import OpeningRoute from '@/components/OpeningRoute'
 import StatusTag from '@/components/StatusTag'
+import TimeClassBadge from '@/components/TimeClassBadge'
 import { ENGINE_DEPTH, isStale } from '@/lib/analysis'
 import { formatDelta, type RatingChange } from '@/lib/rating-change'
 import { hasReview, trainableMistakes } from '@/lib/review'
@@ -68,6 +69,10 @@ export default function GameRow({
               {formatDelta(change.delta)}
             </div>
           )}
+        </div>
+
+        <div className="shrink-0 mt-0.5">
+          <TimeClassBadge timeClass={game.timeClass} timeControl={game.timeControl} />
         </div>
 
         <div className="flex-1 min-w-0">
@@ -160,7 +165,7 @@ export default function GameRow({
             )
           )}
           <div className="text-xs text-zinc-600 mt-0.5">
-            {new Date(game.playedAt).toLocaleDateString()} · {game.timeClass} · {game.timeControl} ·{' '}
+            {new Date(game.playedAt).toLocaleDateString()} ·{' '}
             {SOURCE_LABEL[game.source]} · {game.termination}
           </div>
         </div>

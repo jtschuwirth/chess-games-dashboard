@@ -802,6 +802,13 @@ src/
 - **Each row in the game list says what has been done to that game** — `◆ reviewed` in blue, the
   engine depth as a violet `⚙ d21`, and what the engine found when it found anything —
   `2??` in red and `1?` in amber.
+- **A game row says what clock it was played at before anything else about it.** It sat
+  in the grey footer as `rapid · 900+10`, the same weight as the date, so scanning a list
+  for the blitz games meant reading every footer. `TimeClassBadge` is a column of its own
+  beside the result: an icon per class (bullet, bolt, stopwatch, hourglass, sun), the word,
+  and the control as players say it (`15+10`). The icons are drawn SVG for the board's
+  reason about glyphs, and **one ink**: the shape tells the classes apart, and every hue
+  in this app already means something else.
 - **Status is a tag, findings are a figure.** Both views use the same two markers — `◆ reviewed`
   in blue, `⚙ d21` in violet — and in both views they are bordered pills, rendered by the one
   `StatusTag` component so the two cannot drift. In the game view they sit in the title beside
