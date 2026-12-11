@@ -59,6 +59,12 @@ export interface SyncedGame {
    * figure you entered by hand.
    */
   ratingChange?: number
+  /**
+   * The round of a tournament an uploaded game was played in. Absent when the PGN says
+   * none. `playedAt` is noon of the day plus this many minutes, so everything sorted by
+   * time reads a tournament's games in the order they were played.
+   */
+  round?: number
   eco: string | null
   openingName: string | null
   /** Full move list in SAN. */

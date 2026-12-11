@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseUploads } from './upload'
+import { isUnnamed, parseUploads, roundOf } from './upload'
 
 // The shapes a lichess study export carries, each of which once cost a whole game
 const study = `[Event "Reviews - Classicals OTB: IRT Sub 1800"]
@@ -64,3 +64,36 @@ describe('a lichess study export', () => {
     expect(new Date(games[1].playedAt).toISOString().slice(0, 10)).toBe('2026-11-08')
   })
 })
+
+describe('a tournament', () => {
+  const game = (round: string, white: string) => `[Event "IRT"]
+[Date "2026.11.08"]
+[Round "${round}"]
+[White "${white}"]
+[Black "Jose Schuwirth"]
+[Result "0-1"]
+
+1. e4 c6 0-1
+`
+  // listed out of order, the way a study's chapters often are
+  const { games } = parseUploads(game('3', 'C') + '\n' + game('1', 'A') + '\n' + game('2', 'B'), {
+    side: 'detect',
+    usernames: [],
+  })
+
+  it('reads the round, and a time that sorts the day by it', () => {
+    expect(games.map(g => g.round)).toEqual([3, 1, 2])
+    const byTime = [...games].sort((a, b) => a.playedAt - b.playedAt).map(g => g.opponent)
+    expect(byTime).toEqual(['A', 'B', 'C'])
+    expect(new Set(games.map(g => new Date(g.playedAt).toISOString().slice(0, 10)))).toEqual(new Set(['2026-11-08']))
+  })
+
+  it('takes a round written as 3.1 as 3, and none as none', () => {
+    expect([roundOf('3.1'), roundOf('?'), roundOf('-'), roundOf(undefined)]).toEqual([3, undefined, undefined, undefined])
+  })
+
+  it('knows an opponent the PGN did not name', () => {
+    expect(['?', '', 'White', 'Luis'].map(isUnnamed)).toEqual([true, true, true, false])
+  })
+})
+

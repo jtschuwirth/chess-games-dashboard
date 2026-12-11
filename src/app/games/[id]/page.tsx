@@ -44,7 +44,7 @@ import {
 import { opponentMoves } from '@/lib/analysis'
 import { onAnalysed } from '@/lib/analysis-queue'
 import { readFilters, writeFilters } from '@/lib/dashboard-filters'
-import { getGames, getOpenings, getPatterns, getTagGroups, saveVariations, setGameControl, setGameRatingChange } from '@/lib/firestore'
+import { getGames, getOpenings, getPatterns, getTagGroups, saveVariations, setGameControl, setGameOpponent, setGameRatingChange, setGameRound } from '@/lib/firestore'
 import { formatDelta, parseDeltaInput, ratingChanges } from '@/lib/rating-change'
 import { buildOpeningTree, openingRoute, routeSteps } from '@/lib/opening'
 import { patternTags } from '@/lib/pattern'
@@ -57,7 +57,7 @@ import {
   reviewedPlies,
 } from '@/lib/review'
 import { DEFAULT_TAG_GROUPS, type TagGroup } from '@/lib/tags'
-import { timeClassOf } from '@/lib/upload'
+import { isUnnamed, roundOf, roundTime, timeClassOf } from '@/lib/upload'
 import { endingOf } from '@/lib/termination'
 import { COLOR_LABEL, SOURCE_LABEL } from '@/types/chess'
 import type { Color, GameRecord, GameResult, GameReview, OpeningLine, PatternRecord, TimeClass } from '@/types/chess'
@@ -145,6 +145,113 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
  * Shown only on an upload. A synced game's clock is what the site reported, and an
  * editable row there would invite correcting a fact rather than supplying a missing one.
  */
+/**
+ * The tournament round of an uploaded game. Setting it moves the game to its place in
+ * the day — `roundTime` — so the lists read a tournament in the order it was played.
+ */
+function RoundFact({
+  userId,
+  game,
+  onSet,
+}: {
+  userId: string
+  game: GameRecord
+  onSet: (round: number | null, playedAt: number) => void
+}) {
+  const [error, setError] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  async function commit(raw: string) {
+    const round = raw.trim() === '' ? null : (roundOf(raw) ?? NaN)
+    if (Number.isNaN(round)) {
+      setError(true)
+      return
+    }
+    if (round === (game.round ?? null)) return
+    const playedAt = roundTime(game.playedAt, round ?? undefined)
+    setSaving(true)
+    try {
+      await setGameRound(userId, game.id, round, playedAt)
+      onSet(round, playedAt)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col">
+      <span className="text-xs uppercase tracking-wide text-zinc-500">Round</span>
+      <input
+        key={`${game.id}:${game.round ?? ''}`}
+        defaultValue={game.round === undefined ? '' : String(game.round)}
+        onChange={() => setError(false)}
+        onBlur={event => commit(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Enter') event.currentTarget.blur()
+        }}
+        disabled={saving}
+        inputMode="numeric"
+        placeholder="—"
+        aria-label="Round"
+        className={`w-16 bg-zinc-950 border rounded-md px-2 py-0.5 text-sm tabular-nums text-zinc-200 outline-none ${
+          error ? 'border-red-500/60' : 'border-zinc-800 focus:border-zinc-600'
+        }`}
+      />
+    </div>
+  )
+}
+
+/**
+ * Who an uploaded game was against. A study chapter often says `?`, and a game against
+ * `?` is one you cannot find again in a list — so on an upload the name is a box, saved
+ * when it is left, the rating change's rule. A synced game's opponent is the site's.
+ */
+function OpponentName({
+  userId,
+  game,
+  onSet,
+}: {
+  userId: string
+  game: GameRecord
+  onSet: (opponent: string) => void
+}) {
+  const [saving, setSaving] = useState(false)
+  const unnamed = isUnnamed(game.opponent)
+
+  async function commit(raw: string) {
+    const opponent = raw.trim()
+    if (opponent === '' || opponent === game.opponent) return
+    setSaving(true)
+    try {
+      await setGameOpponent(userId, game.id, opponent)
+      onSet(opponent)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5 text-sm text-zinc-100">
+      vs
+      <input
+        key={`${game.id}:${game.opponent}`}
+        defaultValue={unnamed ? '' : game.opponent}
+        onBlur={event => commit(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Enter') event.currentTarget.blur()
+        }}
+        disabled={saving}
+        placeholder="who was it?"
+        aria-label="Opponent"
+        className={`w-44 bg-zinc-950 border rounded-md px-2 py-0.5 text-sm outline-none placeholder:text-zinc-600 ${
+          unnamed ? 'border-amber-700' : 'border-zinc-800 focus:border-zinc-600'
+        }`}
+      />
+      {game.opponentRating ? <span className="text-zinc-400">({game.opponentRating})</span> : null}
+    </span>
+  )
+}
+
 /**
  * What the game did to your rating: the site's figure, one worked out from the game
  * before it, or — on an upload — a box, because the change after an over-the-board game
@@ -811,10 +918,22 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
             <ColorDot color={game.color} size="w-2.5 h-2.5" />
             {COLOR_LABEL[game.color]}
           </span>
-          <span className="text-sm text-zinc-100">
-            vs {game.opponent}
-            {game.opponentRating ? ` (${game.opponentRating})` : ''}
-          </span>
+          {game.source === 'upload' ? (
+            <OpponentName
+              userId={userId}
+              game={game}
+              onSet={opponent =>
+                setGames(current =>
+                  (current ?? []).map(entry => (entry.id === gameId ? { ...entry, opponent } : entry)),
+                )
+              }
+            />
+          ) : (
+            <span className="text-sm text-zinc-100">
+              vs {game.opponent}
+              {game.opponentRating ? ` (${game.opponentRating})` : ''}
+            </span>
+          )}
           {/* the same component the game list uses, so the two views cannot drift */}
           {hasReview(game) && <StatusTag tone="review">◆ reviewed</StatusTag>}
           {analysed && (
@@ -851,6 +970,23 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
             }
           />
           <Fact label="Ended by" value={endingOf(game)} />
+          {game.source === 'upload' && (
+            <RoundFact
+              userId={userId}
+              game={game}
+              onSet={(round, playedAt) =>
+                setGames(current =>
+                  (current ?? []).map(entry => {
+                    if (entry.id !== gameId) return entry
+                    const next = { ...entry, playedAt }
+                    if (round === null) delete next.round
+                    else next.round = round
+                    return next
+                  }),
+                )
+              }
+            />
+          )}
           <RatingFact
             userId={userId}
             game={game}

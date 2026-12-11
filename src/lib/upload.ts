@@ -90,6 +90,30 @@ function parsePgnDate(dates: (string | undefined)[], time: string | undefined): 
   )
 }
 
+/** `Round "3"` as 3; `"3.1"` as 3; `"?"`, `"-"` or nothing as undefined. */
+export function roundOf(raw: string | undefined): number | undefined {
+  const round = Number.parseInt((raw ?? '').trim(), 10)
+  return Number.isInteger(round) && round > 0 ? round : undefined
+}
+
+/**
+ * When a game of a given day and round was played, for sorting: noon UTC plus a minute
+ * per round, which every time zone files under the same day and the 6am rule leaves alone.
+ * A PGN of an over-the-board game has no clock time worth trusting — a study's `UTCTime`
+ * is when the chapter was written — so with a round the round decides the order.
+ */
+export function roundTime(day: number, round: number | undefined): number {
+  const date = new Date(day)
+  const noon = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 12)
+  return noon + (round ?? 0) * 60_000
+}
+
+/** A player the PGN did not name: lichess writes `?`, and `parseUpload` falls back to the colour. */
+export function isUnnamed(name: string | undefined): boolean {
+  const trimmed = (name ?? '').trim()
+  return trimmed === '' || trimmed === '?' || trimmed === 'White' || trimmed === 'Black'
+}
+
 /** Whether a PGN says when it was played, or `parseUpload` had to fall back to today. */
 export function hasPgnDate(pgn: string): boolean {
   const headers = pgnHeaders(pgn)
@@ -184,6 +208,7 @@ export function parseUpload(
   // nothing rather than a control that no other game can be compared against.
   const control = timeControlKey((headers.TimeControl ?? '').trim()) ?? ''
 
+  const round = roundOf(headers.Round)
   const whiteElo = Number(headers.WhiteElo)
   const blackElo = Number(headers.BlackElo)
   const mineElo = color === 'white' ? whiteElo : blackElo
@@ -193,7 +218,12 @@ export function parseUpload(
     source: 'upload',
     sourceId: fingerprint([moves.join(' '), white, black, headers.Date ?? '']),
     url: headers.Link ?? headers.Site ?? '',
-    playedAt: parsePgnDate([headers.Date, headers.UTCDate], headers.UTCTime ?? headers.Time),
+    playedAt:
+      round === undefined
+        ? parsePgnDate([headers.Date, headers.UTCDate], headers.UTCTime ?? headers.Time)
+        : roundTime(parsePgnDate([headers.Date, headers.UTCDate], undefined), round),
+    // set or left out, never undefined: Firestore refuses the whole document over one
+    ...(round === undefined ? {} : { round }),
     timeClass: timeClassOf(control),
     timeControl: control,
     color,

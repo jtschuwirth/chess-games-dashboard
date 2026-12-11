@@ -37,6 +37,7 @@ import { normalizeStudyRecord, studyRecordBody } from './studies'
 import { normalizeStudyTags, studyTagsBody, type StudyTag } from './study-tags'
 import { normalizeSectionTemplate, sectionTemplateBody } from './study-sections'
 import { modelGameBody, normalizeModelGame } from './model-game'
+import { isUnnamed } from './upload'
 import {
   closingRatings,
   joinYears,
@@ -369,6 +370,13 @@ export async function saveGames(userId: string, games: SyncedGame[]): Promise<Sa
         delete rest.timeControl
         delete rest.timeClass
       }
+      // nor one whose PGN names no opponent wipe the name typed in since
+      if (game.source === 'upload' && isUnnamed(game.opponent) && existing.has(id)) delete rest.opponent
+      // nor one whose PGN names no round move a game placed in its round by hand
+      if (game.source === 'upload' && game.round === undefined && existing.has(id)) {
+        delete rest.round
+        delete rest.playedAt
+      }
       batch.set(
         doc(db, 'users', userId, 'games', id),
         { ...rest, syncedAt: serverTimestamp() },
@@ -445,6 +453,28 @@ export async function setGameControl(
     { timeControl, timeClass },
     { merge: true },
   )
+}
+
+/**
+ * The round an uploaded game was played in, and the time that puts it in order with the
+ * day's others (`roundTime`). Null clears the round with a `deleteField`.
+ */
+export async function setGameRound(
+  userId: string,
+  gameId: string,
+  round: number | null,
+  playedAt: number,
+): Promise<void> {
+  await setDoc(
+    doc(db, 'users', userId, 'games', gameId),
+    { round: round === null ? deleteField() : round, playedAt },
+    { merge: true },
+  )
+}
+
+/** Who an uploaded game was against, for a PGN that said `?`. Only the one field. */
+export async function setGameOpponent(userId: string, gameId: string, opponent: string): Promise<void> {
+  await setDoc(doc(db, 'users', userId, 'games', gameId), { opponent }, { merge: true })
 }
 
 /**

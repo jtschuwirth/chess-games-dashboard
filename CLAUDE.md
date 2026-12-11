@@ -3193,6 +3193,24 @@ src/
   which is how lichess turned the board and is sometimes the opponent's side, so it
   comes last.
 
+- **An upload's opponent and round are yours to correct, in the table and after.** A
+  study chapter often names a player `?`, and a game against `?` cannot be found again
+  in a list, so the opponent is a box in the import table and on the game's page, and
+  the uploads list flags `no name` in amber the way it flags `no clock`. `isUnnamed` is
+  the one test for it — `?`, empty, or the colour `parseUpload` fell back to.
+
+  **The round is stored and it also decides `playedAt`**: noon UTC of the day plus a
+  minute per round (`roundTime`). Every list here already sorts by `playedAt`, and so does
+  the rating history, so a tournament reads in the order it was played without one of
+  them learning what a round is. Noon keeps it on the same chess day in every time zone,
+  and a study's `UTCTime` is ignored once there is a round, since it is when the chapter
+  was written. The import table is sorted the same way on Read and not re-sorted while
+  you type into it.
+
+  A re-paste whose PGN names no opponent or no round keeps what was typed, the rule the
+  clock already follows: `saveGames` leaves those fields (and `playedAt`, with the round)
+  out of the write.
+
 - **A game you brought in can be told what clock it was played at.** A pasted PGN usually
   carries no `TimeControl` — a game off a board, one out of a book — so it arrives with
   none, and a game with none falls out of every clock reading *and* out of the Control

@@ -9,6 +9,9 @@ import { saveGames } from '@/lib/firestore'
 import { withFrom } from '@/lib/nav'
 import {
   hasPgnDate,
+  isUnnamed,
+  roundOf,
+  roundTime,
   parseUpload,
   regularPlayer,
   splitPgnGames,
@@ -32,6 +35,10 @@ interface Row {
   clock: string
   /** `yyyy-mm-dd`, or empty when the PGN carried no date and nothing has been typed. */
   date: string
+  /** Who it was against, as typed — empty when the PGN said `?`. */
+  opponent: string
+  /** The tournament round as typed, empty for none. */
+  round: string
 }
 
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10)
@@ -86,10 +93,13 @@ export default function UploadPanel({
         keep: true,
         clock: game.timeControl ? formatTimeControl(game.timeControl) : '',
         date: hasPgnDate(one) ? dayOf(game.playedAt) : '',
+        opponent: isUnnamed(game.opponent) ? '' : game.opponent,
+        round: game.round === undefined ? '' : String(game.round),
       })
     })
 
-    setRows(read)
+    // in the order they were played: by day, then by round
+    setRows(read.sort((a, b) => a.game.playedAt - b.game.playedAt))
     setNotes(read.length === 0 && warnings.length === 0 ? ['Nothing to read — paste a PGN first.'] : warnings)
   }
 
@@ -104,13 +114,15 @@ export default function UploadPanel({
         current.map((row, at) => {
           if (at !== index) return row
           const { game } = parseUpload(row.pgn, { side: color, usernames: [] }, at)
-          return game ? { ...row, game } : row
+          // the name that was there is you now: the box takes the other player's
+          return game ? { ...row, game, opponent: isUnnamed(game.opponent) ? '' : game.opponent } : row
         }),
     )
   }
 
   const kept = (rows ?? []).filter(row => row.keep)
   const badClock = kept.filter(row => row.clock.trim() !== '' && parseControlInput(row.clock) === null)
+  const badRound = kept.filter(row => row.round.trim() !== '' && roundOf(row.round) === undefined)
 
   async function importKept() {
     setRunning(true)
@@ -119,11 +131,17 @@ export default function UploadPanel({
     try {
       const games = kept.map(row => {
         const control = row.clock.trim() === '' ? '' : (parseControlInput(row.clock) ?? '')
+        const round = roundOf(row.round)
+        const day = row.date ? noonOf(row.date) : row.game.playedAt
+        const rest = { ...row.game }
+        delete rest.round
         return {
-          ...row.game,
+          ...rest,
+          ...(round === undefined ? {} : { round }),
           timeControl: control,
           timeClass: timeClassOf(control),
-          playedAt: row.date ? noonOf(row.date) : row.game.playedAt,
+          playedAt: round === undefined && !row.date ? row.game.playedAt : roundTime(day, round),
+          opponent: row.opponent.trim() || row.game.opponent,
         }
       })
       const result = await saveGames(userId, games)
@@ -236,7 +254,8 @@ export default function UploadPanel({
               <thead>
                 <tr className="text-xs uppercase tracking-wide text-zinc-500 text-left">
                   <th className="pl-5 pr-2 py-2 font-normal">Date</th>
-                  <th className="px-2 py-2 font-normal">Game</th>
+                  <th className="px-2 py-2 font-normal">Round</th>
+                  <th className="px-2 py-2 font-normal">Opponent</th>
                   <th className="px-2 py-2 font-normal">You</th>
                   <th className="px-2 py-2 font-normal">Result</th>
                   <th className="px-2 py-2 font-normal text-right">Moves</th>
@@ -247,8 +266,6 @@ export default function UploadPanel({
               <tbody>
                 {rows.map((row, index) => {
                   const { game } = row
-                  const white = game.color === 'white' ? 'you' : game.opponent
-                  const black = game.color === 'black' ? 'you' : game.opponent
                   const clockBad = row.clock.trim() !== '' && parseControlInput(row.clock) === null
                   return (
                     <tr
@@ -267,9 +284,29 @@ export default function UploadPanel({
                         />
                       </td>
                       <td className="px-2 py-1.5">
-                        <span className="text-zinc-200">{white}</span>
-                        <span className="text-zinc-600"> – </span>
-                        <span className="text-zinc-200">{black}</span>
+                        <input
+                          value={row.round}
+                          onChange={event => patchRow(index, { round: event.target.value })}
+                          inputMode="numeric"
+                          placeholder="—"
+                          aria-label="Round"
+                          className={`w-12 bg-zinc-950 border rounded px-1.5 py-0.5 text-xs text-zinc-200 tabular-nums outline-none placeholder:text-zinc-600 ${
+                            row.round.trim() === '' || roundOf(row.round) !== undefined
+                              ? 'border-zinc-800 focus:border-zinc-600'
+                              : 'border-red-600'
+                          }`}
+                        />
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <input
+                          value={row.opponent}
+                          onChange={event => patchRow(index, { opponent: event.target.value })}
+                          placeholder="opponent?"
+                          aria-label="Opponent"
+                          className={`w-44 bg-zinc-950 border rounded px-1.5 py-0.5 text-xs text-zinc-200 outline-none placeholder:text-zinc-600 ${
+                            row.opponent.trim() ? 'border-zinc-800 focus:border-zinc-600' : 'border-amber-700'
+                          }`}
+                        />
                         <span className="block text-xs text-zinc-600 truncate max-w-xs">
                           {game.opponentRating ? `${game.opponentRating} · ` : ''}
                           {game.openingName && game.openingName !== '?' ? game.openingName : ''}
@@ -323,7 +360,7 @@ export default function UploadPanel({
           <div className="flex items-center gap-3 flex-wrap">
             <button
               onClick={importKept}
-              disabled={running || kept.length === 0 || badClock.length > 0}
+              disabled={running || kept.length === 0 || badClock.length > 0 || badRound.length > 0}
               className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {running ? 'Importing…' : `Import ${kept.length} game${kept.length === 1 ? '' : 's'}`}
@@ -332,6 +369,11 @@ export default function UploadPanel({
               Back to the PGN
             </button>
             {running && <Spinner size="w-4 h-4" />}
+            {badRound.length > 0 && (
+              <span className="text-xs text-red-400">
+                {badRound.length} round{badRound.length === 1 ? '' : 's'} not a number
+              </span>
+            )}
             {badClock.length > 0 && (
               <span className="text-xs text-red-400">
                 {badClock.length} clock{badClock.length === 1 ? '' : 's'} not readable — write it as 90+30

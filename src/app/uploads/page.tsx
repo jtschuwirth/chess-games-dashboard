@@ -6,6 +6,7 @@ import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell
 import Panel from '@/components/Section'
 import StatusTag from '@/components/StatusTag'
 import UploadPanel from '@/components/UploadPanel'
+import { isUnnamed } from '@/lib/upload'
 import { formatTimeControl } from '@/lib/clocks'
 import { getGames, getProfile } from '@/lib/firestore'
 import { withFrom } from '@/lib/nav'
@@ -65,6 +66,7 @@ function UploadsBody({ userId }: { userId: string }) {
    * the games actually carry. So the count is the work left rather than a statistic.
    */
   const untimed = uploaded.filter(game => !game.timeControl).length
+  const unnamed = uploaded.filter(game => isUnnamed(game.opponent)).length
 
   if (error && games === null) return <LoadError message={error} onRetry={load} />
 
@@ -89,7 +91,7 @@ function UploadsBody({ userId }: { userId: string }) {
               ? undefined
               : `${uploaded.length} game${uploaded.length === 1 ? '' : 's'}${
                   untimed > 0 ? ` · ${untimed} with no clock` : ''
-                }`
+                }${unnamed > 0 ? ` · ${unnamed} with no opponent` : ''}`
         }
       >
         {games === null ? (
@@ -122,7 +124,9 @@ function UploadsBody({ userId }: { userId: string }) {
                 </span>
 
                 <span className="min-w-0 flex-1 text-sm text-zinc-300 truncate">
-                  {game.color === 'white' ? 'White' : 'Black'} vs {game.opponent || 'someone'}
+                  {game.round !== undefined && <span className="text-zinc-500 tabular-nums">R{game.round} · </span>}
+                  {game.color === 'white' ? 'White' : 'Black'} vs{' '}
+                  {isUnnamed(game.opponent) ? <span className="text-amber-400">no name</span> : game.opponent}
                   {game.openingName && (
                     <span className="text-zinc-600"> · {game.openingName}</span>
                   )}
