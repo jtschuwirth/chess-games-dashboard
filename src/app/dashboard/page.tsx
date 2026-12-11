@@ -45,10 +45,8 @@ import {
 } from '@/lib/dashboard-filters'
 import { computeClockStats, computePhases, controlsByClass, timeControlsIn } from '@/lib/clocks'
 import {
-  eloByPool,
   eloTally,
   formatDelta,
-  poolColumns,
   ratingChanges,
   ratingPool,
 } from '@/lib/rating-change'
@@ -63,15 +61,6 @@ import {
 
 /** Built once: the names are a table, not a reading of the games. */
 const PAGE_SIZE = 50
-
-/** Blunders per analysed game, or null when none of them have been analysed. */
-function blunderRate(games: GameRecord[]): number | null {
-  const analysed = games.filter(game => game.analysis)
-  if (analysed.length === 0) return null
-
-  const blunders = analysed.reduce((sum, game) => sum + (game.analysis?.blunders ?? 0), 0)
-  return Math.round((blunders / analysed.length) * 100) / 100
-}
 
 function DashboardBody({ userId }: { userId: string }) {
   const [games, setGames] = useState<GameRecord[] | null>(null)
@@ -208,9 +197,6 @@ function DashboardBody({ userId }: { userId: string }) {
     [pool, scoped, changes],
   )
 
-  /** One Elo column per pool in the slice, so blitz and rapid sit side by side. */
-  const columns = useMemo(() => poolColumns(scoped, changes), [scoped, changes])
-
   const split = useMemo(() => computeSplit(scoped), [scoped])
   const clock = useMemo(() => computeClockStats(scoped), [scoped])
   const phases = useMemo(() => computePhases(scoped), [scoped])
@@ -244,16 +230,12 @@ function DashboardBody({ userId }: { userId: string }) {
         gameMatchesNode(game, positionKeys.get(game.id) ?? new Map(), node),
       )
       for (const game of matching) claimed.add(game.id)
-      const matchingClock = computeClockStats(matching)
 
       return {
         key: node.opening.id,
         name: openingLabel(node.opening),
         note: formatMoves(node.opening.moves),
         stats: computeStats(matching),
-        think: matchingClock.medianPerMove,
-        blundersPerGame: blunderRate(matching),
-        elo: eloByPool(matching, changes, columns),
         onSelect: () => patch({ opening: node.opening.id }),
       }
     })
@@ -299,9 +281,6 @@ function DashboardBody({ userId }: { userId: string }) {
       name: `→ ${openingLabel(node.opening)}`,
       note: `Transposed out of ${openingLabel(current!.opening)}`,
       stats: computeStats(games),
-      think: computeClockStats(games).medianPerMove,
-      blundersPerGame: blunderRate(games),
-      elo: eloByPool(games, changes, columns),
       onSelect: () => patch({ opening: node.opening.id, arrival: 'transposed' }),
     }))
 
@@ -309,7 +288,6 @@ function DashboardBody({ userId }: { userId: string }) {
     rows.push(...departures)
 
     if (stayed.length > 0) {
-      const restClock = computeClockStats(stayed)
       rows.push({
         key: 'unclassified',
         name: current ? 'Other lines' : 'Not in a saved opening',
@@ -317,15 +295,12 @@ function DashboardBody({ userId }: { userId: string }) {
           ? 'Reached ' + openingLabel(current.opening) + ' and no other saved line'
           : undefined,
         stats: computeStats(stayed),
-        think: restClock.medianPerMove,
-        blundersPerGame: blunderRate(stayed),
-        elo: eloByPool(stayed, changes, columns),
         onSelect: current ? undefined : () => patch({ opening: UNCLASSIFIED_OPENING }),
       })
     }
 
     return rows
-  }, [scoped, current, tree, positionKeys, patch, unclassifiedView, columns, changes])
+  }, [scoped, current, tree, positionKeys, patch, unclassifiedView])
 
   /**
    * Each game at the most specific line under the selection that still holds five of
@@ -541,7 +516,6 @@ function DashboardBody({ userId }: { userId: string }) {
           }
           rows={breakdown}
           up={up}
-          eloColumns={columns}
         />
       ) : (
         current &&

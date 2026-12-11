@@ -68,7 +68,7 @@ the patterns those studies are made of, and the model games showing them played.
    less used filters sit under **More**, which opens itself when one is set, and the
    heading carries a removable pill per filter. When the slice is one site and one time
    class, **Rating by sub-variation** adds up what each line has done to your rating —
-   as deep as a line holds five games — worst first, and the breakdown table grows an Elo column per pool — blitz beside rapid. Read overall / as White / as Black stats, the clock KPI, and the game phase
+   as deep as a line holds five games — worst first. Read overall / as White / as Black stats, the clock KPI, and the game phase
    analysis, a table of what kind of games these were — which doubles as a filter, since
    clicking a row narrows the slice to it — plus a table breaking the slice down by
    sub-variation. Every game row says how it got where it got — `Caro Kann › Exchange
@@ -3534,14 +3534,10 @@ src/
   the Exchange Variation's move order — the count on the row is what that should have
   said.)
 
-- **The breakdown table has an Elo column per pool, not one sum.** With 3+2 and 15+10
-  both on, it reads `Elo blitz` beside `Elo rapid`, because the question is whether the
-  lines that cost rating at one clock are the ones that cost it at the other — a sum
-  would answer neither, and is not a number anyway across two pools. `poolColumns` lists
-  the pools in the slice that have any change to add (uploads nobody filled in get no
-  column of dashes), labelled by class alone when they share a site and by both when
-  they do not. The table's columns do not wait for a single pool; Rating by
-  sub-variation still does, since it ranks by one figure.
+- **The breakdown table is results only.** It carried an Elo column per pool, a median
+  think and blunders per game, and at nine-plus columns it needed a sideways scroll at half a
+  monitor. Rating by sub-variation answers the Elo question; the clock and mistakes pages
+  answer the other two.
 
 - **The Control row is two widths of one question.** A class chip stands for every
   control rated in it — read off the games by majority, since the two sites file clocks
