@@ -4,15 +4,14 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import AccuracyPanel from '@/components/AccuracyPanel'
-import FilterPanel, { FilterRow } from '@/components/FilterPanel'
-import Chip from '@/components/Chip'
+import FilterPanel from '@/components/FilterPanel'
+import MoveFilterRows from '@/components/MoveFilterRows'
 import MistakeHeatmap from '@/components/MistakeHeatmap'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
 import ReviewPanel from '@/components/ReviewPanel'
 import VerdictPanel from '@/components/VerdictPanel'
-import { THINK_BANDS } from '@/lib/accuracy'
-import { formatDuration, gamePhases, timeControlsIn } from '@/lib/clocks'
+import { formatDuration, timeControlsIn } from '@/lib/clocks'
 import {
   DEFAULT_FILTERS,
   ALL_OPENINGS,
@@ -24,22 +23,15 @@ import {
 import { getGames, getOpenings, getPatterns } from '@/lib/firestore'
 import { withFrom } from '@/lib/nav'
 import {
-  BREADTHS_IN,
   NO_MISTAKE_FILTER,
-  STOOD_IN,
-  breadthOfRow,
-  except,
+  activeMoveRows,
   exceptSquares,
-  PIECES,
-  PIECE_LABEL,
-  activeMarks,
-  countBy,
   markTint,
   matchesMistake,
   mistakeRows,
   readCount,
+  toggleIn,
   type MistakeFilter,
-  type Piece,
 } from '@/lib/mistakes'
 import { buildOpeningTree, findPath, flattenTree } from '@/lib/opening'
 import { patternTags } from '@/lib/pattern'
@@ -47,7 +39,6 @@ import { formatEval, markColor } from '@/lib/review'
 import {
   BREADTH_LABEL,
   STANDING_BADGE,
-  STANDING_INK,
   STANDING_LABEL,
   VERDICT_LABEL,
   breadthOf,
@@ -57,40 +48,14 @@ import {
   standingOf,
   verdictHint,
 } from '@/lib/verdict'
-import PieceSprites, { spriteId } from '@/components/PieceSprites'
-import type { Breadth, Standing } from '@/lib/bands'
+import PieceSprites, { PieceIcon } from '@/components/PieceSprites'
 import { arrivalCounts, positionKeyMap, scopeGames } from '@/lib/scope'
-import type { Color, GameRecord, OpeningLine, PatternRecord } from '@/types/chess'
+import type { GameRecord, OpeningLine, PatternRecord } from '@/types/chess'
 import type { MistakeRow } from '@/lib/mistakes'
 
 /** How many rows before the list becomes a page you scroll rather than read. */
 const PAGE_SIZE = 60
 
-
-/**
- * The piece that moved, drawn the way the board draws it.
- *
- * The figurines were Unicode — `♟♞♝` — which is the trap the board itself hit and wrote
- * down: one font renders them as outlines, another as solid blocks, and at the size a row
- * wants them they are a smudge. These are the same Cburnett symbols every board on the
- * site uses, referenced by `<use>`, so a knight is the knight you have been looking at all
- * along and it scales without a font size per breakpoint.
- *
- * In **your** colour, which the text version could not say: a solid black pawn on a row
- * about a game you played as White was quietly wrong about the position.
- */
-function PieceIcon({ piece, color, size = 'w-7 h-7' }: { piece: Piece; color: Color; size?: string }) {
-  return (
-    <svg
-      viewBox="0 0 45 45"
-      className={`${size} shrink-0`}
-      role="img"
-      aria-label={`${color} ${PIECE_LABEL[piece].toLowerCase()}`}
-    >
-      <use href={`#${spriteId(piece, color)}`} />
-    </svg>
-  )
-}
 
 /**
  * What the second pass made of one marked move, on the row it belongs to.
@@ -243,110 +208,16 @@ function MistakesBody({ userId }: { userId: string }) {
     [all, mistakeFilter],
   )
 
-  const marks = useMemo(() => activeMarks(), [])
-
-  /*
-   * Each row is counted with the OTHER rows in force but not its own, which is the rule
-   * the patterns finder follows and the one this page was breaking: counting against the
-   * whole slice meant a chip went on claiming 506 after you had narrowed to 122, so the
-   * moment two filters were on every number on screen was about a slice nobody was
-   * looking at. They are not drawn any more — seven rows of fractions was the noise — but
-   * they still decide which chips have nothing behind them, and they have to be right to
-   * do that.
-   */
-  const countsFor = useCallback(
-    (key: keyof MistakeFilter) => all.filter(row => matchesMistake(row, except(mistakeFilter, key))),
-    [all, mistakeFilter],
-  )
-  const byMark = useMemo(() => countBy(countsFor('marks'), row => row.tag), [countsFor])
-  const byPiece = useMemo(() => countBy(countsFor('pieces'), row => row.piece), [countsFor])
-  const byPhase = useMemo(() => countBy(countsFor('phases'), row => row.phase ?? ''), [countsFor])
-  const byThink = useMemo(
-    () => countBy(countsFor('think'), row => row.thinkBand ?? ''),
-    [countsFor],
-  )
-  const byStood = useMemo(() => countBy(countsFor('stood'), row => row.stood), [countsFor])
-  const byBreadth = useMemo(
-    () => countBy(countsFor('breadth'), row => breadthOfRow(row) ?? ''),
-    [countsFor],
-  )
   /* what the second pass has been over, which a column drawn from it has to say */
   const read = useMemo(() => readCount(rows), [rows])
-  /* the held row's own coverage: against the slice, not against what it has narrowed to */
-  const readAll = useMemo(() => readCount(all), [all])
 
   const search = useMemo(() => writeFilters(filters), [filters])
 
   if (loadError) return <LoadError message={loadError} onRetry={() => load()} />
   if (!games) return <Spinner />
 
-  const toggleMark = (mark: string) =>
-    setMistakeFilter(current => ({
-      ...current,
-      marks: current.marks.includes(mark)
-        ? current.marks.filter(entry => entry !== mark)
-        : [...current.marks, mark],
-    }))
-
-  const togglePiece = (piece: Piece) =>
-    setMistakeFilter(current => ({
-      ...current,
-      pieces: current.pieces.includes(piece)
-        ? current.pieces.filter(entry => entry !== piece)
-        : [...current.pieces, piece],
-    }))
-
-  const togglePhase = (label: string) =>
-    setMistakeFilter(current => ({
-      ...current,
-      phases: current.phases.includes(label)
-        ? current.phases.filter(entry => entry !== label)
-        : [...current.phases, label],
-    }))
-
-  const toggleThink = (label: string) =>
-    setMistakeFilter(current => ({
-      ...current,
-      think: current.think.includes(label)
-        ? current.think.filter(entry => entry !== label)
-        : [...current.think, label],
-    }))
-
-  const toggleStood = (stood: Standing) =>
-    setMistakeFilter(current => ({
-      ...current,
-      stood: current.stood.includes(stood)
-        ? current.stood.filter(entry => entry !== stood)
-        : [...current.stood, stood],
-    }))
-
-  const toggleBreadth = (breadth: Breadth) =>
-    setMistakeFilter(current => ({
-      ...current,
-      breadth: current.breadth.includes(breadth)
-        ? current.breadth.filter(entry => entry !== breadth)
-        : [...current.breadth, breadth],
-    }))
-
   const toggleSquare = (square: string) =>
-    setMistakeFilter(current => ({
-      ...current,
-      squares: current.squares.includes(square)
-        ? current.squares.filter(entry => entry !== square)
-        : [...current.squares, square],
-    }))
-
-  /** How many of this page's own rows are narrowing, for the panel's one Reset. */
-  const activeRows = [
-    mistakeFilter.marks,
-    mistakeFilter.pieces,
-    mistakeFilter.phases,
-    mistakeFilter.think,
-    mistakeFilter.stood,
-    mistakeFilter.breadth,
-    mistakeFilter.squares,
-  ].filter(row => row.length > 0).length
-
+    setMistakeFilter(current => ({ ...current, squares: toggleIn(current.squares, square) }))
 
   return (
     <>
@@ -363,136 +234,13 @@ function MistakesBody({ userId }: { userId: string }) {
         refresh={refresh}
         refreshing={refreshing}
         arrivals={arrivals}
-        extraActive={activeRows}
+        extraActive={activeMoveRows(mistakeFilter)}
         onReset={() => {
           setFilters(DEFAULT_FILTERS)
           setMistakeFilter(NO_MISTAKE_FILTER)
         }}
         extraTitle="Moves"
-        extra={
-          <>
-            <FilterRow label="Mark">
-              {marks.map(mark => (
-                <Chip
-                  key={mark}
-                  active={mistakeFilter.marks.includes(mark)}
-                  onClick={() => toggleMark(mark)}
-                  title={`${byMark.get(mark) ?? 0} of them`}
-                >
-                  <span className="font-mono">{mark}</span>
-                </Chip>
-              ))}
-            </FilterRow>
-
-            <FilterRow label="Piece">
-              {PIECES.map(piece => (
-                <Chip
-                  key={piece}
-                  active={mistakeFilter.pieces.includes(piece)}
-                  disabled={(byPiece.get(piece) ?? 0) === 0}
-                  onClick={() => togglePiece(piece)}
-                  title={`${PIECE_LABEL[piece]} — ${byPiece.get(piece) ?? 0}`}
-                >
-                  <PieceIcon piece={piece} color="white" size="w-4 h-4" />
-                </Chip>
-              ))}
-            </FilterRow>
-
-            <FilterRow label="Played in" title="When the move was played, in your own move numbers — not how long the game lasted">
-              {gamePhases().map(phase => (
-                <Chip
-                  key={phase.label}
-                  active={mistakeFilter.phases.includes(phase.label)}
-                  disabled={(byPhase.get(phase.label) ?? 0) === 0}
-                  onClick={() => togglePhase(phase.label)}
-                  title={`${phase.name} — ${byPhase.get(phase.label) ?? 0}`}
-                >
-                  <span className="font-mono">{phase.label}</span>
-                </Chip>
-              ))}
-            </FilterRow>
-
-            <FilterRow label="Thought for" title="Seconds you spent on the move itself, read off the game's own clock readings">
-              {THINK_BANDS.map(band => (
-                <Chip
-                  key={band.label}
-                  active={mistakeFilter.think.includes(band.label)}
-                  disabled={(byThink.get(band.label) ?? 0) === 0}
-                  onClick={() => toggleThink(band.label)}
-                  title={`${byThink.get(band.label) ?? 0} of them`}
-                >
-                  {band.label}
-                </Chip>
-              ))}
-            </FilterRow>
-
-            <FilterRow
-              label="Stood in"
-              title="The band you were in before you played it — the axis the verdict is named from. A band's own geometry is part of it: the mark is defined as falling OUT of the band you were in, and winning and losing have no ceiling or floor to fall through."
-            >
-              {STOOD_IN.map(stood => (
-                <Chip
-                  key={stood}
-                  active={mistakeFilter.stood.includes(stood)}
-                  disabled={(byStood.get(stood) ?? 0) === 0}
-                  onClick={() => toggleStood(stood)}
-                  title={`${byStood.get(stood) ?? 0} of them`}
-                >
-                  <span
-                    className={
-                      mistakeFilter.stood.includes(stood) ? '' : STANDING_INK[stood]
-                    }
-                  >
-                    {STANDING_LABEL[stood]}
-                  </span>
-                </Chip>
-              ))}
-            </FilterRow>
-
-            <FilterRow
-              label="Position was"
-              title="What the position asked for: sharp is a line to find, tight a few playable moves, stable one that forgave anything. Only the moves the second pass has read carry this."
-            >
-              {BREADTHS_IN.map(breadth => (
-                <Chip
-                  key={breadth}
-                  active={mistakeFilter.breadth.includes(breadth)}
-                  disabled={(byBreadth.get(breadth) ?? 0) === 0}
-                  onClick={() => toggleBreadth(breadth)}
-                  title={`${BREADTH_LABEL[breadth]} — ${byBreadth.get(breadth) ?? 0}`}
-                >
-                  {breadth}
-                </Chip>
-              ))}
-              {readAll < all.length && (
-                <span className="text-[11px] text-zinc-600">
-                  {readAll} of {all.length} read
-                </span>
-              )}
-            </FilterRow>
-
-            {/*
-              Only once a square is picked. Sixty-four chips would be a board drawn badly,
-              and the board itself is downstairs doing that job — this row is the record of
-              what it chose, where everything else active is already listed.
-            */}
-            {mistakeFilter.squares.length > 0 && (
-              <FilterRow label="Square" title="Picked off the board below">
-                {mistakeFilter.squares.map(square => (
-                  <Chip
-                    key={square}
-                    active
-                    onClick={() => toggleSquare(square)}
-                    title={`Stop showing only ${square}`}
-                  >
-                    <span className="font-mono">{square}</span>
-                    <span className="text-zinc-500"> ✕</span>
-                  </Chip>
-                ))}
-              </FilterRow>
-            )}
-          </>
-        }
+        extra={<MoveFilterRows facts={all} filter={mistakeFilter} onChange={setMistakeFilter} noun="mistake" />}
       />
 
       <MistakeHeatmap

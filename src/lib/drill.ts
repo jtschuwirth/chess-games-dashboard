@@ -1,21 +1,20 @@
 import { playMove, replayGame } from './board'
 import { DEFAULT_FILTERS, type Filters } from './dashboard-filters'
-import { isDrillable, toPlay } from './exercise'
+import { toPlay } from './exercise'
 import { mainLine } from './movetree'
 import { commentedNodes, lineTree } from './pattern'
-import {
-  betterMovesOf,
-  firstMoveOf,
-  isFault,
-  isStarOnly,
-  playableMoves,
-  trainableMistakes,
-} from './review'
-import { ARCS, arcOf, shapeOf, type Arc } from './shape'
-import { STANDINGS, holdsFrom, standingOf, type Standing } from './verdict'
+import { betterMovesOf, firstMoveOf, isFault, playableMoves } from './review'
+import { type Arc } from './shape'
+import { holdsFrom, standingOf, type Standing } from './verdict'
 import { settings } from './settings'
-import { gamePhases } from './clocks'
-import { phaseOfMove } from './mistakes'
+import {
+  NO_MISTAKE_FILTER,
+  gameFacts,
+  matchesMistake,
+  type MistakeFilter,
+  type MoveFacts,
+  type Tri,
+} from './mistakes'
 import type {
   Color,
   DrillStat,
@@ -26,45 +25,52 @@ import type {
 } from '@/types/chess'
 
 /**
- * Which positions to drill. `reviewed` is the set you have taken apart and written
- * alternatives for; `all` adds every position the engine flagged and you never got to,
- * where the engine's own move is the only answer available. `starred` is the other
- * direction — the reviewed moves you marked as worth meeting again, which is you
- * writing yourself a sheet out of your own games.
+ * Where the positions come from: your own games, or your coach's sheets.
  *
- * `exercises` is every solved position off your coach's sheets and `starred-sheets` is
- * the same thing narrowed to the sheets you starred. The star is on the **guide** there
- * rather than on each position, because a sheet is the unit you choose between: this
- * handout and not that chapter.
+ * It was five sources — reviewed, starred, every flagged move, solved exercises, starred
+ * sheets — which were two questions folded into one row. Which collection is one of them;
+ * the other three were yes-or-no facts about a move (reviewed? starred?) and about a sheet
+ * (starred?), and they are rows of the filter for that collection now, so "my starred
+ * moves I have not written up" is expressible where five chips could not say it.
  */
-export type DrillSource = 'reviewed' | 'starred' | 'all' | 'exercises' | 'starred-sheets'
-
-const SOURCE_VALUES: DrillSource[] = [
-  'reviewed',
-  'starred',
-  'all',
-  'exercises',
-  'starred-sheets',
-]
+export type DrillSource = 'games' | 'exercises'
 
 export function isDrillSource(value: string): value is DrillSource {
-  return (SOURCE_VALUES as string[]).includes(value)
+  return value === 'games' || value === 'exercises'
 }
 
-/** Whether a source draws on the guides rather than on the games. */
-export function fromGuides(source: DrillSource): boolean {
-  return source === 'exercises' || source === 'starred-sheets'
+/** Which exercises to put in front of you: by the sheet's star and by your tick. */
+export interface ExerciseFilter {
+  /** Whether the sheet is starred on the guides page. */
+  sheet: Tri
+  /**
+   * Whether you ticked it Solved. Defaults to yes: an exercise you have not worked out is
+   * one the drill would spoil, so asking for those is something you choose to do.
+   */
+  solved: Tri
 }
 
-/**
- * The sheets a source draws on, which is the whole of what the star does here.
- *
- * A sheet with no star is not excluded from `exercises` — the star says which to drill
- * *now*, not which are worth drilling, so turning one off must never take a position out
- * of the full set.
- */
-export function sheetsToDrill(guides: ExerciseGuide[], source: DrillSource): ExerciseGuide[] {
-  return source === 'starred-sheets' ? guides.filter(guide => guide.starred) : guides
+export const DEFAULT_EXERCISE_FILTER: ExerciseFilter = { sheet: 'any', solved: 'yes' }
+
+function triHolds(tri: Tri, value: boolean): boolean {
+  return tri === 'any' || (tri === 'yes') === value
+}
+
+export function writeExerciseFilter(filter: ExerciseFilter): Record<string, string> {
+  const query: Record<string, string> = {}
+  if (filter.sheet !== DEFAULT_EXERCISE_FILTER.sheet) query.sheet = filter.sheet
+  if (filter.solved !== DEFAULT_EXERCISE_FILTER.solved) query.solved = filter.solved
+  return query
+}
+
+export function readExerciseFilter(params: URLSearchParams): ExerciseFilter {
+  const tri = (key: 'sheet' | 'solved'): Tri => {
+    const value = params.get(key)
+    return value === 'any' || value === 'yes' || value === 'no'
+      ? value
+      : DEFAULT_EXERCISE_FILTER[key]
+  }
+  return { sheet: tri('sheet'), solved: tri('solved') }
 }
 
 /**
@@ -136,6 +142,8 @@ export interface DrillCard {
   tags: string[]
   /** Your record on this position, null if it has never come up. */
   stat: DrillStat | null
+  /** What the moves filter asks of it. Null on an exercise, which came off no game. */
+  facts: MoveFacts | null
   /** Context for the reveal. */
   opponent: string
   playedAt: number
@@ -220,33 +228,21 @@ export function shuffleByWeight(cards: DrillCard[], seed: number): DrillCard[] {
  * mark. In `all`, a position is worth drilling if the engine called it a blunder or a
  * mistake — the same two marks the rest of the app shows.
  */
-export function buildDrillCards(games: GameRecord[], source: DrillSource): DrillCard[] {
+export function buildDrillCards(games: GameRecord[]): DrillCard[] {
   const cards: DrillCard[] = []
 
   for (const game of games) {
     const reviewed = new Map(
-      trainableMistakes(game.review).map(mistake => [mistake.ply, mistake]),
+      (game.review?.mistakes ?? []).map(mistake => [mistake.ply, mistake] as const),
     )
 
-    // the engine still flags a move you marked beyond reach, so it has to be subtracted
-    // from the `all` set explicitly or the escape hatch leaks back in as a drill
-    const beyondReach = new Set(
-      (game.review?.mistakes ?? []).filter(entry => entry.unreasonable).map(entry => entry.ply),
-    )
-
-    const plies =
-      source === 'reviewed'
-        ? [...reviewed.values()].filter(mistake => !isStarOnly(mistake)).map(mistake => mistake.ply)
-        : source === 'starred'
-          ? [...reviewed.values()].filter(mistake => mistake.starred).map(mistake => mistake.ply)
-          : [
-              ...new Set([
-                ...reviewed.keys(),
-                ...(game.analysis?.moves ?? [])
-                  .filter(move => isFault(move.tag) && !beyondReach.has(move.ply))
-                  .map(move => move.ply),
-              ]),
-            ]
+    // every move you wrote up or starred, and every move the engine marked
+    const plies = [
+      ...new Set([
+        ...reviewed.keys(),
+        ...(game.analysis?.moves ?? []).filter(move => isFault(move.tag)).map(move => move.ply),
+      ]),
+    ]
 
     if (plies.length === 0) continue
 
@@ -256,18 +252,16 @@ export function buildDrillCards(games: GameRecord[], source: DrillSource): Drill
     const evals = new Map(
       (game.analysis?.moves ?? []).map(move => [move.ply, move] as const),
     )
-    /*
-      Once per game, not once per card: `shapeOf` walks the whole eval series, and a game
-      usually contributes several positions to the deal.
-    */
-    const shape = shapeOf(game)
-    const arc = shape ? arcOf(shape, game.result) : null
+    // once per game, not once per card: a game usually gives several positions
+    const factsAt = gameFacts(game)
 
     for (const ply of plies.sort((a, b) => a - b)) {
       const fen = fens[ply]
       if (!fen) continue
 
       const mistake = reviewed.get(ply)
+      const played = mistake?.san ?? game.moves[ply] ?? ''
+      const facts = factsAt(ply, played, tags.get(ply) ?? null, evals.get(ply)?.cpBefore ?? null)
       cards.push({
         key: `${game.id}:${ply}`,
         gameId: game.id,
@@ -275,11 +269,12 @@ export function buildDrillCards(games: GameRecord[], source: DrillSource): Drill
         fen,
         color: game.color,
         moveNumber: Math.floor(ply / 2) + 1,
-        played: mistake?.san ?? game.moves[ply] ?? '',
+        played,
         playedTag: tags.get(ply) ?? null,
         cpBefore: evals.get(ply)?.cpBefore ?? null,
         cpAfter: evals.get(ply)?.cpAfter ?? null,
-        arc,
+        arc: facts.arc,
+        facts,
         /*
           Only the lines you said you would play. A line you wrote down to rule out —
           "Nc6 loses to Bxd4" — is not an answer, and counting it as one would mark
@@ -400,12 +395,18 @@ export function stepsAlong(fen: string, ply: number, line: string[]): DrillStep[
  *
  * Dealt by the same rule as the games, which the caller applies: `shuffleByWeight`.
  */
-export function buildExerciseCards(guides: ExerciseGuide[]): DrillCard[] {
+export function buildExerciseCards(
+  guides: ExerciseGuide[],
+  filter: ExerciseFilter = DEFAULT_EXERCISE_FILTER,
+): DrillCard[] {
   const cards: DrillCard[] = []
 
   for (const guide of guides) {
+    if (!triHolds(filter.sheet, guide.starred === true)) continue
     for (const exercise of guide.exercises) {
-      if (!isDrillable(exercise)) continue
+      // a position with no line has nothing to answer against
+      if (exercise.line.moves.length === 0) continue
+      if (!triHolds(filter.solved, exercise.solved)) continue
 
       const tree = lineTree(exercise.line)
       const line = mainLine(tree)
@@ -437,6 +438,7 @@ export function buildExerciseCards(guides: ExerciseGuide[]): DrillCard[] {
         cpBefore: null,
         cpAfter: null,
         arc: null,
+        facts: null,
         /* the line you wrote is the answer, which is exactly a proposed move */
         proposed: [{ line, why: '' }],
         intent: '',
@@ -637,137 +639,14 @@ export function drillProgress(cards: DrillCard[]): DrillProgress {
  */
 export const DRILL_LINES = 3
 
-/**
- * Which of the available positions to put in front of you.
- *
- * The dashboard's filters already narrow the *games* a card can come from; these narrow
- * the cards themselves, which is the question the drill actually asks — "the ones where
- * I was winning and threw it" is a fact about the move and the game's graph, not about
- * the site or the clock. Same shape as `MistakeFilter` one page along, and for the same
- * reason: a list of values per row, empty meaning the row is not narrowing.
- */
-export interface DrillFilter {
-  /** The band you stood in before the move: `winning`, `level`, and so on. */
-  stood: Standing[]
-  /** What became of the game: `threw`, `held`, `never-had-it`. */
-  arcs: Arc[]
-  /** The engine's mark on the move you played, `??` or `?`. */
-  marks: string[]
-  /** The phase the move was played in, by its label (`51+`) — your own phases. */
-  phases: string[]
-}
-
-export const NO_DRILL_FILTER: DrillFilter = { stood: [], arcs: [], marks: [], phases: [] }
-
-/** The phase a card's move was played in; null off a coach's sheet, which has no game. */
-export function phaseOfCard(card: DrillCard): string | null {
-  return card.from === 'game' ? phaseOfMove(card.moveNumber, gamePhases()) : null
-}
-
-/**
- * The drill's own rows as a query string, beside the dashboard's.
- *
- * They were deliberately left out of it on the grounds that nothing else reads a
- * drill's rows — which was true and beside the point. The address bar is where every
- * other slice in this app lives, so a sheet you have narrowed is a link, Back returns
- * to it, and a reload deals the same set. Half the filters on a page being in the path
- * and half being in memory is the kind of split nobody can predict from the outside.
- */
-export function writeDrillFilter(filter: DrillFilter): Record<string, string> {
-  const query: Record<string, string> = {}
-  if (filter.stood.length > 0) query.stood = filter.stood.join(',')
-  if (filter.arcs.length > 0) query.arc = filter.arcs.join(',')
-  if (filter.marks.length > 0) query.mark = filter.marks.join(',')
-  // `played`, because `phase` is already the dashboard's Ended in
-  if (filter.phases.length > 0) query.played = filter.phases.join(',')
-  return query
-}
-
-/** The mirror, dropping any value the vocabulary does not hold — see `readSource`. */
-export function readDrillFilter(params: URLSearchParams): DrillFilter {
-  const list = (key: string) => (params.get(key) ?? '').split(',').filter(Boolean)
-
-  return {
-    stood: list('stood').filter((value): value is Standing =>
-      (STANDINGS as readonly string[]).includes(value),
-    ),
-    arcs: list('arc').filter((value): value is Arc => (ARCS as readonly string[]).includes(value)),
-    // a mark is whatever the account shows, which is a setting rather than a fixed list
-    marks: list('mark').filter(value => value === '??' || value === '?' || value === '?!'),
-    phases: list('played').filter(value => gamePhases().some(phase => phase.label === value)),
-  }
-}
-
-/** Whether two slices are the same, which is what decides if there is anything to apply. */
-export function sameDrillFilter(a: DrillFilter, b: DrillFilter): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
+/** Whether a card survives the moves filter. An exercise has no facts, so none of it. */
+export function matchesDrill(card: DrillCard, filter: MistakeFilter): boolean {
+  return card.facts !== null && matchesMistake(card.facts, filter)
 }
 
 /** The band a card was played from, or null when the first pass never evaluated it. */
 export function standingOfCard(card: DrillCard): Standing | null {
   return card.cpBefore === null ? null : standingOf(card.cpBefore)
-}
-
-/**
- * Whether a card survives the filter.
- *
- * A card with nothing to say about an active row is **dropped rather than guessed at** —
- * the rule the mistakes page follows for a verdict the second pass has not reached, and
- * the only safe one here: an exercise off a coach's sheet has no standing and no arc, so
- * narrowing to "games I threw" must not hand you a book position because it had no
- * opinion. The row is hidden on those sources for the same reason.
- */
-export function matchesDrill(card: DrillCard, filter: DrillFilter): boolean {
-  if (filter.stood.length > 0) {
-    const stood = standingOfCard(card)
-    if (!stood || !filter.stood.includes(stood)) return false
-  }
-
-  if (filter.arcs.length > 0) {
-    if (!card.arc || !filter.arcs.includes(card.arc)) return false
-  }
-
-  if (filter.marks.length > 0) {
-    if (!card.playedTag || !filter.marks.includes(card.playedTag)) return false
-  }
-
-  if (filter.phases.length > 0) {
-    const phase = phaseOfCard(card)
-    if (!phase || !filter.phases.includes(phase)) return false
-  }
-
-  return true
-}
-
-/**
- * The filter with one row lifted, so a chip can be counted against the others.
- *
- * `except` in `lib/mistakes.ts` generalised this for that page, and the promise is the
- * same one: a chip says what pressing it would give you, which it can only do if its own
- * row is not already applied — otherwise every chip but the active one reads zero.
- */
-export function exceptDrill(filter: DrillFilter, row: keyof DrillFilter): DrillFilter {
-  return { ...filter, [row]: [] }
-}
-
-/** How many of the drill's own rows are narrowing, for the filter panel's one Reset. */
-export function activeDrillRows(filter: DrillFilter): number {
-  return [filter.stood, filter.arcs, filter.marks, filter.phases].filter(row => row.length > 0).length
-}
-
-/** Adds or removes one value from a row, which is what pressing a chip means. */
-export function toggleDrillRow<K extends keyof DrillFilter>(
-  filter: DrillFilter,
-  row: K,
-  value: DrillFilter[K][number],
-): DrillFilter {
-  const current = filter[row] as DrillFilter[K][number][]
-  return {
-    ...filter,
-    [row]: current.includes(value)
-      ? current.filter(entry => entry !== value)
-      : [...current, value],
-  }
 }
 
 /**
@@ -788,9 +667,8 @@ export interface DrillPreset {
   label: string
   /** What the slice is, in the words the rows it sets would use. */
   hint: string
-  source: DrillSource
   filters: Filters
-  cards: DrillFilter
+  cards: MistakeFilter
 }
 
 export const DRILL_PRESETS: DrillPreset[] = [
@@ -817,9 +695,8 @@ export const DRILL_PRESETS: DrillPreset[] = [
     id: 'threw',
     label: 'Threw a won game',
     hint: 'The moves you played from winning that left you level or worse — from all your games, reviewed or not',
-    source: 'all',
     filters: DEFAULT_FILTERS,
-    cards: { stood: ['winning'], arcs: [], marks: ['??'], phases: [] },
+    cards: { ...NO_MISTAKE_FILTER, stood: ['winning'], marks: ['??'] },
   },
 ]
 
@@ -834,8 +711,8 @@ export function matchesPreset(
   preset: DrillPreset,
   source: DrillSource,
   filters: Filters,
-  cards: DrillFilter,
+  cards: MistakeFilter,
 ): boolean {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-  return source === preset.source && same(filters, preset.filters) && same(cards, preset.cards)
+  return source === 'games' && same(filters, preset.filters) && same(cards, preset.cards)
 }

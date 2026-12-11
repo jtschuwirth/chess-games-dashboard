@@ -1,3 +1,6 @@
+import { PIECE_LABEL, type Piece } from '@/lib/mistakes'
+import type { Color } from '@/types/chess'
+
 /**
  * The piece set, as twelve SVG symbols a board references with `<use>`.
  *
@@ -39,4 +42,29 @@ export default function PieceSprites() {
 /** The symbol id for a piece, e.g. a black knight is `bN`. */
 export function spriteId(type: string, color: 'white' | 'black'): string {
   return (color === 'white' ? 'w' : 'b') + type.toUpperCase()
+}
+
+/**
+ * The piece that moved, drawn the way the board draws it.
+ *
+ * The figurines were Unicode — `♟♞♝` — which is the trap the board itself hit and wrote
+ * down: one font renders them as outlines, another as solid blocks, and at the size a row
+ * wants them they are a smudge. These are the same Cburnett symbols every board on the
+ * site uses, referenced by `<use>`, so a knight is the knight you have been looking at all
+ * along and it scales without a font size per breakpoint.
+ *
+ * In **your** colour, which the text version could not say: a solid black pawn on a row
+ * about a game you played as White was quietly wrong about the position.
+ */
+export function PieceIcon({ piece, color, size = 'w-7 h-7' }: { piece: Piece; color: Color; size?: string }) {
+  return (
+    <svg
+      viewBox="0 0 45 45"
+      className={`${size} shrink-0`}
+      role="img"
+      aria-label={`${color} ${PIECE_LABEL[piece].toLowerCase()}`}
+    >
+      <use href={`#${spriteId(piece, color)}`} />
+    </svg>
+  )
 }

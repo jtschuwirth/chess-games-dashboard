@@ -660,6 +660,24 @@ src/
   clock on its own narrows to that clock — pressing 15+10 while all of rapid is on leaves
   15+10, rather than taking it away, which is what toggling used to do.
 
+- **The mistakes page and the drill share one moves filter.** They narrowed the same
+  thing — moves out of your games — with two sets of rows, so the piece and the clock
+  could be asked on one page and how the game went only on the other. `MoveFilterRows`
+  is the one set: reviewed, starred and hard to find as yes / no / any, then the mark,
+  where you stood, the phase, the piece, the think, the breadth and the arc. Each page
+  hands it the moves it is narrowing as `MoveFacts`, which `gameFacts` in
+  `lib/mistakes.ts` reads once per game; a marked row and a drill card carry the same
+  facts, so `matchesMistake` answers for both.
+
+  **The drill's five sources were two questions folded into one row.** *Reviewed*,
+  *starred* and *every flagged move* were yes-or-no facts about a move, and *starred
+  sheets* a fact about a sheet, so they are filter rows now, and the source is only
+  **where from**: `Drill from` your games or your exercises, above the panels. Games
+  gets the games and moves panels; exercises replaces both with its own — the sheet's
+  star and the exercise's tick, solved by default since an unsolved one would be
+  spoiled. The games deal is every move written up, starred or marked, hard-to-find
+  ones included: that is a row now rather than a silent exclusion.
+
 - **The fractions came off the chips, and were fixed on the way.** Every chip read
   `164/2946`, which is seven rows of digits to look past — and worse, it was measured
   against the whole slice, so with two filters on a chip went on claiming 506 after the

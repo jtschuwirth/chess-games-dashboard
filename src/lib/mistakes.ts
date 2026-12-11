@@ -12,16 +12,19 @@
  * as you type and one that cannot. Checked against a real replay on all 1485 marked
  * moves in the data: the square agreed on every one and so did the piece.
  */
-import { thinkBandOf } from './accuracy'
+import { THINK_BANDS, thinkBandOf } from './accuracy'
 import { gamePhases, thinkPerPly, type GamePhase } from './clocks'
 import { breadthOf, standingOf, verdictsOf } from './verdict'
 import { BREADTHS, STANDINGS, type Breadth, type Standing } from './bands'
-import { isFault, markBadge } from './review'
+import { isFault, isStarOnly, markBadge } from './review'
+import { ARCS, arcOf, shapeOf, type Arc } from './shape'
 import { SEVERITIES, settings, type AnalysisSettings } from './settings'
 import { SEVERITY_MARK } from './bands'
-import type { Color, GameRecord, MoveVerdict } from '@/types/chess'
+import type { Color, GameRecord, MoveVerdict, ReviewedMistake } from '@/types/chess'
 
 /** The pieces a move can be, in the order a board is worth reading them in. */
+const THINK_LABELS = THINK_BANDS.map(band => band.label)
+
 export const PIECES = ['p', 'n', 'b', 'r', 'q', 'k'] as const
 export type Piece = (typeof PIECES)[number]
 
@@ -74,7 +77,70 @@ export function phaseOfMove(moveNumber: number, phases: GamePhase[]): string | n
   return phases.find(phase => moveNumber >= phase.from && moveNumber <= phase.to)?.label ?? null
 }
 
-export interface MistakeRow {
+/**
+ * What the moves filter asks about one move, wherever the move is listed.
+ *
+ * The mistakes page lists marked moves and the drill deals positions, and both ask the
+ * same questions of them — so both carry these, and one filter reads either. A fact this
+ * move has no answer to is null, and an active row drops it rather than guessing.
+ */
+export interface MoveFacts {
+  /** The engine's mark, or null on a move it did not mark. */
+  tag: string | null
+  square: string | null
+  piece: Piece | null
+  phase: string | null
+  thinkBand: string | null
+  stood: Standing | null
+  breadth: Breadth | null
+  /** What became of the game, read off its eval graph. */
+  arc: Arc | null
+  /** Written up: an entry with something in it, not only a star. */
+  reviewed: boolean
+  starred: boolean
+  /** Marked hard to find — no clear way you could have seen it. */
+  hard: boolean
+}
+
+/**
+ * The facts of every move of one game, with what is per game read once.
+ *
+ * `shapeOf` walks the whole eval series and `verdictsOf` maps over every verdict, so a
+ * game contributing five moves pays for them once rather than five times.
+ */
+export function gameFacts(game: GameRecord, config: AnalysisSettings = settings()) {
+  const phases = gamePhases(config)
+  const spent = thinkPerPly(game)
+  const verdicts = verdictsOf(game, config)
+  const shape = shapeOf(game, config)
+  const arc = shape ? arcOf(shape, game.result, config) : null
+  const entries = new Map<number, ReviewedMistake>(
+    (game.review?.mistakes ?? []).map(entry => [entry.ply, entry]),
+  )
+
+  return (ply: number, san: string, tag: string | null, cpBefore: number | null) => {
+    const think = spent?.[ply] ?? null
+    const reading = readingAt(verdicts, ply)
+    const entry = entries.get(ply)
+    return {
+      tag,
+      square: landedOn(san, game.color),
+      piece: san ? pieceMoved(san) : null,
+      phase: phaseOfMove(Math.floor(ply / 2) + 1, phases),
+      thinkBand: think === null ? null : thinkBandOf(think),
+      stood: cpBefore === null ? null : standingOf(cpBefore, config),
+      breadth: reading ? breadthOf(reading.holds, reading.looked) : null,
+      arc,
+      reviewed: Boolean(entry && !isStarOnly(entry)),
+      starred: entry?.starred === true,
+      hard: entry?.unreasonable === true,
+      think,
+      verdict: reading,
+    }
+  }
+}
+
+export interface MistakeRow extends MoveFacts {
   game: GameRecord
   ply: number
   moveNumber: number
@@ -129,24 +195,20 @@ export function mistakeRows(
   config: AnalysisSettings = settings(),
 ): MistakeRow[] {
   const rows: MistakeRow[] = []
-  // read once rather than per move: it is the same six ranges for every row
-  const phases = gamePhases(config)
 
   for (const game of games) {
     const marked = (game.analysis?.moves ?? []).filter(move => isFault(move.tag))
     if (marked.length === 0) continue
 
-    // both read once per game, and only for a game with something to say
-    const spent = thinkPerPly(game)
-    const verdicts = verdictsOf(game, config)
+    // read once per game, and only for a game with something to say
+    const factsAt = gameFacts(game, config)
 
     for (const move of marked) {
-      const square = landedOn(move.san, game.color)
-      if (!square) continue
-
-      const think = spent?.[move.ply] ?? null
+      const facts = factsAt(move.ply, move.san, move.tag, move.cpBefore)
+      if (!facts.square) continue
 
       rows.push({
+        ...facts,
         game,
         ply: move.ply,
         moveNumber: move.moveNumber,
@@ -154,13 +216,9 @@ export function mistakeRows(
         tag: move.tag,
         cpBefore: move.cpBefore,
         cpAfter: move.cpAfter,
-        square,
+        square: facts.square,
         piece: pieceMoved(move.san),
-        phase: phaseOfMove(move.moveNumber, phases),
         stood: standingOf(move.cpBefore, config),
-        think,
-        thinkBand: think === null ? null : thinkBandOf(think),
-        verdict: readingAt(verdicts, move.ply),
       })
     }
   }
@@ -219,8 +277,8 @@ export function activeMarks(config = settings()): string[] {
 export const BREADTHS_IN: Breadth[] = BREADTHS
 
 /** What a move's reading says the position asked for. Null until the second pass reads it. */
-export function breadthOfRow(row: MistakeRow): Breadth | null {
-  return row.verdict ? breadthOf(row.verdict.holds, row.verdict.looked) : null
+export function breadthOfRow(row: MoveFacts): Breadth | null {
+  return row.breadth
 }
 
 export interface MistakeFilter {
@@ -238,7 +296,16 @@ export interface MistakeFilter {
   stood: Standing[]
   /** What the position asked for. Empty means whatever it asked. */
   breadth: Breadth[]
+  /** What became of the game. Empty means however it went. */
+  arcs: Arc[]
+  reviewed: Tri
+  starred: Tri
+  hard: Tri
 }
+
+/** A yes-or-no row that can also not be asked. */
+export type Tri = 'any' | 'yes' | 'no'
+export const TRIS: Tri[] = ['any', 'yes', 'no']
 
 export const NO_MISTAKE_FILTER: MistakeFilter = {
   marks: [],
@@ -248,6 +315,14 @@ export const NO_MISTAKE_FILTER: MistakeFilter = {
   squares: [],
   stood: [],
   breadth: [],
+  arcs: [],
+  reviewed: 'any',
+  starred: 'any',
+  hard: 'any',
+}
+
+function triHolds(tri: Tri, value: boolean): boolean {
+  return tri === 'any' || (tri === 'yes') === value
 }
 
 /**
@@ -262,9 +337,13 @@ export function exceptSquares(filter: MistakeFilter): MistakeFilter {
   return except(filter, 'squares')
 }
 
-export function matchesMistake(row: MistakeRow, filter: MistakeFilter): boolean {
-  if (filter.marks.length > 0 && !filter.marks.includes(row.tag)) return false
-  if (filter.pieces.length > 0 && !filter.pieces.includes(row.piece)) return false
+export function matchesMistake(row: MoveFacts, filter: MistakeFilter): boolean {
+  if (filter.marks.length > 0 && (row.tag === null || !filter.marks.includes(row.tag))) {
+    return false
+  }
+  if (filter.pieces.length > 0 && (row.piece === null || !filter.pieces.includes(row.piece))) {
+    return false
+  }
   if (filter.phases.length > 0 && (row.phase === null || !filter.phases.includes(row.phase))) {
     return false
   }
@@ -277,15 +356,23 @@ export function matchesMistake(row: MistakeRow, filter: MistakeFilter): boolean 
   if (filter.think.length > 0 && (row.thinkBand === null || !filter.think.includes(row.thinkBand))) {
     return false
   }
-  if (filter.squares.length > 0 && !filter.squares.includes(row.square)) return false
-  if (filter.stood.length > 0 && !filter.stood.includes(row.stood)) return false
+  if (filter.squares.length > 0 && (row.square === null || !filter.squares.includes(row.square))) {
+    return false
+  }
+  if (filter.stood.length > 0 && (row.stood === null || !filter.stood.includes(row.stood))) {
+    return false
+  }
+  if (filter.arcs.length > 0 && (row.arc === null || !filter.arcs.includes(row.arc))) return false
+  if (!triHolds(filter.reviewed, row.reviewed)) return false
+  if (!triHolds(filter.starred, row.starred)) return false
+  if (!triHolds(filter.hard, row.hard)) return false
   /*
    * A move the second pass has not read has no reading to ask, so this drops it rather
    * than guessing — the rule a think filter follows for a game with no clocks. How many
    * that is sits in the row's own label.
    */
   if (filter.breadth.length > 0) {
-    const breadth = breadthOfRow(row)
+    const breadth = row.breadth
     if (breadth === null || !filter.breadth.includes(breadth)) return false
   }
   return true
@@ -300,7 +387,71 @@ export function matchesMistake(row: MistakeRow, filter: MistakeFilter): boolean 
  * against a slice the page is no longer showing.
  */
 export function except(filter: MistakeFilter, row: keyof MistakeFilter): MistakeFilter {
-  return { ...filter, [row]: [] }
+  return { ...filter, [row]: NO_MISTAKE_FILTER[row] }
+}
+
+/** How many rows are narrowing, for the panel's one Reset. */
+export function activeMoveRows(filter: MistakeFilter): number {
+  return (Object.keys(NO_MISTAKE_FILTER) as (keyof MistakeFilter)[]).filter(
+    row => JSON.stringify(filter[row]) !== JSON.stringify(NO_MISTAKE_FILTER[row]),
+  ).length
+}
+
+/** Adds or removes one value from a list row, which is what pressing a chip means. */
+export function toggleIn<T>(list: T[], value: T): T[] {
+  return list.includes(value) ? list.filter(entry => entry !== value) : [...list, value]
+}
+
+/*
+ * The filter as a query string. The list rows are comma lists and the yes-or-no rows a
+ * word; `played` because `phase` is the dashboard's Ended in, and `reviewed` because
+ * `review` is the dashboard's own review row.
+ */
+const LIST_KEYS = {
+  marks: 'mark',
+  pieces: 'piece',
+  phases: 'played',
+  think: 'think',
+  squares: 'square',
+  stood: 'stood',
+  breadth: 'breadth',
+  arcs: 'arc',
+} as const
+const TRI_KEYS = ['reviewed', 'starred', 'hard'] as const
+
+export function writeMoveFilter(filter: MistakeFilter): Record<string, string> {
+  const query: Record<string, string> = {}
+  for (const [row, key] of Object.entries(LIST_KEYS) as [keyof typeof LIST_KEYS, string][]) {
+    if (filter[row].length > 0) query[key] = filter[row].join(',')
+  }
+  for (const row of TRI_KEYS) if (filter[row] !== 'any') query[row] = filter[row]
+  return query
+}
+
+/** The mirror, dropping any value the vocabulary does not hold — see `readSource`. */
+export function readMoveFilter(params: URLSearchParams, config = settings()): MistakeFilter {
+  const list = (key: string) => (params.get(key) ?? '').split(',').filter(Boolean)
+  const known = <T extends string>(key: string, values: readonly T[]) =>
+    list(key).filter((value): value is T => (values as readonly string[]).includes(value))
+  const tri = (key: string): Tri => {
+    const value = params.get(key)
+    return value === 'yes' || value === 'no' ? value : 'any'
+  }
+
+  return {
+    // a mark is whatever the account shows, which is a setting rather than a fixed list
+    marks: list('mark').filter(value => value === '??' || value === '?' || value === '?!'),
+    pieces: known('piece', PIECES),
+    phases: known('played', gamePhases(config).map(phase => phase.label)),
+    think: known('think', THINK_LABELS),
+    squares: list('square').filter(value => /^[a-h][1-8]$/.test(value)),
+    stood: known('stood', STOOD_IN),
+    breadth: known('breadth', BREADTHS),
+    arcs: known('arc', ARCS),
+    reviewed: tri('reviewed'),
+    starred: tri('starred'),
+    hard: tri('hard'),
+  }
 }
 
 export interface HeatSquare {

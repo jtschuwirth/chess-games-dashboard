@@ -1,26 +1,76 @@
 import { describe, expect, it } from 'vitest'
 import { hasReview, isStarOnly, missingFrom } from './review'
 import type { GameRecord, ReviewedMistake } from '@/types/chess'
-import { matchesDrill, NO_DRILL_FILTER, readDrillFilter, writeDrillFilter, type DrillCard } from './drill'
+import {
+  buildDrillCards,
+  buildExerciseCards,
+  matchesDrill,
+  readExerciseFilter,
+  writeExerciseFilter,
+} from './drill'
+import { NO_MISTAKE_FILTER, readMoveFilter, writeMoveFilter } from './mistakes'
+import type { ExerciseGuide } from '@/types/chess'
 
-const card = (moveNumber: number, from: DrillCard['from'] = 'game') => ({ from, moveNumber }) as DrillCard
+const entry = (ply: number, extra: Partial<ReviewedMistake>) =>
+  ({
+    ply, san: '', moveNumber: Math.floor(ply / 2) + 1, intent: '', cause: '', signal: '',
+    betterMoves: [], tags: [], unreasonable: false, cpBefore: 0, cpAfter: 0, ...extra,
+  }) as ReviewedMistake
 
-describe('the Played in row', () => {
-  const endgame = { ...NO_DRILL_FILTER, phases: ['51+'] }
+describe('the moves filter, asked of the drill', () => {
+  const moves = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nd4', 'Nxe5', 'Qg5']
+  const game = {
+    id: 'g', color: 'white', moves, result: 'loss', clocks: null, opponent: 'x', playedAt: 0, url: '',
+    analysis: {
+      depth: 21,
+      moves: [
+        { ply: 6, san: 'Nxe5', moveNumber: 4, tag: '??', cpBefore: 50, cpAfter: -400, cpLoss: 450 },
+      ],
+    },
+    review: {
+      notes: '',
+      mistakes: [
+        entry(2, { san: 'Nf3', cause: 'too slow', tags: ['drifted'] }),
+        entry(4, { san: 'Bc4', starred: true }),
+        entry(6, { san: 'Nxe5', unreasonable: true }),
+      ],
+    },
+  } as unknown as GameRecord
+  const cards = buildDrillCards([game])
+  const plies = (filter: typeof NO_MISTAKE_FILTER) =>
+    cards.filter(card => matchesDrill(card, filter)).map(card => card.ply)
 
-  it('keeps only the moves played in the phase, and drops a sheet position', () => {
-    expect([card(60), card(51), card(50), card(60, 'exercise')].map(c => matchesDrill(c, endgame))).toEqual([
-      true,
-      true,
-      false,
-      false,
-    ])
+  it('deals every move written up, starred or marked, and narrows by each yes-or-no row', () => {
+    expect(plies(NO_MISTAKE_FILTER)).toEqual([2, 4, 6])
+    expect(plies({ ...NO_MISTAKE_FILTER, reviewed: 'yes' })).toEqual([2, 6])
+    expect(plies({ ...NO_MISTAKE_FILTER, starred: 'yes' })).toEqual([4])
+    expect(plies({ ...NO_MISTAKE_FILTER, hard: 'no' })).toEqual([2, 4])
+    expect(plies({ ...NO_MISTAKE_FILTER, marks: ['??'], pieces: ['n'] })).toEqual([6])
   })
 
-  it('travels in the path as `played`, beside the dashboard`s `phase`, and drops a label no phase has', () => {
-    expect(writeDrillFilter(endgame)).toEqual({ played: '51+' })
-    const query = new URLSearchParams({ ...writeDrillFilter({ ...endgame, phases: ['51+', 'nope'] }), phase: '11-15' })
-    expect(readDrillFilter(new URLSearchParams(query.toString())).phases).toEqual(['51+'])
+  it('travels in the path, and drops what no row holds', () => {
+    const filter = { ...NO_MISTAKE_FILTER, starred: 'no' as const, pieces: ['q' as const], phases: ['51+'] }
+    const query = new URLSearchParams({ ...writeMoveFilter(filter), piece: 'q,z', phase: '11-15' })
+    expect(readMoveFilter(new URLSearchParams(query.toString()))).toEqual(filter)
+  })
+})
+
+describe('the exercise filter', () => {
+  const exercise = (id: string, solved: boolean) =>
+    ({ id, solved, line: { pgn: '1. e4', moves: ['e4'], title: '', note: '', startPly: 0 } })
+  const guides = [
+    { id: 'a', name: 'A', starred: true, exercises: [exercise('1', true), exercise('2', false)] },
+    { id: 'b', name: 'B', exercises: [exercise('3', true)] },
+  ] as unknown as ExerciseGuide[]
+  const keys = (sheet: 'any' | 'yes' | 'no', solved: 'any' | 'yes' | 'no') =>
+    buildExerciseCards(guides, { sheet, solved }).map(card => card.key)
+
+  it('narrows by the sheet star and by the tick', () => {
+    expect(keys('any', 'yes')).toEqual(['a:1', 'b:3'])
+    expect(keys('yes', 'any')).toEqual(['a:1', 'a:2'])
+    expect(keys('no', 'no')).toEqual([])
+    expect(readExerciseFilter(new URLSearchParams(writeExerciseFilter({ sheet: 'yes', solved: 'any' }))))
+      .toEqual({ sheet: 'yes', solved: 'any' })
   })
 })
 

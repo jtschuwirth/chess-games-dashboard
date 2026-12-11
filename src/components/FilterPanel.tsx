@@ -63,7 +63,7 @@ const COLOR_OPTIONS: { value: Color | 'both'; label: string }[] = [
   { value: 'black', label: COLOR_LABEL.black },
 ]
 
-const LABEL = 'text-[11px] font-semibold uppercase tracking-[0.06em] text-zinc-500'
+export const LABEL = 'text-[11px] font-semibold uppercase tracking-[0.06em] text-zinc-500'
 
 function FilterLabel({ children, title }: { children: React.ReactNode; title?: string }) {
   return (
