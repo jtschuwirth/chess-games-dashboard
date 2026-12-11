@@ -55,4 +55,38 @@ describe('rating by sub-variation', () => {
     const { rows } = groupBySubvariation(tree, [], [...games(4, advance, caro), ...wandered])
     expect(rows.map(row => [row.chain.at(-1)!.opening.id, row.gameIds.length])).toEqual([['advance', 5]])
   })
+
+  it('gives a line the same row at the top level as with its parent picked', () => {
+    // 11 games reach Exchange › Panov only by transposition: they played the Caro and nothing under it
+    const transposed = games(11, panov, caro, exchange).map(game => ({
+      ...game,
+      arrivals: game.arrivals.map((arrival, i) => ({ ...arrival, played: i === 0 })),
+    }))
+    const slice = [...transposed, ...games(8, exchange, caro), ...games(3, caro)]
+    const rowsAt = (selection: OpeningNode[]) =>
+      Object.fromEntries(
+        groupBySubvariation(tree, selection, slice).rows.map(row => [row.chain.at(-1)!.opening.id, row.gameIds.length]),
+      )
+
+    expect(rowsAt([])).toEqual({ panov: 11, exchange: 8 })
+    expect(rowsAt([caro])).toEqual({ panov: 11, exchange: 8 })
+  })
+
+  it('sends a game in a branch under five to another line it reached, not only to its parent', () => {
+    // 4 play the Advance; 2 more reach it and then the Panov, a branch of two
+    const both = games(2, panov, caro, advance, exchange)
+    const { rows } = groupBySubvariation(tree, [caro], [...games(4, advance, caro), ...both])
+    expect(rows.map(row => [row.chain.at(-1)!.opening.id, row.gameIds.length])).toEqual([['advance', 6]])
+  })
+
+  it('at one depth, keeps a game at the line it played over a sibling it transposed into', () => {
+    // 4 play the Advance; 2 more play it and then transpose into the Exchange, a sibling
+    const wandered = games(2, exchange, caro, advance).map(game => ({
+      ...game,
+      arrivals: game.arrivals.map((arrival, i) => ({ ...arrival, played: i < 2 })),
+    }))
+    const slice = [...games(4, advance, caro), ...wandered, ...games(3, exchange, caro)]
+    const { rows } = groupBySubvariation(tree, [caro], slice)
+    expect(rows.map(row => [row.chain.at(-1)!.opening.id, row.gameIds.length])).toEqual([['advance', 6]])
+  })
 })

@@ -3504,9 +3504,12 @@ src/
   which is what "every control picked falls in one class" comes to and also covers the
   account with only one class. Otherwise the panel offers the presses that get there.
   **It goes as deep as the games allow: a line is a row once it holds five.**
-  `groupBySubvariation` places each game at the deepest saved line it reached inside
-  the selection and walks the tree from the leaves up; a line with fewer than
-  `MIN_ROW_GAMES` hands its games to its parent, which counts them with the games that
+  A line **holds** every game that reached it or anything under it — what the breakdown
+  table counts, transpositions included — and `groupBySubvariation` keeps the lines
+  that still hold `MIN_ROW_GAMES` once each game sits at the deepest of them it reached:
+  the thinnest is dropped and its games re-filed, one line at a time, until every row
+  stands. A game in a thin branch therefore falls to *another line it reached*, not only
+  to its tree parent, and the games that
   stopped there. The parent is a row under its **own** name beside any child that
   stands on its own — `Caro Kann` and `Caro Kann › Advance` — so no line is a row twice
   and none reads `· other lines`. **There is no floor**: it was the branch one level
@@ -3520,12 +3523,16 @@ src/
   order inside it was −52 over twenty-three. Walking up from the leaves names that line
   and folds the one-offs.
 
-  **A game is placed at the deepest line it played into**, and only where it played into
-  none under the selection at the deepest it transposed into. Deepest-anywhere split the
-  six 3.Nf3 games of a QGD slice: two of them later wandered into Three Knights, a
-  sibling branch, so neither side reached five and the whole slice folded into QGD. The
-  move order is what put a game in a line; where it drifted afterwards is a count on the
-  row. It moved 247 of 1,696 routed games when it landed.
+  **Two placement rules were wrong before this one, and the tests pin both.** Deepest
+  line anywhere, folding a thin branch only into its tree parent, split the six 3.Nf3
+  games of a QGD slice: two later wandered into Three Knights, a sibling, neither side
+  reached five, and the slice folded into QGD. Deepest line *played into* fixed that and
+  broke the top level: games that reached Exchange › 4.Nf3 only by transposition had
+  played nothing deeper than Caro Kann, so the top level filed them there while picking
+  Caro Kann filed them at 4.Nf3 — the same line, 11 games on one page and absent from
+  the other. Played-into survives only as a tie-break between lines at the same depth.
+  The check that settles it walks every saved line and asserts that the rows under it
+  are the same at the top level as with it picked: 145 lines, both pools, no mismatch.
 
   **A game is placed by the line it ended in, not by the move order that got it there.**
   The second version keyed rows by route, which split one Catalan sub-variation into an

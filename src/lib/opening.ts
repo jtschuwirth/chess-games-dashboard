@@ -520,65 +520,24 @@ export interface SubvariationRow {
 }
 
 /**
- * The deepest saved line a game played into inside the selection, as its tree path —
- * or, when it played into none, the deepest it transposed into. A game that played 3.Nf3
- * and later wandered into a sibling branch belongs to 3.Nf3, which is where its move
- * order put it; filing it at the sibling split one line's games across two rows.
- */
-function deepestInside(
-  nodes: OpeningNode[],
-  selection: OpeningNode[],
-  arrivals: Arrival[],
-): OpeningNode[] | null {
-  return (
-    deepestOf(nodes, selection, arrivals.filter(arrival => arrival.played)) ??
-    deepestOf(nodes, selection, arrivals)
-  )
-}
-
-function deepestOf(
-  nodes: OpeningNode[],
-  selection: OpeningNode[],
-  arrivals: Arrival[],
-): OpeningNode[] | null {
-  const prefix = selection.map(node => node.opening.id)
-  let deepest: { path: OpeningNode[]; ply: number } | null = null
-
-  for (const arrival of arrivals) {
-    const path = findPath(nodes, arrival.node.opening.id)
-    if (!prefix.every((id, index) => path[index]?.opening.id === id)) continue
-    if (
-      !deepest ||
-      path.length > deepest.path.length ||
-      (path.length === deepest.path.length && arrival.ply > deepest.ply)
-    ) {
-      deepest = { path, ply: arrival.ply }
-    }
-  }
-
-  return deepest && deepest.path.length > selection.length ? deepest.path : null
-}
-
-/**
  * The selection's games, each at the most specific line that still has enough of them.
  *
  * Two answers were wrong first. Every game at its leaf is a list of one-game rows —
  * anecdotes, not a ranking. Every game cut two levels down is a ranking of lines too
  * broad to act on: the Exchange Variation at −3 over sixty games hid a move order at −57.
  *
- * So the tree is walked **from the leaves up**: a line becomes a row once it holds
- * `MIN_ROW_GAMES`, and what is too small to stand is handed to its parent, which counts
- * it with the games that stopped there. A deep line you play often is named; a stray
- * one-off is folded into the line above it. A parent is a row under its own name beside
- * the children that stand on their own — Caro Kann and Caro Kann › Advance are two rows,
- * and no line is ever a row twice. There is no floor: a whole branch with fewer than the
- * minimum is not a row either, and its games come back in `few`, because the table is
- * for the lines you meet often.
+ * A line **holds** every game that reached it or anything under it — what the breakdown
+ * table counts, transpositions included. The rows are the lines still holding `minimum`
+ * once every game sits at the deepest of them it reached — on a tie the one it played
+ * into rather than transposed into, then the later one: the
+ * thinnest is dropped and its games re-filed, one line at a time, until each row stands.
+ * So a game falls back to *another line it reached*, not only to its tree parent — the
+ * 3.Nf3 games that later wandered into Three Knights stay with 3.Nf3 — and the answer is
+ * the same at the top level as with a parent picked.
  *
- * **A game is placed by the line it ended in, not by the move order that got it there**,
- * so transpositions into one line are one row, with how many came in that way counted.
- *
- * `leftover` is the games that reached nothing under the selection.
+ * A parent is a row under its own name beside the children that stand on their own, and
+ * no line is a row twice. `few` is games that reached something under the selection that
+ * never held five; `leftover` is the games that reached nothing under it.
  */
 export function groupBySubvariation(
   nodes: OpeningNode[],
@@ -586,42 +545,78 @@ export function groupBySubvariation(
   games: { id: string; arrivals: Arrival[] }[],
   minimum: number = MIN_ROW_GAMES,
 ): { rows: SubvariationRow[]; leftover: string[]; few: string[] } {
-  const ending = new Map<string, { id: string; arrivals: Arrival[] }[]>()
+  const prefix = selection.map(node => node.opening.id)
+  const chains = new Map<string, OpeningNode[]>()
+  // per game: every line under the selection it held, when it got there and whether by its own moves
+  const held: { id: string; arrivals: Arrival[]; at: Map<string, { ply: number; played: boolean }> }[] = []
   const leftover: string[] = []
 
   for (const game of games) {
-    const path = deepestInside(nodes, selection, game.arrivals)
-    if (!path) {
-      leftover.push(game.id)
-      continue
+    const at = new Map<string, { ply: number; played: boolean }>()
+    for (const arrival of game.arrivals) {
+      const path = findPath(nodes, arrival.node.opening.id)
+      if (path.length <= selection.length) continue
+      if (!prefix.every((id, index) => path[index]?.opening.id === id)) continue
+      for (let depth = selection.length; depth < path.length; depth++) {
+        const id = path[depth].opening.id
+        chains.set(id, path.slice(0, depth + 1))
+        const own = depth === path.length - 1 && arrival.played
+        const was = at.get(id)
+        at.set(id, { ply: Math.max(was?.ply ?? -1, arrival.ply), played: (was?.played ?? false) || own })
+      }
     }
-    const at = path[path.length - 1].opening.id
-    ending.set(at, [...(ending.get(at) ?? []), game])
+    if (at.size === 0) leftover.push(game.id)
+    else held.push({ ...game, at })
   }
 
-  const rows: SubvariationRow[] = []
+  const candidates = new Set<string>()
+  const holding = new Map<string, number>()
+  for (const game of held) for (const id of game.at.keys()) holding.set(id, (holding.get(id) ?? 0) + 1)
+  for (const [id, count] of holding) if (count >= minimum) candidates.add(id)
 
-  /** What the node hands upwards: its games that did not become a row. */
-  function walk(node: OpeningNode, chain: OpeningNode[]): { id: string; arrivals: Arrival[] }[] {
-    const held = [...(ending.get(node.opening.id) ?? [])]
-    for (const child of node.children) held.push(...walk(child, [...chain, child]))
-
-    if (held.length === 0 || held.length < minimum) return held
-
-    rows.push({
-      chain,
-      gameIds: held.map(game => game.id),
-      transposed: held.filter(game => {
-        const reached = game.arrivals.find(arrival => arrival.node.opening.id === node.opening.id)
-        return !reached || !reached.played
-      }).length,
-    })
-    return []
+  const place = (game: (typeof held)[number]) => {
+    // deepest first; at one depth the line it played into, then the later one
+    const rank = (id: string) => {
+      const { ply, played } = game.at.get(id)!
+      return [chains.get(id)!.length, played ? 1 : 0, ply]
+    }
+    let best: string | null = null
+    for (const id of game.at.keys()) {
+      if (!candidates.has(id)) continue
+      if (!best) { best = id; continue }
+      const [a, b] = [rank(id), rank(best)]
+      if (a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])))) best = id
+    }
+    return best
   }
 
-  const few: string[] = []
-  const roots = selection.length > 0 ? selection[selection.length - 1].children : nodes
-  for (const root of roots) few.push(...walk(root, [...selection, root]).map(game => game.id))
+  let placed = new Map<string, (typeof held)[number][]>()
+  for (;;) {
+    placed = new Map()
+    for (const game of held) {
+      const id = place(game)
+      if (id) placed.set(id, [...(placed.get(id) ?? []), game])
+    }
+    let thinnest: string | null = null
+    for (const id of candidates) {
+      const count = placed.get(id)?.length ?? 0
+      if (count >= minimum) continue
+      const least = thinnest ? (placed.get(thinnest)?.length ?? 0) : Infinity
+      if (count < least || (count === least && chains.get(id)!.length > chains.get(thinnest!)!.length)) thinnest = id
+    }
+    if (!thinnest) break
+    candidates.delete(thinnest)
+  }
+
+  const rows: SubvariationRow[] = [...placed].map(([id, group]) => ({
+    chain: chains.get(id)!,
+    gameIds: group.map(game => game.id),
+    transposed: group.filter(game => {
+      const reached = game.arrivals.find(arrival => arrival.node.opening.id === id)
+      return !reached || !reached.played
+    }).length,
+  }))
+  const few = held.filter(game => place(game) === null).map(game => game.id)
 
   return { rows, leftover, few }
 }
