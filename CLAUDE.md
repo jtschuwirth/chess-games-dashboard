@@ -3530,7 +3530,10 @@ src/
   broke the top level: games that reached Exchange › 4.Nf3 only by transposition had
   played nothing deeper than Caro Kann, so the top level filed them there while picking
   Caro Kann filed them at 4.Nf3 — the same line, 11 games on one page and absent from
-  the other. Played-into survives only as a tie-break between lines at the same depth.
+  the other. Between two lines at the same depth the one reached **later** wins, even by
+  transposition: where a game ended up is the more specific fact, and the move order it
+  left by could have gone many places. So the two QGD games that played 3.Nf3 and then
+  reached Three Knights count as Three Knights.
   The check that settles it walks every saved line and asserts that the rows under it
   are the same at the top level as with it picked: 145 lines, both pools, no mismatch.
 

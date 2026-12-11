@@ -528,12 +528,12 @@ export interface SubvariationRow {
  *
  * A line **holds** every game that reached it or anything under it — what the breakdown
  * table counts, transpositions included. The rows are the lines still holding `minimum`
- * once every game sits at the deepest of them it reached — on a tie the one it played
- * into rather than transposed into, then the later one: the
+ * once every game sits at the deepest of them it reached — on a tie the one it reached
+ * later, since where a game ends up is more specific than the move order it left: the
  * thinnest is dropped and its games re-filed, one line at a time, until each row stands.
  * So a game falls back to *another line it reached*, not only to its tree parent — the
- * 3.Nf3 games that later wandered into Three Knights stay with 3.Nf3 — and the answer is
- * the same at the top level as with a parent picked.
+ * Panov games whose own branch is too thin fall to the Exchange line they also reached —
+ * and the answer is the same at the top level as with a parent picked.
  *
  * A parent is a row under its own name beside the children that stand on their own, and
  * no line is a row twice. `few` is games that reached something under the selection that
@@ -547,12 +547,12 @@ export function groupBySubvariation(
 ): { rows: SubvariationRow[]; leftover: string[]; few: string[] } {
   const prefix = selection.map(node => node.opening.id)
   const chains = new Map<string, OpeningNode[]>()
-  // per game: every line under the selection it held, when it got there and whether by its own moves
-  const held: { id: string; arrivals: Arrival[]; at: Map<string, { ply: number; played: boolean }> }[] = []
+  // per game: every line under the selection it held, with the ply it got there
+  const held: { id: string; arrivals: Arrival[]; at: Map<string, number> }[] = []
   const leftover: string[] = []
 
   for (const game of games) {
-    const at = new Map<string, { ply: number; played: boolean }>()
+    const at = new Map<string, number>()
     for (const arrival of game.arrivals) {
       const path = findPath(nodes, arrival.node.opening.id)
       if (path.length <= selection.length) continue
@@ -560,9 +560,7 @@ export function groupBySubvariation(
       for (let depth = selection.length; depth < path.length; depth++) {
         const id = path[depth].opening.id
         chains.set(id, path.slice(0, depth + 1))
-        const own = depth === path.length - 1 && arrival.played
-        const was = at.get(id)
-        at.set(id, { ply: Math.max(was?.ply ?? -1, arrival.ply), played: (was?.played ?? false) || own })
+        at.set(id, Math.max(at.get(id) ?? -1, arrival.ply))
       }
     }
     if (at.size === 0) leftover.push(game.id)
@@ -575,17 +573,13 @@ export function groupBySubvariation(
   for (const [id, count] of holding) if (count >= minimum) candidates.add(id)
 
   const place = (game: (typeof held)[number]) => {
-    // deepest first; at one depth the line it played into, then the later one
-    const rank = (id: string) => {
-      const { ply, played } = game.at.get(id)!
-      return [chains.get(id)!.length, played ? 1 : 0, ply]
-    }
+    // deepest first; at one depth the line it reached later, transpositions included
     let best: string | null = null
-    for (const id of game.at.keys()) {
+    for (const [id, ply] of game.at) {
       if (!candidates.has(id)) continue
-      if (!best) { best = id; continue }
-      const [a, b] = [rank(id), rank(best)]
-      if (a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])))) best = id
+      const depth = chains.get(id)!.length
+      const bestDepth = best ? chains.get(best)!.length : -1
+      if (depth > bestDepth || (depth === bestDepth && ply > game.at.get(best!)!)) best = id
     }
     return best
   }

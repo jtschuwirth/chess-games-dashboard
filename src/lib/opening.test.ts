@@ -79,7 +79,7 @@ describe('rating by sub-variation', () => {
     expect(rows.map(row => [row.chain.at(-1)!.opening.id, row.gameIds.length])).toEqual([['advance', 6]])
   })
 
-  it('at one depth, keeps a game at the line it played over a sibling it transposed into', () => {
+  it('at one depth, files a game at the sibling it transposed into over the one it played', () => {
     // 4 play the Advance; 2 more play it and then transpose into the Exchange, a sibling
     const wandered = games(2, exchange, caro, advance).map(game => ({
       ...game,
@@ -87,6 +87,7 @@ describe('rating by sub-variation', () => {
     }))
     const slice = [...games(4, advance, caro), ...wandered, ...games(3, exchange, caro)]
     const { rows } = groupBySubvariation(tree, [caro], slice)
-    expect(rows.map(row => [row.chain.at(-1)!.opening.id, row.gameIds.length])).toEqual([['advance', 6]])
+    // the Exchange is where they ended up: 3 + 2, and the Advance's own 4 are too few
+    expect(rows.map(row => [row.chain.at(-1)!.opening.id, row.gameIds.length])).toEqual([['exchange', 5]])
   })
 })
