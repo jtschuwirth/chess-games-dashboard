@@ -72,7 +72,11 @@ export default function GameRow({
         </div>
 
         <div className="shrink-0 mt-0.5">
-          <TimeClassBadge timeClass={game.timeClass} timeControl={game.timeControl} />
+          <TimeClassBadge
+            timeClass={game.timeClass}
+            timeControl={game.timeControl}
+            otb={game.source === 'upload'}
+          />
         </div>
 
         <div className="flex-1 min-w-0">

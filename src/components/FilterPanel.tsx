@@ -128,7 +128,7 @@ export function Segmented<T>({
       aria-label={label}
       className="flex flex-wrap w-full gap-0.5 p-[3px] bg-zinc-950 border border-zinc-800 rounded-[10px]"
     >
-      {options.map(option => {
+      {options.map((option, index) => {
         const on = option.value === value
         return (
           <button
@@ -138,7 +138,7 @@ export function Segmented<T>({
             disabled={option.disabled && !on}
             aria-pressed={on}
             title={option.title}
-            className={`flex-auto inline-flex items-center justify-center gap-1.5 h-[30px] px-2 rounded-[7px] text-[13px] font-medium whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+            className={`${index === 0 && options.length > 3 ? 'max-sm:basis-full' : ''} flex-auto inline-flex items-center justify-center gap-1.5 h-[30px] px-2 rounded-[7px] text-[13px] font-medium whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
               on
                 ? 'bg-zinc-800 text-zinc-50 shadow-[0_1px_2px_rgba(0,0,0,0.45)] ring-1 ring-inset ring-zinc-700'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -674,7 +674,7 @@ export default function FilterPanel({
         </FilterRow>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-[1.45fr_1fr]">
+      <div className="flex flex-col gap-5">
         <FilterRow label="Site">
           <Segmented
             label="Site"
@@ -897,7 +897,7 @@ export default function FilterPanel({
             </FilterRow>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-[1.2fr_1fr]">
+          <div className="flex flex-col gap-5">
             <FilterRow label="Review">
               <Segmented
                 label="Review"

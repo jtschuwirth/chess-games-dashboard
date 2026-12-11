@@ -40,22 +40,45 @@ const ICON: Record<TimeClass, React.ReactNode> = {
   ),
 }
 
-/** A game's clock read at a glance: the class as an icon and a word, and the control under it. */
+/** A board, two by two: the mark of a game played over the board rather than online. */
+const BOARD = (
+  <path
+    fillRule="evenodd"
+    d="M3 3h18v18H3zM5 5v7h7V5zM12 12v7h7v-7z"
+  />
+)
+
+/**
+ * A game's clock read at a glance: the class as an icon and a word, and the control under
+ * it. A game played over the board says so beside the class — `Classical · OTB` with a
+ * board beside the hourglass — since in a list of online games those are the ones you
+ * look for.
+ */
 export default function TimeClassBadge({
   timeClass,
   timeControl,
+  otb = false,
 }: {
   timeClass: TimeClass
   timeControl: string
+  otb?: boolean
 }) {
   const control = timeControl ? formatTimeControl(timeControl) : ''
+  const label = `${LABEL[timeClass]}${otb ? ' · OTB' : ''}`
   return (
-    <div className="flex flex-col items-center gap-0.5 w-14" title={`${LABEL[timeClass]}${control ? ` · ${control}` : ''}`}>
-      <svg viewBox="0 0 24 24" className="w-5 h-5 fill-zinc-300" aria-hidden>
-        {ICON[timeClass]}
-      </svg>
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-300">
-        {LABEL[timeClass]}
+    <div className="flex flex-col items-center gap-0.5 w-24" title={`${label}${control ? ` · ${control}` : ''}`}>
+      <span className="flex items-center gap-1.5">
+        <svg viewBox="0 0 24 24" className="w-5 h-5 fill-zinc-300" aria-hidden>
+          {ICON[timeClass]}
+        </svg>
+        {otb && (
+          <svg viewBox="0 0 24 24" className="w-4 h-4 fill-zinc-300" aria-hidden>
+            {BOARD}
+          </svg>
+        )}
+      </span>
+      <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-300 whitespace-nowrap">
+        {label}
       </span>
       {control && <span className="text-xs font-mono text-zinc-500 tabular-nums">{control}</span>}
     </div>

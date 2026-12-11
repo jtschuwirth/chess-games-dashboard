@@ -650,6 +650,12 @@ src/
   on. The difference between the two kinds of row is visible before anything is pressed.
   The track wraps rather than scrolling at phone width.
 
+  **A segmented row gets the panel's width, never half of it.** Site sat beside I played,
+  and Review beside My rating, and a track squeezed into half a panel wraps its last
+  choice onto a line of its own. So rows stack, one under the other. Where a track
+  still wraps — a phone — the default (`Any`, `Either`, `All`) takes the top line on
+  its own and the real choices share the line below.
+
   **A page's own rows are a panel of their own, beside the games.** The drill's
   positions and the mistakes page's moves were a second group inside one tall box; now
   `extraTitle` puts them in a second `FilterFrame` next to the games one on a wide
@@ -845,6 +851,10 @@ src/
 - **Each row in the game list says what has been done to that game** — `◆ reviewed` in blue, the
   engine depth as a violet `⚙ d21`, and what the engine found when it found anything —
   `2??` in red and `1?` in amber.
+- **An uploaded game is called OTB.** Almost every game pasted in was played over the
+  board, so `SOURCE_LABEL.upload` says so, and the clock badge on a game row reads
+  `Classical · OTB` with a small board beside the class icon: in a list of online games
+  those are the ones you look for. The stored value is still `upload`.
 - **A game row says what clock it was played at before anything else about it.** It sat
   in the grey footer as `rapid · 900+10`, the same weight as the date, so scanning a list
   for the blitz games meant reading every footer. `TimeClassBadge` is a column of its own

@@ -110,7 +110,7 @@ export default function MoveFilterRows({
       {/* defines the symbols the piece chips point at; draws nothing itself */}
       <PieceSprites />
 
-      <div className="grid gap-5 sm:grid-cols-3">
+      <div className="flex flex-col gap-5">
         {tri('reviewed', 'Reviewed', 'Yes', 'No')}
         {tri('starred', 'Starred', 'Yes', 'No')}
         {tri('hard', 'Hard to find', 'Yes', 'No')}

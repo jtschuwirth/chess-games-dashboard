@@ -17,7 +17,8 @@ export const TIME_CLASSES: TimeClass[] = ['bullet', 'blitz', 'rapid', 'classical
 export const SOURCE_LABEL: Record<Source, string> = {
   chesscom: 'Chess.com',
   lichess: 'Lichess',
-  upload: 'Uploaded',
+  // an uploaded game is almost always one played over the board
+  upload: 'OTB',
 }
 
 /**
