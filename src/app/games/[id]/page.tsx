@@ -165,6 +165,8 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
    * looking at without jumping back there every time the game is saved.
    */
   const [moved, setMoved] = useState<Path | null>(null)
+  /** A move double-clicked in the list, for the review to ask what to write about it. */
+  const [asked, setAsked] = useState<number | null>(null)
   const [flipped, setFlipped] = useState(false)
   /**
    * The tree as you have edited it, against the game it was built from.
@@ -883,6 +885,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
             current={cursor}
             onBranch={!onLine}
             onPick={index => setMoved(mainPath(moveTree, index + 1))}
+            onOpen={setAsked}
             tags={engineTags}
             reviewed={reviewed}
             secondsByPly={spentByPly}
@@ -911,6 +914,8 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
         onShowPly={ply => setMoved(mainPath(moveTree, ply + 1))}
         lineOnBoard={lineOnBoard}
         onSaved={applyReview}
+        asked={asked}
+        onAsked={setAsked}
       />
     </>
   )

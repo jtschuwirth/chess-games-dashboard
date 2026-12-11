@@ -849,6 +849,15 @@ src/
   other in a game row read as one thing in two shades. Violet is clear of the amber, of the red a
   blunder uses and of the blue of a review. `no engine` stays plain muted text rather than a
   pill — it is the absence of a status, not one.
+- **A move is written up from the move list, by double-clicking it.** Both groups of the
+  review are started from a dropdown of every move in the game, and finding move 23 in
+  a list of eighty is the slowest part of starting one. A double-click on a move asks in
+  a dialog: *Write it up* on your own move, *Note it* on either side's, or *Open* the one
+  already there. The card it starts is scrolled into view with its first box focused.
+  The dialog is a native `<dialog>`, so Escape, the backdrop and focus are the
+  browser's; `asked` lives on the game page because the list and the form are siblings
+  there. A single click still only puts the move on the board.
+
 - **A review is two kinds of writing, and the form says which is which.** It was one
   column under a single heading, **Root cause analysis**, which named only half of what
   was in it: the capped post-mortem of the moves that decided the game, and an uncapped

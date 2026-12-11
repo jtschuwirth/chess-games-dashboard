@@ -112,6 +112,9 @@ function Label({ children, hint }: { children: React.ReactNode; hint?: string })
   )
 }
 
+const DIALOG_CHOICE =
+  'text-left px-4 py-3 rounded-xl border border-zinc-800 bg-zinc-950/60 text-sm font-medium text-zinc-100 hover:border-zinc-600 transition-colors'
+
 const FIELD =
   'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 /**
@@ -170,6 +173,8 @@ export default function ReviewEditor({
   onShowPly,
   lineOnBoard,
   onSaved,
+  asked = null,
+  onAsked,
 }: {
   userId: string
   game: GameRecord
@@ -190,6 +195,9 @@ export default function ReviewEditor({
    */
   lineOnBoard?: (ply: number) => string[]
   onSaved: (review: GameReview | null) => void
+  /** A move double-clicked in the move list: what to write about it is asked in a dialog. */
+  asked?: number | null
+  onAsked?: (ply: number | null) => void
 }) {
   const [drafts, setDrafts] = useState<Draft[]>(() =>
     (game.review?.mistakes ?? []).map(draftFrom),
@@ -198,6 +206,14 @@ export default function ReviewEditor({
     moveNotesOf(game.review).map(noteDraftFrom),
   )
   const [notes, setNotes] = useState(game.review?.notes ?? '')
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  // the dialog follows `asked`: a DOM call to keep in step, not state to set
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (asked !== null && !dialog.open) dialog.showModal()
+    if (asked === null && dialog.open) dialog.close()
+  }, [asked])
   const [saving, setSaving] = useState(false)
   /**
    * The review as Firestore last confirmed it, which is what one move is saved against.
@@ -897,8 +913,101 @@ export default function ReviewEditor({
     }
   }
 
+  const askedMove = asked === null ? undefined : plyByIndex.get(asked)
+  const askedEntry = asked !== null && drafts.some(draft => draft.ply === asked)
+  const askedNote = asked !== null && noteDrafts.some(draft => draft.ply === asked)
+  // claimed as a repeat of another entry, which is the one way to be taken with no card
+  const askedRepeat = asked !== null && taken.has(asked) && !askedEntry && !askedNote
+
+  /** Opens the card for a move and puts it in view, first box focused. */
+  function reveal(ply: number) {
+    setFolded(prev => ({ ...prev, [ply]: false }))
+    onShowPly(ply)
+    // after the render that draws the card
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const card = document.querySelector<HTMLElement>(`[data-review-ply="${ply}"]`)
+        card?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        card?.querySelector<HTMLElement>('textarea, input')?.focus({ preventScroll: true })
+      }),
+    )
+  }
+
+  function choose(kind: 'entry' | 'note' | 'open') {
+    if (asked === null) return
+    const analysed = game.analysis?.moves.find(entry => entry.ply === asked)
+    if (kind === 'entry') add(asked, analysed?.cpBefore ?? null, analysed?.cpAfter ?? null)
+    if (kind === 'note') addNote(asked, analysed?.cpBefore ?? null, analysed?.cpAfter ?? null)
+    reveal(asked)
+    onAsked?.(null)
+  }
+
   return (
     <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-4">
+      {/*
+        A native dialog: Escape, the backdrop and focus are the browser's, so the three
+        ways anyone tries to close a box all work without a line of ours.
+      */}
+      <dialog
+        ref={dialogRef}
+        onClose={() => onAsked?.(null)}
+        onClick={event => {
+          if (event.target === event.currentTarget) event.currentTarget.close()
+        }}
+        className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-zinc-800 bg-zinc-900 p-0 text-zinc-100 backdrop:bg-black/60"
+      >
+        {askedMove && (
+          <div className="flex flex-col gap-4 p-5">
+            <div className="flex flex-col gap-0.5">
+              <h2 className="text-[15px] font-semibold">{plyLabel(askedMove.index, askedMove.san)}</h2>
+              <p className="text-[13px] text-zinc-400">
+                {askedMove.color === game.color ? 'Your move' : 'Their move'}
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              {askedEntry && (
+                <button type="button" onClick={() => choose('open')} className={DIALOG_CHOICE}>
+                  Open the write-up
+                </button>
+              )}
+              {askedNote && (
+                <button type="button" onClick={() => choose('open')} className={DIALOG_CHOICE}>
+                  Open the note
+                </button>
+              )}
+              {askedRepeat && (
+                <p className="text-[13px] text-zinc-400">
+                  Already covered as a repeat of another write-up.
+                </p>
+              )}
+              {!taken.has(askedMove.index) && askedMove.color === game.color && (
+                <button type="button" onClick={() => choose('entry')} className={DIALOG_CHOICE}>
+                  Write it up
+                  <span className="block text-xs font-normal text-zinc-500">
+                    Why you played it, why it is a mistake, what you would play instead
+                  </span>
+                </button>
+              )}
+              {!taken.has(askedMove.index) && (
+                <button type="button" onClick={() => choose('note')} className={DIALOG_CHOICE}>
+                  Note it
+                  <span className="block text-xs font-normal text-zinc-500">
+                    A move worth remembering, either side&apos;s
+                  </span>
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => dialogRef.current?.close()}
+              className="self-end text-[13px] text-zinc-400 hover:text-zinc-100 transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+      </dialog>
+
       <div>
         <h2 className="font-semibold text-sm">Your review</h2>
       </div>
@@ -1015,6 +1124,7 @@ export default function ReviewEditor({
           return (
             <div
               key={draft.ply}
+              data-review-ply={draft.ply}
               className="border border-zinc-800 rounded-lg p-4 flex flex-col gap-3 bg-zinc-950/40"
             >
               <div className="flex items-center gap-3 flex-wrap">
@@ -1306,8 +1416,8 @@ export default function ReviewEditor({
           const live = judged && judged !== 'failed' ? judged : null
 
           return (
+            <div key={draft.ply} data-review-ply={draft.ply}>
             <MoveNoteCard
-              key={draft.ply}
               draft={draft}
               yours={move ? move.color === game.color : true}
               color={game.color}
@@ -1335,6 +1445,7 @@ export default function ReviewEditor({
               boardLine={lineOnBoard?.(draft.ply)}
               live={live}
             />
+            </div>
           )
         })}
 

@@ -24,6 +24,7 @@ export default function MoveList({
   current,
   onBranch,
   onPick,
+  onOpen,
   tags,
   reviewed,
   secondsByPly,
@@ -40,6 +41,8 @@ export default function MoveList({
   /** True when the board has left the game, so no played move is the one on screen. */
   onBranch: boolean
   onPick: (index: number) => void
+  /** A move double-clicked: what to write about it. */
+  onOpen?: (index: number) => void
   /** Engine mark per ply, for your moves only. */
   tags: Map<number, string>
   /** Plies that appear in your review. */
@@ -130,6 +133,7 @@ export default function MoveList({
                     key={column}
                     ref={ply.index === current && !onBranch ? activeRef : undefined}
                     onClick={() => onPick(ply.index)}
+                    onDoubleClick={() => onOpen?.(ply.index)}
                     title={
                       secondsByPly.has(ply.index)
                         ? `${ply.color === yourColor ? 'You' : 'Your opponent'} took ${secondsByPly.get(
