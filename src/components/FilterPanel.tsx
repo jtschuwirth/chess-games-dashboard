@@ -152,6 +152,54 @@ export function Segmented<T>({
   )
 }
 
+/**
+ * The less used rows of a panel, behind one full-width press at the foot of it.
+ *
+ * It opens by itself while any of them is set — `active` says how many — and cannot be
+ * folded then, so nothing narrowing the slice is ever out of sight. Folded is remembered
+ * per `id`, like every panel's fold.
+ */
+export function MoreFilters({
+  id,
+  hint,
+  active,
+  children,
+}: {
+  id: string
+  /** What is behind it, in a few words. */
+  hint: string
+  active: number
+  children: React.ReactNode
+}) {
+  const [folded, toggle] = useFolded(id, true)
+  const open = !folded || active > 0
+  return (
+    <>
+      <button
+        type="button"
+        onClick={active > 0 ? undefined : toggle}
+        aria-expanded={open}
+        className="-mx-5 -mb-5 px-5 py-3 flex items-center gap-2.5 border-t border-zinc-800/70 text-[13px] font-medium text-zinc-300 hover:text-zinc-100 transition-colors text-left"
+      >
+        <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+          <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+          <circle cx="15" cy="7" r="2" />
+          <circle cx="9" cy="17" r="2" />
+        </svg>
+        <span className="whitespace-nowrap">More filters</span>
+        <span className="text-zinc-500 font-normal truncate">{hint}</span>
+        <span className="flex-1" />
+        {active === 0 && (
+          <svg viewBox="0 0 24 24" className={`w-4 h-4 text-zinc-500 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        )}
+      </button>
+      {open && <div className="flex flex-col gap-5 pt-6">{children}</div>}
+    </>
+  )
+}
+
 /** One thing narrowing a slice, as the pill that names it and the press that lifts it. */
 export interface FilterPill {
   key: string
@@ -566,8 +614,6 @@ export default function FilterPanel({
     reviewed !== null,
     minRating !== null || maxRating !== null,
   ].filter(Boolean).length
-  const [moreFolded, toggleMore] = useFolded('filters-more', true)
-  const showMore = !moreFolded || hiddenActive > 0
 
   const classes = controlsByClass(availableControls)
   const reset = () => (onReset ? onReset() : setFilters(DEFAULT_FILTERS))
@@ -803,30 +849,8 @@ export default function FilterPanel({
   )
 
   const moreRows = (
-    <>
-      <button
-        type="button"
-        onClick={hiddenActive > 0 ? undefined : toggleMore}
-        aria-expanded={showMore}
-        className="-mx-5 -mb-5 px-5 py-3 flex items-center gap-2.5 border-t border-zinc-800/70 text-[13px] font-medium text-zinc-300 hover:text-zinc-100 transition-colors text-left"
-      >
-        <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-          <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
-          <circle cx="15" cy="7" r="2" />
-          <circle cx="9" cy="17" r="2" />
-        </svg>
-        <span className="whitespace-nowrap">More filters</span>
-        <span className="text-zinc-500 font-normal truncate">Phase, engine, shape, review, rating</span>
-        <span className="flex-1" />
-        {hiddenActive === 0 && (
-          <svg viewBox="0 0 24 24" className={`w-4 h-4 text-zinc-500 transition-transform ${showMore ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        )}
-      </button>
-
-      {showMore && (
-        <div className="flex flex-col gap-5 pt-6">
+    <MoreFilters id="filters-more" hint="Phase, engine, shape, review, rating" active={hiddenActive}>
+        <>
           <div className="grid gap-3 sm:grid-cols-3">
             <FilterRow label="Ended in">
               <select
@@ -941,9 +965,8 @@ export default function FilterPanel({
               </div>
             </FilterRow>
           </div>
-        </div>
-      )}
-    </>
+        </>
+    </MoreFilters>
   )
 
   const pills = active.map(item => ({

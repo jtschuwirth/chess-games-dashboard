@@ -675,6 +675,12 @@ src/
   `lib/mistakes.ts` reads once per game; a marked row and a drill card carry the same
   facts, so `matchesMistake` answers for both.
 
+  **The tags are behind More filters.** A Tags row lists the tags the moves' write-ups
+  carry, most used first, and **no tag** last (`NO_TAG`): a move passes when it carries
+  any tag picked, or none when *no tag* is. It is folded under the same `MoreFilters`
+  disclosure the games panel uses — exported from `FilterPanel` so the two cannot drift —
+  because most moves carry none and twenty chips would push the everyday rows down.
+
   **The drill's five sources were two questions folded into one row.** *Reviewed*,
   *starred* and *every flagged move* were yes-or-no facts about a move, and *starred
   sheets* a fact about a sheet, so they are filter rows now, and the source is only

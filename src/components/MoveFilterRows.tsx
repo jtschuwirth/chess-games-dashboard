@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react'
 import Chip from '@/components/Chip'
-import { FilterRow, Segmented } from '@/components/FilterPanel'
+import { FilterRow, MoreFilters, Segmented } from '@/components/FilterPanel'
 import PieceSprites, { PieceIcon } from '@/components/PieceSprites'
 import { THINK_BANDS } from '@/lib/accuracy'
 import { gamePhases } from '@/lib/clocks'
@@ -10,6 +10,7 @@ import {
   BREADTHS_IN,
   PIECES,
   PIECE_LABEL,
+  NO_TAG,
   STOOD_IN,
   activeMarks,
   countBy,
@@ -21,6 +22,7 @@ import {
   type Tri,
 } from '@/lib/mistakes'
 import { ARCS, ARC_LABEL } from '@/lib/shape'
+import { tagName } from '@/lib/tags'
 import { BREADTH_LABEL, STANDING_INK, STANDING_LABEL } from '@/lib/verdict'
 
 /**
@@ -36,6 +38,16 @@ import { BREADTH_LABEL, STANDING_INK, STANDING_LABEL } from '@/lib/verdict'
  * and what the tooltip says. A chip that is on stays pressable even at zero, or a saved
  * slice could light a filter with no way off it.
  */
+function countTags(facts: MoveFacts[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const fact of facts) {
+    for (const tag of fact.tags.length > 0 ? fact.tags : [NO_TAG]) {
+      counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    }
+  }
+  return counts
+}
+
 export default function MoveFilterRows({
   facts,
   filter,
@@ -65,11 +77,23 @@ export default function MoveFilterRows({
       reviewed: by('reviewed', fact => (fact.reviewed ? 'yes' : 'no')),
       starred: by('starred', fact => (fact.starred ? 'yes' : 'no')),
       hard: by('hard', fact => (fact.hard ? 'yes' : 'no')),
+      // a move counts once under each tag it carries, and once under "no tag" if it has none
+      tags: countTags(counted('tags')),
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [facts, filter])
   const marks = useMemo(() => activeMarks(), [])
   const read = facts.filter(fact => fact.breadth !== null).length
+  const tagChoices = [
+    ...new Set([
+      ...[...counts.tags.entries()]
+        .filter(([tag]) => tag !== NO_TAG)
+        .sort((a, b) => b[1] - a[1])
+        .map(([tag]) => tag),
+      ...filter.tags.filter(tag => tag !== NO_TAG),
+    ]),
+    NO_TAG,
+  ]
 
   const plural = (count: number) => `${count} ${noun}${count === 1 ? '' : 's'}`
   const list = <K extends keyof MistakeFilter>(row: K, value: string) => {
@@ -234,6 +258,23 @@ export default function MoveFilterRows({
           ))}
         </FilterRow>
       )}
+
+      {/*
+        The tags its write-up carries, behind More filters: most moves have none, and a
+        row of twenty chips would push the rows used every visit down the panel.
+      */}
+      <MoreFilters id="moves-more" hint="Tags" active={filter.tags.length > 0 ? 1 : 0}>
+        <FilterRow label="Tags" title="The tags on the move's write-up — any of the ones picked">
+          {tagChoices.map(tag => {
+            const chip = list('tags', tag)
+            return (
+              <Chip key={tag} {...chip.props} title={plural(chip.count)}>
+                {tag === NO_TAG ? <span className="italic">no tag</span> : tagName(tag)}
+              </Chip>
+            )
+          })}
+        </FilterRow>
+      </MoreFilters>
     </>
   )
 }

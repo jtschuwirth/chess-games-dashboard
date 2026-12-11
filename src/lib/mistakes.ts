@@ -100,6 +100,8 @@ export interface MoveFacts {
   starred: boolean
   /** Marked hard to find — no clear way you could have seen it. */
   hard: boolean
+  /** The tags its write-up carries, by id. Empty when it has none or no write-up. */
+  tags: string[]
 }
 
 /**
@@ -134,6 +136,7 @@ export function gameFacts(game: GameRecord, config: AnalysisSettings = settings(
       reviewed: Boolean(entry && !isStarOnly(entry)),
       starred: entry?.starred === true,
       hard: entry?.unreasonable === true,
+      tags: entry?.tags ?? [],
       think,
       verdict: reading,
     }
@@ -301,7 +304,15 @@ export interface MistakeFilter {
   reviewed: Tri
   starred: Tri
   hard: Tri
+  /**
+   * Tags to keep: a move carrying **any** of them passes, and `NO_TAG` keeps the moves
+   * carrying none — so "untagged or tagged fork" is one press each. Empty means any.
+   */
+  tags: string[]
 }
+
+/** The value of the Tags row that stands for a move with no tag at all. */
+export const NO_TAG = '-'
 
 /** A yes-or-no row that can also not be asked. */
 export type Tri = 'any' | 'yes' | 'no'
@@ -319,6 +330,7 @@ export const NO_MISTAKE_FILTER: MistakeFilter = {
   reviewed: 'any',
   starred: 'any',
   hard: 'any',
+  tags: [],
 }
 
 function triHolds(tri: Tri, value: boolean): boolean {
@@ -366,6 +378,12 @@ export function matchesMistake(row: MoveFacts, filter: MistakeFilter): boolean {
   if (!triHolds(filter.reviewed, row.reviewed)) return false
   if (!triHolds(filter.starred, row.starred)) return false
   if (!triHolds(filter.hard, row.hard)) return false
+  if (
+    filter.tags.length > 0 &&
+    !(row.tags.length === 0 ? filter.tags.includes(NO_TAG) : row.tags.some(tag => filter.tags.includes(tag)))
+  ) {
+    return false
+  }
   /*
    * A move the second pass has not read has no reading to ask, so this drops it rather
    * than guessing — the rule a think filter follows for a game with no clocks. How many
@@ -416,6 +434,8 @@ const LIST_KEYS = {
   stood: 'stood',
   breadth: 'breadth',
   arcs: 'arc',
+  // `tag` is the dashboard's own review-tag filter
+  tags: 'tags',
 } as const
 const TRI_KEYS = ['reviewed', 'starred', 'hard'] as const
 
@@ -451,6 +471,8 @@ export function readMoveFilter(params: URLSearchParams, config = settings()): Mi
     reviewed: tri('reviewed'),
     starred: tri('starred'),
     hard: tri('hard'),
+    // a tag id is whatever the vocabulary minted, so anything non-empty is kept
+    tags: list('tags'),
   }
 }
 
