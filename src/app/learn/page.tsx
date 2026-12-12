@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useMemo, useState, useTransition } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import Chip from '@/components/Chip'
@@ -318,13 +318,31 @@ function LearnBody({ userId }: { userId: string }) {
 
   /** Commit the panel: the queue, the address bar and the card you are on, together. */
   const [dealing, startDealing] = useTransition()
+  /**
+   * Whether the filters are showing, on a screen too narrow for them *and* the position.
+   *
+   * Stacked, the board began four thousand pixels down. So there it is one or the other:
+   * Apply puts the filters away, and one press brings them back. On a wide screen both
+   * are always drawn and nothing reads this.
+   */
+  const [filtering, setFiltering] = useState(true)
   const applyFilters = useCallback(() => {
     // a transition, so the button says it is working before the deal holds the page up
     startDealing(() => {
       setApplied({ source, filters, cards: cardFilter, exercises: exerciseFilter })
       setIndex(0)
+      setFiltering(false)
     })
   }, [source, filters, cardFilter, exerciseFilter])
+
+  /*
+    A new card starts at its board, not wherever the last answer had been scrolled to. The
+    bar is drawn only on a narrow screen, so on a wide one this scrolls nothing.
+  */
+  const top = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!filtering) top.current?.scrollIntoView({ block: 'start' })
+  }, [filtering, index])
 
   const progress = useMemo(() => drillProgress(cards), [cards])
   const answered = Object.values(results)
@@ -371,6 +389,25 @@ function LearnBody({ userId }: { userId: string }) {
     JSON.stringify(cardFilter) !== JSON.stringify(applied.cards) ||
     JSON.stringify(exerciseFilter) !== JSON.stringify(applied.exercises)
 
+  const revert = () => {
+    if (!applied) return
+    setSource(applied.source)
+    setFilters(applied.filters)
+    setCardFilter(applied.cards)
+    setExerciseFilter(applied.exercises)
+  }
+  const applyLabel = (
+    <>
+      {dealing && (
+        <span
+          aria-hidden="true"
+          className="w-4 h-4 rounded-full border-2 border-emerald-950/30 border-t-emerald-950 animate-spin"
+        />
+      )}
+      {dealing ? 'Dealing…' : dirty ? `Apply · ${pending} position${pending === 1 ? '' : 's'}` : 'Applied'}
+    </>
+  )
+
   if (loadError) {
     return (
       <LoadError
@@ -408,6 +445,20 @@ function LearnBody({ userId }: { userId: string }) {
 
   return (
     <>
+      {!filtering && (
+        <div ref={top} className="lg:hidden scroll-mt-4 flex items-center justify-between gap-3">
+          <span className="text-[13px] text-zinc-400 tabular-nums min-w-0 truncate">{readout}</span>
+          <button
+            type="button"
+            onClick={() => setFiltering(true)}
+            className="h-9 px-3 shrink-0 rounded-lg border border-zinc-700 text-[13px] font-medium text-zinc-200"
+          >
+            Change filters
+          </button>
+        </div>
+      )}
+
+      <div className={`flex-col gap-4 sm:gap-6 ${filtering ? 'flex' : 'hidden lg:flex'}`}>
       {/*
         **Where the positions come from is the first question, and it decides the rest.**
         Your games are narrowed by the games panel and the moves panel; a coach's sheet has
@@ -492,8 +543,9 @@ function LearnBody({ userId }: { userId: string }) {
             </>
           )
         }
+        startOpen
         footer={
-          <div className="flex flex-col gap-2">
+          <div className={`flex-col gap-2 ${applied ? 'flex' : 'hidden lg:flex'}`}>
             {/*
               **Apply, because a deal is not a list.** Every other panel in this app
               narrows as you press, which is right when what is being narrowed is a list
@@ -502,29 +554,18 @@ function LearnBody({ userId }: { userId: string }) {
               So the rows are a draft and this commits them — the queue, the address bar
               and the position you are on, together.
             */}
-            <div className="flex items-center gap-3">
+            <div className="hidden lg:flex items-center gap-3">
               <button
                 onClick={applyFilters}
                 disabled={!dirty || dealing}
                 aria-busy={dealing}
                 className="h-10 px-5 inline-flex items-center gap-2 text-sm font-semibold bg-emerald-400 text-emerald-950 rounded-[10px] hover:bg-emerald-300 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                {dealing && (
-                  <span
-                    aria-hidden="true"
-                    className="w-4 h-4 rounded-full border-2 border-emerald-950/30 border-t-emerald-950 animate-spin"
-                  />
-                )}
-                {dealing ? 'Dealing…' : dirty ? `Apply · ${pending} position${pending === 1 ? '' : 's'}` : 'Applied'}
+                {applyLabel}
               </button>
               {dirty && applied && (
                 <button
-                  onClick={() => {
-                    setSource(applied.source)
-                    setFilters(applied.filters)
-                    setCardFilter(applied.cards)
-                    setExerciseFilter(applied.exercises)
-                  }}
+                  onClick={revert}
                   className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
                 >
                   back to what you are drilling
@@ -554,6 +595,35 @@ function LearnBody({ userId }: { userId: string }) {
         }
       />
 
+      {/* within reach of a thumb wherever you are in the rows, rather than at the foot of them */}
+      <div className="lg:hidden sticky bottom-0 z-20 -mx-4 -mb-4 px-4 py-3 flex gap-2 bg-zinc-950 border-t border-zinc-800">
+        {applied && (
+          <button
+            type="button"
+            onClick={() => {
+              revert()
+              setFiltering(false)
+            }}
+            className={`h-11 px-4 rounded-[10px] border border-zinc-700 text-sm font-medium text-zinc-200 ${dirty ? '' : 'flex-1'}`}
+          >
+            {dirty ? 'Cancel' : 'Back to the position'}
+          </button>
+        )}
+        {dirty && (
+          <button
+            type="button"
+            onClick={applyFilters}
+            disabled={dealing}
+            aria-busy={dealing}
+            className="h-11 flex-1 inline-flex items-center justify-center gap-2 text-sm font-semibold bg-emerald-400 text-emerald-950 rounded-[10px] disabled:opacity-40"
+          >
+            {applyLabel}
+          </button>
+        )}
+      </div>
+      </div>
+
+      <div className={`flex-col gap-4 sm:gap-6 ${filtering ? 'hidden lg:flex' : 'flex'}`}>
       {!applied ? null : next && !current ? (
         <div className="flex items-center gap-3 text-sm text-zinc-500">
           That game&apos;s moves could not be read.
@@ -666,6 +736,7 @@ function LearnBody({ userId }: { userId: string }) {
           </div>
         </section>
       )}
+      </div>
     </>
   )
 }

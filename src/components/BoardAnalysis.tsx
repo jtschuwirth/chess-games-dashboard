@@ -174,20 +174,20 @@ export function AnalysisSettingsButton() {
   const [open, setOpen] = useState(false)
 
   return (
-    <div className="relative">
+    <div className="relative flex">
       <button
         type="button"
         onClick={() => setOpen(!open)}
         title="Engine on this board"
         aria-label="Engine on this board"
-        className={`px-2 py-1 rounded border transition-colors ${
+        className={`h-11 min-w-12 sm:h-7 sm:min-w-9 rounded border transition-colors ${
           settings.on
             ? 'border-violet-500/40 text-violet-300'
             : 'border-zinc-700 text-zinc-500 hover:border-zinc-500'
         }`}
       >
         {/* drawn rather than set as a glyph, the board's own lesson about characters */}
-        <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" aria-hidden>
+        <svg viewBox="0 0 16 16" className="w-4 h-4 sm:w-3.5 sm:h-3.5 mx-auto" aria-hidden>
           <circle cx="8" cy="8" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.5" />
           <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.2 1.8" />
         </svg>

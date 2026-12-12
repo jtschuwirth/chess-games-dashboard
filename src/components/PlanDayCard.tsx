@@ -165,7 +165,8 @@ function TaskRow({
       {insertBefore && <Gap edge="top" />}
       {insertAfter && <Gap edge="bottom" />}
 
-      <div className="flex items-center gap-2.5">
+      {/* on a phone the text gets a line to itself and the controls go under it */}
+      <div className="flex items-center gap-2.5 max-sm:flex-wrap max-sm:justify-end max-sm:gap-x-2 max-sm:gap-y-1">
 
       {/*
         The grip is its own control because the row cannot be one: the middle of it is a
@@ -237,7 +238,7 @@ function TaskRow({
           onPatch(current => ({ ...current, text }))
         }}
         placeholder="something to do"
-        className={`flex-1 min-w-0 bg-transparent outline-none text-sm placeholder:text-zinc-700 ${
+        className={`flex-1 max-sm:basis-[calc(100%-4rem)] min-w-0 bg-transparent outline-none text-sm placeholder:text-zinc-700 ${
           complete ? 'text-zinc-600 line-through' : missed ? 'text-red-400' : 'text-zinc-200'
         }`}
       />
@@ -307,10 +308,10 @@ function TaskRow({
         title={missed ? 'No longer marked as missed' : 'Mark this one as not done'}
         aria-label={missed ? 'No longer marked as missed' : 'Mark this one as not done'}
         aria-pressed={missed}
-        className={`text-xs transition-colors shrink-0 focus:opacity-100 ${
+        className={`text-xs transition-colors shrink-0 focus:opacity-100 pointer-coarse:p-2 ${
           missed
             ? 'text-red-400 hover:text-red-300'
-            : 'text-zinc-700 hover:text-red-400 opacity-0 group-hover/task:opacity-100'
+            : 'text-zinc-700 hover:text-red-400 opacity-0 pointer-coarse:opacity-100 group-hover/task:opacity-100'
         }`}
       >
         ⊘
@@ -330,10 +331,10 @@ function TaskRow({
         title={noting ? 'Drop the note' : 'Write how this one went'}
         aria-label={noting ? 'Drop the note' : 'Write how this one went'}
         aria-expanded={noting}
-        className={`text-xs transition-colors shrink-0 focus:opacity-100 ${
+        className={`text-xs transition-colors shrink-0 focus:opacity-100 pointer-coarse:p-2 ${
           noting
             ? 'text-zinc-500 hover:text-zinc-200'
-            : 'text-zinc-700 hover:text-zinc-300 opacity-0 group-hover/task:opacity-100'
+            : 'text-zinc-700 hover:text-zinc-300 opacity-0 pointer-coarse:opacity-100 group-hover/task:opacity-100'
         }`}
       >
         ✎
@@ -344,7 +345,7 @@ function TaskRow({
         onClick={onRemove}
         title="Remove this task"
         aria-label="Remove this task"
-        className="text-xs text-zinc-700 hover:text-red-400 transition-colors opacity-0 group-hover/task:opacity-100 focus:opacity-100 shrink-0"
+        className="text-xs text-zinc-700 hover:text-red-400 transition-colors pointer-coarse:p-2 opacity-0 pointer-coarse:opacity-100 group-hover/task:opacity-100 focus:opacity-100 shrink-0"
       >
         ✕
       </button>

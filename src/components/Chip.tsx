@@ -28,7 +28,7 @@ export default function Chip({
       disabled={disabled}
       title={title}
       aria-pressed={active}
-      className={`inline-flex items-center gap-1.5 h-[30px] px-3 text-[13px] font-medium rounded-lg border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+      className={`inline-flex items-center gap-1.5 h-9 sm:h-[30px] px-3 text-[13px] font-medium rounded-lg border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
         active
           ? 'bg-emerald-400/10 border-emerald-400/55 text-emerald-200'
           : excluded

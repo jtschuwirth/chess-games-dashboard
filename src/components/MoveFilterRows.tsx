@@ -131,7 +131,7 @@ export default function MoveFilterRows({
       { value: 'no', label: no, title: plural(by.get('no') ?? 0) },
     ]
     return (
-      <FilterRow label={label}>
+      <FilterRow label={label} inline>
         <Segmented
           label={label}
           options={options}

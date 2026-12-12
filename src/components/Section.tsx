@@ -88,6 +88,21 @@ export function useFolded(id: string, startFolded = false): [boolean, () => void
   return [isFolded, () => write({ ...read(), [id]: !isFolded })]
 }
 
+const PHONE = '(max-width: 639px)'
+
+/** Whether this is a phone's width, for a default that CSS cannot express. */
+export function usePhone(): boolean {
+  return useSyncExternalStore(
+    listener => {
+      const query = window.matchMedia(PHONE)
+      query.addEventListener('change', listener)
+      return () => query.removeEventListener('change', listener)
+    },
+    () => window.matchMedia(PHONE).matches,
+    () => false,
+  )
+}
+
 /** The `+`/`−` itself, so every panel's reads and behaves the same. */
 export function FoldButton({
   folded: isFolded,
@@ -108,7 +123,8 @@ export function FoldButton({
       aria-expanded={!isFolded}
       title={text}
       aria-label={text}
-      className="w-5 h-5 shrink-0 flex items-center justify-center rounded border border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-100 transition-colors leading-none"
+      /* the box is small and the part you can press is not */
+      className="relative before:absolute before:-inset-3 before:content-[''] w-5 h-5 shrink-0 flex items-center justify-center rounded border border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-100 transition-colors leading-none"
     >
       {isFolded ? '+' : '−'}
     </button>

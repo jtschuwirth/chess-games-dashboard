@@ -226,4 +226,4 @@ export default function ShapePanel({
 
 /** One template for the header, the rows and the totals, so the columns cannot drift. */
 const GRID =
-  'grid grid-cols-[8rem_4.5rem_4.5rem_4.5rem_3.5rem] gap-x-2 items-center'
+  'grid grid-cols-[6rem_repeat(4,minmax(0,1fr))] sm:grid-cols-[8rem_4.5rem_4.5rem_4.5rem_3.5rem] gap-x-1 sm:gap-x-2 items-center'

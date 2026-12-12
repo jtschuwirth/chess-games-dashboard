@@ -329,7 +329,7 @@ function MistakesBody({ userId }: { userId: string }) {
                     are the row. Who you were playing and when are how you find the game
                     again afterwards, so they go right, small, and out of the way.
                   */
-                  className="flex-1 min-w-0 flex items-center gap-3 pl-5 pr-2 py-2"
+                  className="flex-1 min-w-0 flex max-sm:flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-0.5 pl-5 pr-2 py-2"
                 >
                   <PieceIcon piece={row.piece} color={row.game.color} />
 
@@ -340,7 +340,7 @@ function MistakesBody({ userId }: { userId: string }) {
                   </span>
 
                   <span
-                    className="text-xs font-mono px-1.5 py-0.5 rounded text-center w-9 shrink-0"
+                    className="max-sm:hidden text-xs font-mono px-1.5 py-0.5 rounded text-center w-9 shrink-0"
                     style={{ background: `${markTint(row.tag)}22`, color: markTint(row.tag) }}
                     title={`Landed on ${row.square}`}
                   >
@@ -348,7 +348,7 @@ function MistakesBody({ userId }: { userId: string }) {
                   </span>
 
                   {/* what it cost, which is the figure the row is about */}
-                  <span className="font-mono text-sm tabular-nums whitespace-nowrap w-[7rem] shrink-0">
+                  <span className="font-mono text-sm tabular-nums whitespace-nowrap sm:w-[7rem] shrink-0">
                     <span className="text-zinc-400">
                       {formatEval(row.cpBefore, row.game.color)}
                     </span>
@@ -375,7 +375,11 @@ function MistakesBody({ userId }: { userId: string }) {
 
                   <Reading row={row} />
 
-                  <span className="hidden sm:block ml-auto text-xs text-zinc-600 min-w-0 truncate text-right">
+                  {/* a line of its own on a phone, where the row has no width left for it */}
+                  <span className="sm:ml-auto text-xs text-zinc-600 min-w-0 truncate sm:text-right max-sm:basis-full max-sm:pl-8">
+                    {row.think !== null && (
+                      <span className="sm:hidden">{formatDuration(row.think)} · </span>
+                    )}
                     vs {row.game.opponent}
                     <span className="text-zinc-700">
                       {' '}
@@ -389,7 +393,7 @@ function MistakesBody({ userId }: { userId: string }) {
                   onClick={() => setEditing(row)}
                   title={row.reviewed || row.starred ? 'Edit the write-up' : 'Write it up'}
                   aria-label={`Edit the write-up of ${row.san}`}
-                  className={`shrink-0 mr-3 w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors ${
+                  className={`shrink-0 mr-3 w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-lg border transition-colors ${
                     row.reviewed
                       ? 'border-sky-500/40 text-sky-300 hover:border-sky-400'
                       : 'border-zinc-800 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200'

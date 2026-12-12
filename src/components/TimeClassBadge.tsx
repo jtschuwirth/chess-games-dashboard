@@ -66,7 +66,7 @@ export default function TimeClassBadge({
   const control = timeControl ? formatTimeControl(timeControl) : ''
   const label = `${LABEL[timeClass]}${otb ? ' · OTB' : ''}`
   return (
-    <div className="flex flex-col items-center gap-0.5 w-24" title={`${label}${control ? ` · ${control}` : ''}`}>
+    <div className="flex flex-col items-start sm:items-center gap-0.5 sm:w-24" title={`${label}${control ? ` · ${control}` : ''}`}>
       <span className="flex items-center gap-1.5">
         <svg viewBox="0 0 24 24" className="w-5 h-5 fill-zinc-300" aria-hidden>
           {ICON[timeClass]}

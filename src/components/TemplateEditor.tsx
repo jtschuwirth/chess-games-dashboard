@@ -208,7 +208,7 @@ function TemplateDay({
               onClick={() => onChange(current => current.filter((_, i) => i !== at))}
               title="Take this off the template"
               aria-label="Take this off the template"
-              className="text-xs text-zinc-700 hover:text-red-400 transition-colors opacity-0 group-hover/row:opacity-100 focus:opacity-100 shrink-0"
+              className="text-xs text-zinc-700 hover:text-red-400 transition-colors pointer-coarse:p-2 opacity-0 pointer-coarse:opacity-100 group-hover/row:opacity-100 focus:opacity-100 shrink-0"
             >
               ✕
             </button>

@@ -226,7 +226,7 @@ function OpeningsBody({ userId }: { userId: string }) {
                 </button>
                 <button
                   onClick={() => handleDelete(opening.id)}
-                  className="opacity-0 group-hover:opacity-100 text-zinc-600 hover:text-red-400 transition-all text-lg leading-none"
+                  className="opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 text-zinc-600 hover:text-red-400 transition-all text-lg leading-none"
                   title="Delete opening"
                 >
                   ×

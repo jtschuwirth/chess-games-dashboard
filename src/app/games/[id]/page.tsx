@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
 import Board from '@/components/Board'
+import StepIcon from '@/components/StepIcon'
 import MoveList from '@/components/MoveList'
 import { branchSources, gameTree, type BranchSource } from '@/lib/game-tree'
 import {
@@ -102,7 +103,7 @@ function NavButton({
       aria-label={title}
       className={`${
         wide ? 'flex-[1.6]' : 'flex-1'
-      } py-1.5 rounded-md border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 transition-colors disabled:opacity-30 disabled:hover:bg-zinc-900 text-sm leading-none`}
+      } h-11 sm:h-8 rounded-md border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 transition-colors disabled:opacity-30 disabled:hover:bg-zinc-900 text-sm leading-none`}
     >
       {children}
     </button>
@@ -719,7 +720,10 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
       */}
       <EvalGraph game={game} onPickPly={ply => setMoved(mainPath(moveTree, ply + 1))} />
 
-      <EnginePanel userId={userId} game={game} onDone={applyAnalysed} />
+      {/* under the board on a phone, where it was two screens of readings before the game */}
+      <div className="max-md:order-1">
+        <EnginePanel userId={userId} game={game} onDone={applyAnalysed} />
+      </div>
 
       {/*
         Three cells, not two: the board, the controls under it, and the move list beside
@@ -771,7 +775,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
               disabled={path.length === 0}
               title="Start"
             >
-              ⏮
+              <StepIcon name="start" />
             </NavButton>
             <NavButton
               onClick={() => step(-1)}
@@ -779,7 +783,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
               title="Previous move"
               wide
             >
-              ‹
+              <StepIcon name="back" />
             </NavButton>
 
             <span className="flex-[2.4] text-center text-xs font-mono text-zinc-300 tabular-nums truncate">
@@ -803,17 +807,17 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
             </span>
 
             <NavButton onClick={() => step(1)} disabled={!forward} title="Next move" wide>
-              ›
+              <StepIcon name="forward" />
             </NavButton>
             <NavButton
               onClick={() => setMoved(mainPath(moveTree, replay.plies.length))}
               disabled={onLine && cursor >= replay.plies.length - 1}
               title="End of the game"
             >
-              ⏭
+              <StepIcon name="end" />
             </NavButton>
             <NavButton onClick={() => setFlipped(value => !value)} title="Flip the board">
-              ⇅
+              <StepIcon name="flip" />
             </NavButton>
           </div>
 
@@ -869,7 +873,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
           board alone sets the row height and the moves scroll inside it.
         */}
         <div className="relative w-full max-w-[28rem] md:max-w-none mx-auto md:col-start-2 md:row-start-1">
-          <div className="flex flex-col md:absolute md:inset-0 border border-zinc-800 rounded-xl overflow-hidden max-h-[28rem] md:max-h-none bg-zinc-900">
+          <div className="flex flex-col md:absolute md:inset-0 border border-zinc-800 rounded-xl overflow-hidden max-h-[20rem] md:max-h-none bg-zinc-900">
           <div className="px-3 py-2 border-b border-zinc-800 text-xs uppercase tracking-wide text-zinc-500 shrink-0 flex items-center justify-between gap-2">
             <span>Moves</span>
             <span className="flex items-center gap-2">
@@ -919,18 +923,20 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
         </div>
       </section>
 
-      <ReviewEditor
-        userId={userId}
-        game={game}
-        plies={replay.plies}
-        tagGroups={vocabulary}
-        patternTags={patternTagList}
-        onShowPly={ply => setMoved(mainPath(moveTree, ply + 1))}
-        lineOnBoard={lineOnBoard}
-        onSaved={applyReview}
-        asked={asked}
-        onAsked={setAsked}
-      />
+      <div className="max-md:order-2 flex flex-col gap-4 sm:gap-6">
+        <ReviewEditor
+          userId={userId}
+          game={game}
+          plies={replay.plies}
+          tagGroups={vocabulary}
+          patternTags={patternTagList}
+          onShowPly={ply => setMoved(mainPath(moveTree, ply + 1))}
+          lineOnBoard={lineOnBoard}
+          onSaved={applyReview}
+          asked={asked}
+          onAsked={setAsked}
+        />
+      </div>
     </>
   )
 }

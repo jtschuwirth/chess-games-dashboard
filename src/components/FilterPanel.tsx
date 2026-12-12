@@ -1,8 +1,9 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
 import Chip from '@/components/Chip'
-import { useFolded } from '@/components/Section'
+import { useFolded, usePhone } from '@/components/Section'
 import { controlsByClass, gamePhases, toggleClass, type ControlOption } from '@/lib/clocks'
 import {
   ALL_OPENINGS,
@@ -84,15 +85,22 @@ function FilterLabel({ children, title }: { children: React.ReactNode; title?: s
 export function FilterRow({
   label,
   title,
+  inline,
   children,
 }: {
   label: string
+  /** On a phone, the name beside its control: a short yes-or-no does not need two lines. */
+  inline?: boolean
   /** What the row means, where the name cannot say it. */
   title?: string
   children: React.ReactNode
 }) {
   return (
-    <div className="flex flex-col gap-2 min-w-0">
+    <div
+      className={`flex flex-col gap-2 min-w-0 ${
+        inline ? 'max-sm:flex-row max-sm:items-center max-sm:*:first:w-24 max-sm:*:first:shrink-0 max-sm:*:last:flex-1' : ''
+      }`}
+    >
       <FilterLabel title={title}>{label}</FilterLabel>
       <div className="flex gap-2 flex-wrap items-center min-w-0">{children}</div>
     </div>
@@ -128,7 +136,7 @@ export function Segmented<T>({
       aria-label={label}
       className="flex flex-wrap w-full gap-0.5 p-[3px] bg-zinc-950 border border-zinc-800 rounded-[10px]"
     >
-      {options.map((option, index) => {
+      {options.map(option => {
         const on = option.value === value
         return (
           <button
@@ -138,7 +146,7 @@ export function Segmented<T>({
             disabled={option.disabled && !on}
             aria-pressed={on}
             title={option.title}
-            className={`${index === 0 && options.length > 3 ? 'max-sm:basis-full' : ''} flex-auto inline-flex items-center justify-center gap-1.5 h-[30px] px-2 rounded-[7px] text-[13px] font-medium whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+            className={`flex-auto inline-flex items-center justify-center gap-1.5 h-9 px-1 sm:h-[30px] sm:px-2 rounded-[7px] text-[13px] font-medium whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
               on
                 ? 'bg-zinc-800 text-zinc-50 shadow-[0_1px_2px_rgba(0,0,0,0.45)] ring-1 ring-inset ring-zinc-700'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -179,7 +187,7 @@ export function MoreFilters({
         type="button"
         onClick={active > 0 ? undefined : toggle}
         aria-expanded={open}
-        className="-mx-5 -mb-5 px-5 py-3 flex items-center gap-2.5 border-t border-zinc-800/70 text-[13px] font-medium text-zinc-300 hover:text-zinc-100 transition-colors text-left"
+        className="-mx-4 -mb-4 px-4 sm:-mx-5 sm:-mb-5 sm:px-5 py-3 flex items-center gap-2.5 border-t border-zinc-800/70 text-[13px] font-medium text-zinc-300 hover:text-zinc-100 transition-colors text-left"
       >
         <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
           <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
@@ -249,6 +257,7 @@ export function FilterFrame({
   emptyPills,
   above,
   footer,
+  startFolded,
   children,
 }: {
   /** Stable key for the remembered fold state. */
@@ -265,9 +274,11 @@ export function FilterFrame({
   /** A strip of its own under the heading — saved slices, say. */
   above?: React.ReactNode
   footer?: React.ReactNode
+  /** What it does until someone folds or opens it themselves. */
+  startFolded?: boolean
   children: React.ReactNode
 }) {
-  const [folded, toggle] = useFolded(id)
+  const [folded, toggle] = useFolded(id, startFolded)
   const fold = folded ? `Open ${title}` : `Fold ${title} away`
 
   return (
@@ -275,8 +286,8 @@ export function FilterFrame({
       aria-label={title}
       className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden flex flex-col min-w-0"
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-4 pl-5 pr-4">
-        <span className="w-10 h-10 shrink-0 rounded-[10px] bg-zinc-800/80 text-zinc-300 flex items-center justify-center">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 px-4 sm:py-4 sm:pl-5">
+        <span className="w-10 h-10 shrink-0 rounded-[10px] bg-zinc-800/80 text-zinc-300 hidden sm:flex items-center justify-center">
           <svg
             viewBox="0 0 24 24"
             className="w-[18px] h-[18px]"
@@ -299,7 +310,7 @@ export function FilterFrame({
           <button
             type="button"
             onClick={onReset}
-            className="h-8 px-2.5 rounded-lg text-[13px] font-medium text-zinc-400 hover:text-zinc-100 transition-colors"
+            className="h-9 sm:h-8 px-2.5 rounded-lg text-[13px] font-medium text-zinc-400 hover:text-zinc-100 transition-colors"
           >
             Reset
           </button>
@@ -310,7 +321,7 @@ export function FilterFrame({
           aria-expanded={!folded}
           aria-label={fold}
           title={fold}
-          className="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg border border-zinc-800 text-zinc-300 hover:border-zinc-600 transition-colors"
+          className="w-10 h-9 sm:w-8 sm:h-8 shrink-0 flex items-center justify-center rounded-lg border border-zinc-800 text-zinc-300 hover:border-zinc-600 transition-colors"
         >
           <svg
             viewBox="0 0 24 24"
@@ -328,14 +339,14 @@ export function FilterFrame({
       </div>
 
       {pills && (
-        <div className="flex flex-wrap items-center gap-2 px-5 py-3 min-h-[50px] border-t border-zinc-800/70 bg-zinc-950/40">
+        <div className={`flex-wrap items-center gap-2 px-4 sm:px-5 py-3 min-h-[50px] border-t border-zinc-800/70 bg-zinc-950/40 ${pills.length === 0 ? 'hidden sm:flex' : 'flex'}`}>
           {pills.length === 0 ? (
             <span className="text-xs text-zinc-500">{emptyPills ?? 'No filters'}</span>
           ) : (
             pills.map(pill => (
               <span
                 key={pill.key}
-                className="inline-flex items-center gap-1 h-[26px] pl-2.5 pr-[3px] rounded-full bg-zinc-800 border border-zinc-700 text-xs font-medium text-zinc-200"
+                className="inline-flex items-center gap-1 h-8 sm:h-[26px] pl-2.5 pr-[3px] rounded-full bg-zinc-800 border border-zinc-700 text-xs font-medium text-zinc-200"
               >
                 {pill.label}
                 <button
@@ -343,7 +354,7 @@ export function FilterFrame({
                   onClick={pill.onRemove}
                   aria-label={`Remove ${pill.label}`}
                   title={`Stop narrowing by ${pill.label}`}
-                  className="w-5 h-5 flex items-center justify-center rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-zinc-700 transition-colors"
+                  className="w-7 h-7 sm:w-5 sm:h-5 flex items-center justify-center rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-zinc-700 transition-colors"
                 >
                   <svg viewBox="0 0 24 24" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
                     <path d="M18 6 6 18M6 6l12 12" />
@@ -356,16 +367,17 @@ export function FilterFrame({
       )}
 
       {above && (
-        <div className="flex flex-wrap items-center gap-2 px-5 py-3 border-t border-zinc-800/70 bg-zinc-950/40">
+        <div className="flex flex-wrap items-center gap-2 px-4 sm:px-5 py-3 border-t border-zinc-800/70 bg-zinc-950/40">
           {above}
         </div>
       )}
 
       {!folded && (
         <>
-          <div className="flex flex-col gap-5 px-5 py-5 border-t border-zinc-800/70">{children}</div>
+          <div className="flex flex-col gap-5 p-4 sm:p-5 border-t border-zinc-800/70">{children}</div>
           {footer && (
-            <div className="flex flex-col gap-3 px-5 py-4 border-t border-zinc-800/70">{footer}</div>
+            // a page can hide its own button on a phone, and the strip goes with it
+            <div className="max-lg:has-[>.hidden]:hidden flex flex-col gap-3 px-4 sm:px-5 py-4 border-t border-zinc-800/70">{footer}</div>
           )}
         </>
       )}
@@ -403,7 +415,7 @@ const CLASS_NAME: Record<string, string> = {
 }
 
 const SELECT =
-  'h-[38px] bg-zinc-950 border border-zinc-800 rounded-[10px] px-3 text-[13px] text-zinc-200 outline-none focus:border-zinc-600 min-w-0'
+  'h-10 sm:h-[38px] bg-zinc-950 border border-zinc-800 rounded-[10px] px-3 text-[13px] text-zinc-200 outline-none focus:border-zinc-600 min-w-0'
 
 /** One thing narrowing the slice, as the pill that names it and the press that lifts it. */
 interface ActiveFilter {
@@ -552,6 +564,7 @@ export default function FilterPanel({
   extraTitle = 'Moves',
   extraSubtitle,
   extraAbove,
+  startOpen,
 }: {
   filters: Filters
   setFilters: (next: Filters) => void
@@ -601,7 +614,15 @@ export default function FilterPanel({
   extraSubtitle?: React.ReactNode
   /** A strip over the page's own rows: the drill's saved slices. */
   extraAbove?: React.ReactNode
+  /**
+   * Open on a phone too. Everywhere else the panel starts folded there, since what the
+   * page is for is under it; the drill opens on its filters, so there it is the page.
+   */
+  startOpen?: boolean
 }) {
+  const startFolded = usePhone() && !startOpen
+  /** Which of the two panels is showing where there is room for one: the page's own first. */
+  const [tab, setTab] = useState<'games' | 'extra'>('extra')
   const active = scope ? activeFilters(filters, allNodes, availableControls) : []
   const { endedIn, shape, mistakes, reviewed, opening } = filters
   const { source, timeControls, color, since, minRating, maxRating } = filters
@@ -626,7 +647,7 @@ export default function FilterPanel({
       onClick={refresh}
       disabled={refreshing}
       title="Games load from a local cache — this re-reads them from Firestore"
-      className="h-8 px-2.5 rounded-lg text-[13px] font-medium text-zinc-500 hover:text-zinc-200 transition-colors disabled:opacity-40"
+      className="h-9 sm:h-8 px-2.5 rounded-lg text-[13px] font-medium text-zinc-500 hover:text-zinc-200 transition-colors disabled:opacity-40"
     >
       {refreshing ? 'Refreshing…' : 'Refresh'}
     </button>
@@ -732,7 +753,7 @@ export default function FilterPanel({
             }))}
           />
         </FilterRow>
-        <FilterRow label="I played">
+        <FilterRow label="I played" inline>
           <Segmented
             label="Colour"
             value={color}
@@ -975,39 +996,71 @@ export default function FilterPanel({
     onRemove: () => patch(item.clear),
   }))
 
-  // the page's own rows have a panel of their own beside the games one
+  /*
+    The page's own rows have a panel of their own beside the games one. Where there is no
+    room for beside, they are two tabs: stacked, the second panel began a screen and a half
+    down and whatever the filters are for came after both. A tab says how much it narrows,
+    so the one out of sight cannot be quietly emptying the slice.
+  */
   if (extra) {
+    const name = (label: string, count: number) => (
+      <>
+        {label}
+        {count > 0 && <span className="text-emerald-300 tabular-nums">{count}</span>}
+      </>
+    )
     return (
-      <div className={`grid gap-4 items-start ${scope ? 'lg:grid-cols-2' : ''}`}>
+      <div className="flex flex-col gap-3 lg:gap-4">
         {scope && (
-          <FilterFrame
-            id="filters"
-            title="Games"
-            subtitle={gamesCount}
-            onReset={active.length > 0 ? () => setFilters(DEFAULT_FILTERS) : undefined}
-            actions={refreshButton}
-            pills={pills}
-            emptyPills="No filters — every game is included"
-          >
-            {gameRows}
-            {moreRows}
-          </FilterFrame>
+          <div className="lg:hidden sticky top-0 z-20 -mx-4 px-4 py-2 -my-2 bg-zinc-950">
+            <Segmented
+              label="Which filters"
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'games', label: name('Games', active.length) },
+                { value: 'extra', label: name(extraTitle, pageActive) },
+              ]}
+            />
+          </div>
         )}
-        <FilterFrame
-          id={`filters-${extraTitle.toLowerCase()}`}
-          title={extraTitle}
-          icon="positions"
-          subtitle={
-            extraSubtitle ??
-            count ??
-            (pageActive > 0 ? `${pageActive} condition${pageActive === 1 ? '' : 's'} set` : 'Nothing narrowed')
-          }
-          onReset={pageActive > 0 || active.length > 0 ? reset : undefined}
-          above={extraAbove}
-          footer={footer}
-        >
-          {extra}
-        </FilterFrame>
+        <div className={`grid gap-4 items-start ${scope ? 'lg:grid-cols-2' : ''}`}>
+          {scope && (
+            <div className={`min-w-0 ${tab === 'games' ? '' : 'max-lg:hidden'}`}>
+              <FilterFrame
+                id="filters"
+                title="Games"
+                subtitle={gamesCount}
+                onReset={active.length > 0 ? () => setFilters(DEFAULT_FILTERS) : undefined}
+                actions={refreshButton}
+                pills={pills}
+                emptyPills="No filters — every game is included"
+                startFolded={startFolded}
+              >
+                {gameRows}
+                {moreRows}
+              </FilterFrame>
+            </div>
+          )}
+          <div className={`min-w-0 ${scope && tab === 'games' ? 'max-lg:hidden' : ''}`}>
+            <FilterFrame
+              id={`filters-${extraTitle.toLowerCase()}`}
+              title={extraTitle}
+              icon="positions"
+              subtitle={
+                extraSubtitle ??
+                count ??
+                (pageActive > 0 ? `${pageActive} condition${pageActive === 1 ? '' : 's'} set` : 'Nothing narrowed')
+              }
+              onReset={pageActive > 0 || active.length > 0 ? reset : undefined}
+              above={extraAbove}
+              footer={footer}
+              startFolded={startFolded}
+            >
+              {extra}
+            </FilterFrame>
+          </div>
+        </div>
         {noSavedOpening}
       </div>
     )
@@ -1022,6 +1075,7 @@ export default function FilterPanel({
       actions={refreshButton}
       pills={scope ? pills : undefined}
       emptyPills="No filters — every game is included"
+      startFolded={startFolded}
       footer={
         footer || noSavedOpening ? (
           <>

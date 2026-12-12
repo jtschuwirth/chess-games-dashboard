@@ -249,7 +249,7 @@ src/
 │                               # AnalysisSettingsPanel, VerdictPanel, ShapePanel, EvalGraph,
 │                               # GameShapePanel, ClockPanel, ThinkPanel, ConfigNotice,
 │                               # HomeNav, NavMenu, BackLink, ColorDot,
-│                               # PatternLineCard, RatingPanel, SignInButton
+│                               # PatternLineCard, RatingPanel, SignInButton, StepIcon
 ├── context/AuthContext.tsx     # onAuthStateChanged provider + useAuth()
 ├── lib/
 │   ├── firebase.ts             # app/auth/db singletons
@@ -654,11 +654,43 @@ src/
 
   **A segmented row gets the panel's width, never half of it.** Site sat beside I played,
   and Review beside My rating, and a track squeezed into half a panel wraps its last
-  choice onto a line of its own. So rows stack, one under the other. Where a track
-  still wraps — a phone — the default (`Any`, `Either`, `All`) takes the top line on
-  its own and the real choices share the line below.
+  choice onto a line of its own. So rows stack, one under the other. On a phone the short
+  yes / no / any rows are `inline`, the name beside the track, which is what three rows
+  of two lines each were costing.
 
-  **A page's own rows are a panel of their own, beside the games.** The drill's
+- **On a phone the filters are somewhere you go, not something you scroll past.** Learn
+  was 4,200px of filter rows with the board under all of it. Three rules fixed that and
+  they are the whole phone layout of a filter:
+
+  **The two panels are tabs below `lg`** — Games and Moves, each carrying how many of its
+  filters are on, so what narrows the other tab is never out of sight. From `lg` they are
+  side by side as before.
+
+  **A filter panel starts folded on a phone** (`usePhone` in `Section.tsx`), because on
+  the dashboard and the mistakes page you came for what is under it. Learn passes
+  `startOpen`, since there the filters are the first thing you do.
+
+  **Learn shows the filters or the drill, never both, below `lg`.** Apply is a bar pinned
+  to the foot of the screen and swaps one for the other; *Change filters* swaps back.
+  The card under the filters is kept, so *Cancel* returns to the position as you left it.
+
+- **The drill fits one phone screen.** The board is the width of the screen, and once you
+  have answered the verdict and its buttons are pinned at the foot, so what the move was
+  worth, their reply and *Show answer* are seen together. The bar lets go while the
+  write-up is open, where the keyboard has taken half the screen. Focus moves to it with
+  `preventScroll`, because `autoFocus` scrolled the board off the top. The board's cap has
+  a floor of 18rem: what a landscape phone has left after the prompt came to 23px.
+
+- **What a phone needs everywhere.** The shell is `dvh`, since `vh` counts the browser's
+  own bar. Fields are 16px below `sm`, because iOS zooms the page into anything smaller.
+  A control that shows on hover is always shown on a touch screen (`pointer-coarse:`) —
+  the plan's *not done*, note and remove buttons were invisible there. The board's step
+  buttons are drawn (`StepIcon`), since a phone renders ⏮ and ▶ as colour emoji. A row
+  that runs out of width wraps onto a second line rather than squeezing: the game row, the
+  mistake row and the plan task all do. And a game's board comes before the engine's
+  readings, which were two screens of it.
+
+- **A page's own rows are a panel of their own, beside the games.** The drill's
   positions and the mistakes page's moves were a second group inside one tall box; now
   `extraTitle` puts them in a second `FilterFrame` next to the games one on a wide
   screen, and the page's `footer` — the drill's Apply — sits under the rows it applies.

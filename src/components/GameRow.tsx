@@ -47,36 +47,39 @@ export default function GameRow({
   const stale = isStale(game)
 
   return (
-    <div className="flex items-start gap-4 px-5 py-3 bg-zinc-900 hover:bg-zinc-800 transition-colors">
-      <Link href={href} className="flex items-start gap-4 flex-1 min-w-0">
-        <div className="shrink-0 mt-0.5 w-12">
-          <span className={`text-sm font-bold ${RESULT_COLOR[game.result]}`}>
-            {RESULT_LABEL[game.result]}
-          </span>
-          {change && (
-            <div
-              className={`text-xs tabular-nums ${
-                change.delta > 0 ? 'text-emerald-500/80' : change.delta < 0 ? 'text-red-500/80' : 'text-zinc-500'
-              }`}
-              title={
-                change.origin === 'derived'
-                  ? 'Rating change, worked out from the game before it in the same pool'
-                  : change.origin === 'entered'
-                    ? 'Rating change you entered'
-                    : 'Rating change, as the site reported it'
-              }
-            >
-              {formatDelta(change.delta)}
-            </div>
-          )}
-        </div>
+    <div className="flex items-start max-sm:flex-wrap gap-x-4 gap-y-2 px-3 sm:px-5 py-3 bg-zinc-900 hover:bg-zinc-800 transition-colors">
+      <Link href={href} className="flex items-start gap-3 sm:gap-4 flex-1 min-w-0">
+        {/* one column on a phone: side by side they left the game itself a word wide */}
+        <div className="flex max-sm:flex-col gap-1.5 sm:gap-4 shrink-0">
+          <div className="shrink-0 mt-0.5 w-12">
+            <span className={`text-sm font-bold ${RESULT_COLOR[game.result]}`}>
+              {RESULT_LABEL[game.result]}
+            </span>
+            {change && (
+              <div
+                className={`text-xs tabular-nums ${
+                  change.delta > 0 ? 'text-emerald-500/80' : change.delta < 0 ? 'text-red-500/80' : 'text-zinc-500'
+                }`}
+                title={
+                  change.origin === 'derived'
+                    ? 'Rating change, worked out from the game before it in the same pool'
+                    : change.origin === 'entered'
+                      ? 'Rating change you entered'
+                      : 'Rating change, as the site reported it'
+                }
+              >
+                {formatDelta(change.delta)}
+              </div>
+            )}
+          </div>
 
-        <div className="shrink-0 mt-0.5">
-          <TimeClassBadge
-            timeClass={game.timeClass}
-            timeControl={game.timeControl}
-            otb={game.source === 'upload'}
-          />
+          <div className="shrink-0 mt-0.5">
+            <TimeClassBadge
+              timeClass={game.timeClass}
+              timeControl={game.timeControl}
+              otb={game.source === 'upload'}
+            />
+          </div>
         </div>
 
         <div className="flex-1 min-w-0">
@@ -179,17 +182,22 @@ export default function GameRow({
         Outside the link, because a button inside an anchor is both invalid and
         unusable — the click would navigate rather than start anything.
       */}
-      <div className="flex flex-col items-end gap-2 shrink-0">
+      <div
+        className={`flex flex-col items-end gap-2 shrink-0 ${
+          game.analysis ? 'max-sm:hidden' : 'max-sm:basis-full max-sm:items-stretch'
+        }`}
+      >
         {!game.analysis && <AnalyseButton userId={userId} game={game} />}
         {/* always a new tab, so a running analysis on this page is never left behind;
-            an uploaded game has no site page to open */}
+            an uploaded game has no site page to open. Not on a phone, where the game's
+            own page has the same link and the row has no width for it */}
         {game.url && (
           <a
             href={game.url}
             target="_blank"
             rel="noopener noreferrer"
             title="Open on the site, in a new tab"
-            className="inline-flex items-center justify-center h-8 min-w-24 px-3 rounded-lg border border-zinc-800 text-xs text-zinc-500 hover:border-zinc-600 hover:text-zinc-200 transition-colors"
+            className="max-sm:hidden inline-flex items-center justify-center h-8 min-w-24 px-3 rounded-lg border border-zinc-800 text-xs text-zinc-500 hover:border-zinc-600 hover:text-zinc-200 transition-colors"
           >
             View ↗
           </a>

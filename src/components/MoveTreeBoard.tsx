@@ -22,6 +22,7 @@ import {
   type MoveTree,
   type Path,
 } from '@/lib/movetree'
+import StepIcon from '@/components/StepIcon'
 import type { Color } from '@/types/chess'
 
 /** How a branch is drawn. The caller says what each node is; this only colours it. */
@@ -32,7 +33,7 @@ export interface BranchStyle {
   label: string
 }
 
-const NAV = 'px-2 py-1 rounded border border-zinc-700 text-zinc-300 hover:border-zinc-500 transition-colors disabled:opacity-30 disabled:hover:border-zinc-700'
+const NAV = 'h-11 min-w-12 sm:h-7 sm:min-w-9 rounded border border-zinc-700 text-zinc-300 hover:border-zinc-500 transition-colors disabled:opacity-30 disabled:hover:border-zinc-700'
 
 /**
  * A board you can play on, with the whole tree of moves beside it.
@@ -167,18 +168,20 @@ export default function MoveTreeBoard({
           onClick={() => onPath(home)}
           disabled={path.length === home.length}
           title={home.length > 0 ? 'Back to where this line starts' : 'Start'}
+          aria-label={home.length > 0 ? 'Back to where this line starts' : 'Start'}
           className={NAV}
         >
-          ⏮
+          <StepIcon name="start" />
         </button>
         <button
           type="button"
           onClick={() => onPath(path.slice(0, -1))}
           disabled={path.length === 0}
           title="Back one move"
+          aria-label="Back one move"
           className={NAV}
         >
-          ◀
+          <StepIcon name="back" />
         </button>
 
         <span className="flex-1 min-w-0 text-center font-mono text-zinc-400 truncate">
@@ -190,14 +193,15 @@ export default function MoveTreeBoard({
           onClick={() => forward && onPath([...path, forward.id])}
           disabled={!forward}
           title="Forward one move"
+          aria-label="Forward one move"
           className={NAV}
         >
-          ▶
+          <StepIcon name="forward" />
         </button>
 
         {onFlip && (
-          <button type="button" onClick={onFlip} title="Flip the board" className={NAV}>
-            ⇅
+          <button type="button" onClick={onFlip} title="Flip the board" aria-label="Flip the board" className={NAV}>
+            <StepIcon name="flip" />
           </button>
         )}
 
@@ -215,7 +219,7 @@ export default function MoveTreeBoard({
               onPath(path.slice(0, -1))
             }}
             title="Remove this move and everything after it"
-            className="text-zinc-600 hover:text-red-400 transition-colors"
+            className="py-2 sm:py-0 text-zinc-600 hover:text-red-400 transition-colors"
           >
             remove this move
           </button>
@@ -223,7 +227,7 @@ export default function MoveTreeBoard({
             type="button"
             onClick={() => onTree(promoteAt(tree, path), path)}
             title="Move this line ahead of the one beside it"
-            className="text-zinc-600 hover:text-zinc-200 transition-colors"
+            className="py-2 sm:py-0 text-zinc-600 hover:text-zinc-200 transition-colors"
           >
             promote the line
           </button>
@@ -384,7 +388,7 @@ export function MoveTreeText({
   }
 
   return (
-    <div className="text-xs leading-relaxed max-h-60 overflow-y-auto pr-1">
+    <div className="text-sm leading-8 sm:text-xs sm:leading-relaxed max-h-60 overflow-y-auto pr-1">
       <button
         type="button"
         onClick={() => onPath([])}

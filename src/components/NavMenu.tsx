@@ -43,7 +43,7 @@ export default function NavMenu({ onSignOut }: { onSignOut: () => void }) {
         onClick={() => setOpen(true)}
         aria-label="Open the menu"
         aria-expanded={open}
-        className="shrink-0 p-1.5 -ml-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors"
+        className="shrink-0 p-2.5 -ml-2.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors"
       >
         {/*
           Drawn rather than set as ☰, the board's own lesson about glyphs: a character
@@ -79,7 +79,7 @@ export default function NavMenu({ onSignOut }: { onSignOut: () => void }) {
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label="Close the menu"
-                className="shrink-0 px-1.5 text-zinc-500 hover:text-zinc-200 transition-colors"
+                className="shrink-0 px-3 py-1.5 -mr-2 text-zinc-500 hover:text-zinc-200 transition-colors"
               >
                 ✕
               </button>
@@ -94,7 +94,7 @@ export default function NavMenu({ onSignOut }: { onSignOut: () => void }) {
                     href={section.href}
                     onClick={() => setOpen(false)}
                     aria-current={current ? 'page' : undefined}
-                    className={`flex items-center gap-3 px-4 py-2.5 text-sm transition-colors ${
+                    className={`flex items-center gap-3 px-4 py-3 sm:py-2.5 text-sm transition-colors ${
                       current
                         ? 'bg-zinc-800 text-zinc-100'
                         : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-100'

@@ -128,7 +128,7 @@ export default function ProposedMoves({
             key={index}
             className="border border-zinc-800 rounded-lg p-3 flex flex-col gap-2 bg-zinc-950/30"
           >
-            <div className="flex gap-2 items-start">
+            <div className="flex gap-2 items-start max-sm:flex-wrap">
               <input
                 value={row.input}
                 onChange={event => setRow(index, { input: event.target.value })}
@@ -146,7 +146,7 @@ export default function ProposedMoves({
                 as a move you are recommending, which is exactly the confusion this is
                 here to end.
               */}
-              <div className="flex gap-1 shrink-0 pt-1">
+              <div className="flex gap-1 shrink-0 sm:pt-1 max-sm:order-last max-sm:basis-full">
                 <Chip
                   active={!row.rejected}
                   onClick={() => setRow(index, { rejected: false })}
@@ -167,7 +167,7 @@ export default function ProposedMoves({
                 onClick={() => onChange(rows.filter((entry, at) => at !== index))}
                 title="Remove this line"
                 aria-label="Remove this line"
-                className="text-xs text-zinc-600 hover:text-red-400 transition-colors px-1 py-2 shrink-0"
+                className="text-xs text-zinc-600 hover:text-red-400 transition-colors px-3 sm:px-1 py-2.5 sm:py-2 shrink-0"
               >
                 ✕
               </button>

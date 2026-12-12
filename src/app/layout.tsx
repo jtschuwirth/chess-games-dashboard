@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
@@ -22,6 +22,8 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   description: "Sync your chess.com and lichess games and track how your openings score",
 };
+
+export const viewport: Viewport = { themeColor: "#09090b" };
 
 export default function RootLayout({
   children,

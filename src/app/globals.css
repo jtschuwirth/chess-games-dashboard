@@ -1,8 +1,15 @@
 @import "tailwindcss";
 
+/* the app is dark whatever the device is set to, native pickers and scrollbars included */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+  --background: #09090b;
+  --foreground: #ededed;
+}
+
+/* no double-tap zoom: two quick taps on a board are a move */
+html {
+  touch-action: manipulation;
 }
 
 @theme inline {
@@ -12,15 +19,17 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+/* iOS zooms the page into any box written smaller than this, and does not zoom back out */
+@media (max-width: 639px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }

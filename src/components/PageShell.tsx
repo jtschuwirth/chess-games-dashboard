@@ -132,7 +132,8 @@ export default function PageShell({
   }
 
   return (
-    <main className="flex flex-col h-screen bg-zinc-950 text-zinc-100">
+    /* dvh, not vh: a phone's 100vh runs under its own address bar and hides the foot of the page */
+    <main className="flex flex-col h-dvh bg-zinc-950 text-zinc-100">
       {named}
       {/*
         The menu replaces `← Home`, which was the only way out of any page and was not a
@@ -140,13 +141,13 @@ export default function PageShell({
         going through a page whose whole job is to be left again. The menu is that list
         where you already are, and Home is still in it.
       */}
-      <header className="px-6 py-4 border-b border-zinc-800 flex items-center gap-3 shrink-0">
+      <header className="px-4 py-2.5 sm:px-6 sm:py-4 border-b border-zinc-800 flex items-center gap-3 shrink-0">
         <NavMenu onSignOut={() => signOut()} />
-        <h1 className="text-xl font-semibold flex-1 min-w-0 truncate">{title}</h1>
+        <h1 className="text-lg sm:text-xl font-semibold flex-1 min-w-0 truncate">{title}</h1>
       </header>
 
       <div className="flex-1 overflow-y-auto">
-        <div className={`${wide ? 'max-w-5xl' : 'max-w-3xl'} mx-auto px-4 py-6 flex flex-col gap-6`}>
+        <div className={`${wide ? 'max-w-5xl' : 'max-w-3xl'} mx-auto px-4 py-4 sm:py-6 flex flex-col gap-4 sm:gap-6`}>
           {children(user)}
         </div>
       </div>

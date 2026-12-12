@@ -46,6 +46,11 @@ import type { TagGroup } from '@/lib/tags'
 import type { DrillStat, GameReview, StoredAnalysis } from '@/types/chess'
 import Button from '@/components/Button'
 
+/** Focus without the scroll: a phone would be pulled off the board that shows their reply. */
+function focusFirst(bar: HTMLElement | null) {
+  bar?.querySelector('button')?.focus({ preventScroll: true })
+}
+
 type Tone = 'good' | 'ok' | 'bad' | 'none'
 
 const TONE: Record<Tone, { text: string; box: string; dot: string }> = {
@@ -710,8 +715,9 @@ export default function DrillCardView({
   const startBest = sequence[0]?.best ?? answer?.best ?? null
 
   return (
-    <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3 text-xs">
+    /* edge to edge on a phone, where every pixel of padding comes off the board */
+    <section className="group/card bg-zinc-900 border-zinc-800 -mx-4 border-y px-2 pt-3 sm:mx-0 sm:border sm:rounded-xl sm:p-5 flex flex-col gap-3 sm:gap-4">
+      <div className="flex items-center justify-between gap-3 text-xs px-2 sm:px-0">
         <span className="text-zinc-500">
           Position {position} of {total}
           {steps.length > 1 && (
@@ -740,9 +746,10 @@ export default function DrillCardView({
         be below the fold. The cap is what the *window* has left once the prompt and
         the controls have their room — about 28rem on a wide short desktop, and simply
         the full width on a phone, where the height is the dimension there is plenty of.
+        A phone on its side has neither, so there is a floor: the cap alone came to 23px.
       */}
       <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2 w-full max-w-[min(100%,calc(100dvh-22rem))] mx-auto">
+        <div className="flex flex-col gap-2 w-full sm:max-w-[max(18rem,min(100%,calc(100dvh-22rem)))] mx-auto">
           {/*
             **Once it is answered the board is an analysis board.** A card you got wrong
             is a position to understand, and the thing you do with one is push the pieces
@@ -842,14 +849,14 @@ export default function DrillCardView({
           )}
         </div>
 
-        <div className="flex flex-col gap-3 min-w-0">
+        <div className={`flex flex-col gap-3 min-w-0 px-2 sm:px-0 ${answer ? '' : 'pb-3 sm:pb-0'}`}>
           {!answer ? (
             <>
               <div>
                 <h3 className="font-semibold text-sm">
                   {stepIndex === 0 ? 'Propose a continuation' : 'And then?'}
                 </h3>
-                <p className="text-xs text-zinc-500 mt-0.5">
+                <p className={`text-xs text-zinc-500 mt-0.5 ${stepIndex === 0 ? 'max-sm:hidden' : ''}`}>
                   {stepIndex === 0
                     ? 'Play it on the board — that is your answer. It does not have to be the engine’s best.'
                     : step.forced
@@ -879,7 +886,7 @@ export default function DrillCardView({
                 <button
                   onClick={giveUp}
                   disabled={checking}
-                  className="text-zinc-500 hover:text-zinc-200 transition-colors ml-auto disabled:opacity-40"
+                  className="max-sm:h-11 max-sm:px-4 max-sm:rounded-lg max-sm:border max-sm:border-zinc-700 max-sm:text-sm text-zinc-400 sm:text-zinc-500 hover:text-zinc-200 transition-colors ml-auto disabled:opacity-40"
                 >
                   I can&apos;t find it
                 </button>
@@ -961,24 +968,7 @@ export default function DrillCardView({
                 </div>
               )}
 
-              {held ? (
-                <div className="flex items-center gap-2 flex-wrap">
-                  <button
-                    onClick={() => setRevealed(true)}
-                    autoFocus
-                    className="px-4 py-2 text-sm font-medium bg-emerald-400 text-emerald-950 rounded-lg hover:bg-emerald-300 transition-colors"
-                  >
-                    Show answer
-                  </button>
-                  <button
-                    onClick={tryAgain}
-                    title="Back to the position. This go is not counted, right or wrong."
-                    className="px-4 py-2 text-sm font-medium border border-zinc-700 text-zinc-200 rounded-lg hover:border-zinc-500 transition-colors"
-                  >
-                    Try again
-                  </button>
-                </div>
-              ) : (
+              {!held && (
               <>
               <div className={`border rounded-lg px-3 py-3 flex flex-col gap-3 ${TONE.good.box}`}>
               <span className={`font-semibold text-sm ${TONE.good.text}`}>Answer</span>
@@ -1116,45 +1106,87 @@ export default function DrillCardView({
               </div>
               </>
               )}
-
-              <div className="flex items-center gap-3 flex-wrap">
-                <Button
-                  onClick={onNext}
-                  autoFocus={!held}
-                  size="md"
-                >
-                  Next position
-                </Button>
-                {card.from === 'exercise' && card.origin ? (
-                  <>
-                    <Link
-                      href={withFrom(`/guides/${card.origin.guideId}`, here)}
-                      className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-                    >
-                      Open the sheet
-                    </Link>
-                    <span className="text-xs text-zinc-600">{card.origin.guideName}</span>
-                  </>
-                ) : (
-                  <>
-                    <Link
-                      href={withFrom(`/games/${card.gameId}`, here)}
-                      className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-                    >
-                      Open the game
-                    </Link>
-                    <span className="text-xs text-zinc-600">
-                      vs {card.opponent} · {new Date(card.playedAt).toLocaleDateString()}
-                    </span>
-                  </>
-                )}
-              </div>
             </>
           )}
 
           {error && <p className="text-xs text-red-400">{error}</p>}
         </div>
       </div>
+
+      {answer && (
+        <>
+          {/*
+            On a phone these stay at the foot of the screen, with the verdict: the board
+            fills the screen there, so what the move was worth and what to press next were
+            both under it. Out here rather than in the column so that they are pinned from
+            the moment the card is on screen, and not only once you scroll to the answer. Not
+            while the write-up is open, where the keyboard has taken half the screen
+            and a press on Next would throw away what you are typing.
+          */}
+          <div
+            key={held ? 'held' : 'shown'}
+            ref={focusFirst}
+            className="max-sm:group-has-[textarea]/card:static max-sm:sticky max-sm:bottom-0 max-sm:z-20 max-sm:-mx-2 max-sm:px-4 max-sm:pt-2 max-sm:pb-3 max-sm:border-t border-zinc-800 bg-zinc-900 flex flex-col gap-2"
+          >
+            {outcome && (
+              <p className="sm:hidden text-xs text-zinc-400 truncate">
+                <span className={`font-semibold text-sm ${TONE[outcome.tone].text}`}>{outcome.title}</span> {outcome.detail}
+              </p>
+            )}
+            <div className="flex items-center gap-2 max-sm:*:h-11 max-sm:*:flex-auto">
+              {held && (
+                <>
+                  <button
+                    onClick={() => setRevealed(true)}
+                    className="px-4 py-2 text-sm font-medium bg-emerald-400 text-emerald-950 rounded-lg hover:bg-emerald-300 transition-colors"
+                  >
+                    Show answer
+                  </button>
+                  <button
+                    onClick={tryAgain}
+                    title="Back to the position. This go is not counted, right or wrong."
+                    className="px-4 py-2 text-sm font-medium border border-zinc-700 text-zinc-200 rounded-lg hover:border-zinc-500 transition-colors"
+                  >
+                    Try again
+                  </button>
+                </>
+              )}
+              <Button
+                onClick={onNext}
+                size="md"
+              >
+                Next{held ? <span className="max-sm:hidden"> position</span> : ' position'}
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 flex-wrap px-2 sm:px-0 pb-3 sm:pb-0">
+            {card.from === 'exercise' && card.origin ? (
+              <>
+                <Link
+                  href={withFrom(`/guides/${card.origin.guideId}`, here)}
+                  className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
+                >
+                  Open the sheet
+                </Link>
+                <span className="text-xs text-zinc-600">{card.origin.guideName}</span>
+              </>
+            ) : (
+              <>
+                <Link
+                  href={withFrom(`/games/${card.gameId}`, here)}
+                  className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
+                >
+                  Open the game
+                </Link>
+                <span className="text-xs text-zinc-600">
+                  vs {card.opponent} · {new Date(card.playedAt).toLocaleDateString()}
+                </span>
+              </>
+            )}
+          </div>
+        </>
+      )}
     </section>
   )
 }
