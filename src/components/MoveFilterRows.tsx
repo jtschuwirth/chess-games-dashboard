@@ -84,16 +84,27 @@ export default function MoveFilterRows({
   }, [facts, filter])
   const marks = useMemo(() => activeMarks(), [])
   const read = facts.filter(fact => fact.breadth !== null).length
-  const tagChoices = [
-    ...new Set([
-      ...[...counts.tags.entries()]
-        .filter(([tag]) => tag !== NO_TAG)
-        .sort((a, b) => b[1] - a[1])
-        .map(([tag]) => tag),
-      ...filter.tags.filter(tag => tag !== NO_TAG),
-    ]),
-    NO_TAG,
-  ]
+  /*
+   * One chip per tag *name*: a word written on old reviews and the same word added to the
+   * vocabulary later are two ids reading alike, and two chips saying one thing is a lie.
+   * The chip stands for every id with that name. Most used first, no tag last.
+   */
+  const tagChoices = (() => {
+    const byName = new Map<string, { ids: string[]; count: number }>()
+    const ids = new Set([...counts.tags.keys(), ...filter.tags])
+    ids.delete(NO_TAG)
+    for (const id of ids) {
+      const name = tagName(id)
+      const group = byName.get(name) ?? { ids: [], count: 0 }
+      group.ids.push(id)
+      group.count += counts.tags.get(id) ?? 0
+      byName.set(name, group)
+    }
+    return [
+      ...[...byName.entries()].sort((a, b) => b[1].count - a[1].count),
+      ['', { ids: [NO_TAG] as string[], count: counts.tags.get(NO_TAG) ?? 0 }] as [string, { ids: string[]; count: number }],
+    ]
+  })()
 
   const plural = (count: number) => `${count} ${noun}${count === 1 ? '' : 's'}`
   const list = <K extends keyof MistakeFilter>(row: K, value: string) => {
@@ -265,11 +276,24 @@ export default function MoveFilterRows({
       */}
       <MoreFilters id="moves-more" hint="Tags" active={filter.tags.length > 0 ? 1 : 0}>
         <FilterRow label="Tags" title="The tags on the move's write-up — any of the ones picked">
-          {tagChoices.map(tag => {
-            const chip = list('tags', tag)
+          {tagChoices.map(([name, { ids, count }]) => {
+            const on = ids.some(id => filter.tags.includes(id))
             return (
-              <Chip key={tag} {...chip.props} title={plural(chip.count)}>
-                {tag === NO_TAG ? <span className="italic">no tag</span> : tagName(tag)}
+              <Chip
+                key={ids[0]}
+                active={on}
+                disabled={count === 0 && !on}
+                title={plural(count)}
+                onClick={() =>
+                  onChange(current => ({
+                    ...current,
+                    tags: on
+                      ? current.tags.filter(tag => !ids.includes(tag))
+                      : [...current.tags, ...ids],
+                  }))
+                }
+              >
+                {name || <span className="italic">no tag</span>}
               </Chip>
             )
           })}

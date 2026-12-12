@@ -680,6 +680,11 @@ src/
   any tag picked, or none when *no tag* is. It is folded under the same `MoreFilters`
   disclosure the games panel uses — exported from `FilterPanel` so the two cannot drift —
   because most moves carry none and twenty chips would push the everyday rows down.
+  A move's tags are its entry's — a repeat ply reads its parent's — plus the tags on a
+  note written on that move. The chips are one per tag **name**, standing for every id
+  with that name: an old review's word and the same word added to the list later are two
+  ids reading alike, and two chips saying one thing is a lie. The Mistakes page lists
+  marked moves only, so a tag written on a move the engine did not mark is not there.
 
   **The drill's five sources were two questions folded into one row.** *Reviewed*,
   *starred* and *every flagged move* were yes-or-no facts about a move, and *starred

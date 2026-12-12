@@ -8,7 +8,7 @@ import {
   readExerciseFilter,
   writeExerciseFilter,
 } from './drill'
-import { NO_MISTAKE_FILTER, readMoveFilter, writeMoveFilter } from './mistakes'
+import { NO_MISTAKE_FILTER, gameFacts, readMoveFilter, writeMoveFilter } from './mistakes'
 import type { ExerciseGuide } from '@/types/chess'
 
 const entry = (ply: number, extra: Partial<ReviewedMistake>) =>
@@ -94,5 +94,26 @@ describe('a move starred with nothing written', () => {
     expect(missingFrom({ ...bare, starred: false, tags: ['fork'], intent: 'attack' })).not.toBeNull()
     expect(hasReview(game([bare]))).toBe(false)
     expect(hasReview(game([{ ...bare, cause: 'hung the knight', tags: ['hung a piece'] }]))).toBe(true)
+  })
+})
+
+describe('the tags a move carries', () => {
+  it('reads a repeat as its entry, and adds the tags on a move note', () => {
+    const game = {
+      color: 'white', moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6'], clocks: null, result: 'win',
+      review: {
+        notes: '',
+        mistakes: [
+          { ply: 0, san: 'e4', moveNumber: 1, intent: '', cause: '', signal: '', betterMoves: [],
+            tags: ['fork'], unreasonable: false, repeats: [{ ply: 4, san: 'Bc4', moveNumber: 3 }],
+            cpBefore: 0, cpAfter: 0 },
+        ],
+        moveNotes: [{ ply: 2, san: 'Nf3', moveNumber: 2, note: '', tags: ['back rank'], alternatives: [] }],
+      },
+    } as unknown as GameRecord
+    const facts = gameFacts(game)
+    expect(facts(0, 'e4', '??', 0).tags).toEqual(['fork'])
+    expect(facts(4, 'Bc4', '??', 0).tags).toEqual(['fork'])
+    expect(facts(2, 'Nf3', '??', 0).tags).toEqual(['back rank'])
   })
 })

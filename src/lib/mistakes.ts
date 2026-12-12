@@ -16,7 +16,7 @@ import { THINK_BANDS, thinkBandOf } from './accuracy'
 import { gamePhases, thinkPerPly, type GamePhase } from './clocks'
 import { breadthOf, standingOf, verdictsOf } from './verdict'
 import { BREADTHS, STANDINGS, type Breadth, type Standing } from './bands'
-import { isFault, isStarOnly, markBadge } from './review'
+import { isFault, isStarOnly, markBadge, moveNotesOf, repeatsOf } from './review'
 import { ARCS, arcOf, shapeOf, type Arc } from './shape'
 import { SEVERITIES, settings, type AnalysisSettings } from './settings'
 import { SEVERITY_MARK } from './bands'
@@ -116,9 +116,19 @@ export function gameFacts(game: GameRecord, config: AnalysisSettings = settings(
   const verdicts = verdictsOf(game, config)
   const shape = shapeOf(game, config)
   const arc = shape ? arcOf(shape, game.result, config) : null
-  const entries = new Map<number, ReviewedMistake>(
-    (game.review?.mistakes ?? []).map(entry => [entry.ply, entry]),
-  )
+  /*
+   * An entry speaks for its repeats too, so a repeat ply reads as the entry it belongs to;
+   * and a note on a move carries tags of its own, which are tags on that move all the same.
+   */
+  const entries = new Map<number, ReviewedMistake>()
+  for (const entry of game.review?.mistakes ?? []) {
+    entries.set(entry.ply, entry)
+    for (const repeat of repeatsOf(entry)) if (!entries.has(repeat.ply)) entries.set(repeat.ply, entry)
+  }
+  const noteTags = new Map<number, string[]>()
+  for (const note of moveNotesOf(game.review)) {
+    noteTags.set(note.ply, [...(noteTags.get(note.ply) ?? []), ...note.tags])
+  }
 
   return (ply: number, san: string, tag: string | null, cpBefore: number | null) => {
     const think = spent?.[ply] ?? null
@@ -136,7 +146,7 @@ export function gameFacts(game: GameRecord, config: AnalysisSettings = settings(
       reviewed: Boolean(entry && !isStarOnly(entry)),
       starred: entry?.starred === true,
       hard: entry?.unreasonable === true,
-      tags: entry?.tags ?? [],
+      tags: [...new Set([...(entry?.tags ?? []), ...(noteTags.get(ply) ?? [])])],
       think,
       verdict: reading,
     }
