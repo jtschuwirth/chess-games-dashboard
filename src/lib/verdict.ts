@@ -390,9 +390,9 @@ export const VERDICT_LABEL: Record<VerdictKind, string> = {
 }
 
 export const BREADTH_HINT: Record<Breadth, string> = {
-  sharp: 'Only a move or two held, so this was a line to find.',
-  tight: 'A few held, so there was room — but not much.',
-  stable: 'Everything looked at held, so anything reasonable would have done.',
+  sharp: 'Only a move or two were good, so this was a line to find.',
+  tight: 'A few moves were good, so there was room — but not much.',
+  stable: 'Every move looked at was good, so anything reasonable would have done.',
 }
 
 /**

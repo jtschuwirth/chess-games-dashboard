@@ -96,8 +96,8 @@ export const BREADTHS: Breadth[] = ['sharp', 'tight', 'stable']
  * everything, whatever `lines` was asked for.
  */
 export function breadthSpan(breadth: Breadth, config = settings()): string {
-  if (breadth === 'sharp') return `${config.narrow} or fewer held`
-  if (breadth === 'stable') return 'all of them held'
+  if (breadth === 'sharp') return `${config.narrow} or fewer good moves`
+  if (breadth === 'stable') return 'all of them good'
   return config.narrow + 1 > config.lines - 1
     ? 'nothing in between'
     : `${config.narrow + 1} to ${config.lines - 1}`

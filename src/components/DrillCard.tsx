@@ -72,13 +72,13 @@ function stepText(verdict: DrillVerdict, card: DrillCard, step: DrillStep): { la
   switch (verdict) {
     case 'yours':
       return {
-        label: exercise ? 'your solution' : step.forced ? 'the only move that holds' : 'your review line',
+        label: exercise ? 'your solution' : step.forced ? 'the only good move' : 'your review line',
         tone: 'good',
       }
     case 'engine':
       return { label: "engine's choice", tone: 'good' }
     case 'holds':
-      return { label: 'holds', tone: 'ok' }
+      return { label: 'good move', tone: 'ok' }
     case 'miss':
       return { label: exercise ? 'not the idea' : 'gives it away', tone: 'bad' }
   }
@@ -690,14 +690,14 @@ export default function DrillCardView({
             detail:
               missAt === 0
                 ? 'The first move gives something away.'
-                : `${missAt} of ${sequence.length} moves held, then it slipped.`,
+                : `${missAt} of ${sequence.length} moves were good, then it slipped.`,
             tone: 'bad',
           }
         : {
-            title: sequence.some(entry => entry.verdict === 'holds') ? 'Held' : 'Solved',
+            title: sequence.some(entry => entry.verdict === 'holds') ? 'Good move' : 'Solved',
             detail:
               sequence.length > 1
-                ? `All ${sequence.length} moves held.`
+                ? `All ${sequence.length} moves were good.`
                 : sequence[0]?.verdict === 'holds'
                   ? 'Not the move on file, but it gives nothing away.'
                   : 'Found it.',
@@ -853,7 +853,7 @@ export default function DrillCardView({
                   {stepIndex === 0
                     ? 'Play it on the board — that is your answer. It does not have to be the engine’s best.'
                     : step.forced
-                      ? 'Only one move holds here. Find it.'
+                      ? 'There is only one good move here. Find it.'
                       : 'Your line runs on from here. Keep it going.'}
                 </p>
               </div>

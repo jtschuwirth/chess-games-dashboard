@@ -282,7 +282,7 @@ function VerdictRow({
           {/* the two axes the descriptor is the name of, so the badge can be checked */}
           <span className="text-xs text-zinc-500">
             {STANDING_LABEL[standing]} → {STANDING_LABEL[landed]} · {breadth}{' '}
-            <span className="text-zinc-600">
+            <span className="text-zinc-600" title={`${verdict.holds} of the ${verdict.looked} moves looked at were good`}>
               {verdict.holds}/{verdict.looked}
             </span>
           </span>
@@ -297,7 +297,7 @@ function VerdictRow({
               onClick={() => setOpen(!open)}
               className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
             >
-              {open ? 'hide' : 'what held'}
+              {open ? 'hide' : 'the good moves'}
             </button>
           )}
 
@@ -317,7 +317,7 @@ function VerdictRow({
                   className={`font-mono text-xs ${
                     candidate.holds ? 'text-emerald-300' : 'text-zinc-600'
                   }`}
-                  title={candidate.holds ? 'holds the position' : 'gives something away too'}
+                  title={candidate.holds ? 'a good move' : 'gives something away too'}
                 >
                   {candidate.san}{' '}
                   <span className="text-zinc-600">{formatEval(candidate.cp, color)}</span>

@@ -613,7 +613,7 @@ function LearnBody({ userId }: { userId: string }) {
           <h2 className="font-semibold text-sm">That is the lot</h2>
           <p className="text-sm text-zinc-400">
             {answered.length > 0
-              ? `You found something that holds in ${sessionCorrect} of ${answered.length}.`
+              ? `You found a good move in ${sessionCorrect} of ${answered.length}.`
               : 'Nothing attempted this time.'}
           </p>
           <Button

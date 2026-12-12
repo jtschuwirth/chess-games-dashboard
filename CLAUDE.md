@@ -1219,6 +1219,11 @@ src/
   same thing. `judgeAttempt` labels which it was — your own alternative, the engine's move, or
   something else that gives nothing away — and all three count. Only a move `classifyMove` calls
   a fault is a miss, judged by the rule that judged the original mistake.
+- **On screen it is a good move, never one that "holds".** In chess a move holds a *draw*,
+  so `holds` on a winning shot read as faint praise. The code and these notes keep the word
+  for *did not fall a band*, and stored fields with it, but anything drawn says **good
+  move**, and a game you won without ever being lost is `kept control` rather than `held
+  it`. Not *best*, because the drill passes any move that is not a mistake.
 - **A drilled position opens with nothing given away.** The move you played, your alternatives,
   your notes and the tags are all withheld until you answer, since any of them would hand you
   the answer. The engine's evaluation is fetched while you think, so committing is instant.
@@ -3059,7 +3064,7 @@ src/
   alternating, all in your frame. Nothing is stored and nothing is re-run.
 
   It is the move descriptor one level up, and deliberately the same shape: a table of
-  **arc** × **texture**, where the arc is what became of the lead (`held it`, `recovered`,
+  **arc** × **texture**, where the arc is what became of the lead (`kept control`, `recovered`,
   `threw it`, `never had it`, `shared`) and the texture is how many times it actually
   changed hands (`steady`, `turned once`, `traded`). Two of the fifteen cells cannot
   happen — you cannot throw a won game or rescue a lost one without the lead moving — and
@@ -3077,7 +3082,7 @@ src/
   story and a game lost on the clock from a won position is still one you held. On the row
   it appears on, that reads as a contradiction: `stole a wild one` against a loss, `a wild
   draw` against a win — both of which turned up. So the result picks the family (a win is
-  `held it` or `recovered`, a loss is `threw it` or `never had it`, a draw is `shared`) and
+  `kept control` or `recovered`, a loss is `threw it` or `never had it`, a draw is `shared`) and
   `peak`/`trough` colour it in. No name can disagree with its own result now, checked across
   every analysed game.
 
@@ -3092,7 +3097,7 @@ src/
   appear as themselves rather than hiding inside a cell.
 
   The table carves the real data: 13 of 15 cells populated over 270 games, the two empty
-  ones exactly the impossible pair, and the arcs almost pure against the result — `held it`
+  ones exactly the impossible pair, and the arcs almost pure against the result — `kept control`
   won 99%, `threw it` won 0%, `recovered` 95%.
 - **The series stops where you last moved, which is not always where the game ended.**
   The first pass evaluates the position before and after each of *your* moves, so your

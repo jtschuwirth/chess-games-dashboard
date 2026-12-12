@@ -253,7 +253,7 @@ export const ARCS: Arc[] = ['held', 'recovered', 'threw', 'never-had-it', 'share
 export const TEXTURES: Texture[] = ['steady', 'turned', 'traded']
 
 export const ARC_LABEL: Record<Arc, string> = {
-  held: 'held it',
+  held: 'kept control',
   recovered: 'recovered',
   threw: 'threw it',
   'never-had-it': 'never had it',

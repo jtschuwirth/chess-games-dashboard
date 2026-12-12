@@ -100,7 +100,7 @@ function Reading({ row }: { row: MistakeRow }) {
         className="hidden xl:inline text-[11px] text-zinc-600 whitespace-nowrap"
         title={`${STANDING_LABEL[from]} → ${STANDING_LABEL[to]}, ${BREADTH_LABEL[breadth]}`}
       >
-        → {STANDING_LABEL[to]} · {row.verdict.holds}/{row.verdict.looked} held
+        → {STANDING_LABEL[to]} · {row.verdict.holds}/{row.verdict.looked} good
       </span>
 
       {imbalance && (

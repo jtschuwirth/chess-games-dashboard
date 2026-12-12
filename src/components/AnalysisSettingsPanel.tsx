@@ -476,7 +476,7 @@ export default function AnalysisSettingsPanel({
         <Field
           name="narrow"
           label="Concrete at most"
-          title="Holding on this many or fewer means the position had a line in it — the same idea often has two move orders, so one answer written twice is still one answer."
+          title="This many good moves or fewer means the position had a line in it — the same idea often has two move orders, so one answer written twice is still one answer."
           value={draft.narrow}
           reading="moves"
           onChange={set('narrow')}
@@ -667,9 +667,9 @@ export default function AnalysisSettingsPanel({
         </div>
 
         <p className="text-xs text-zinc-600">
-          A move holds when it costs no more than an inaccuracy, which is the same rule
+          A move counts as good when it costs no more than an inaccuracy, which is the same rule
           that grades the move you played — so raising a row above that takes its landing
-          out of what the second pass counts as having held.
+          out of what the second pass counts as good.
         </p>
       </div>
 

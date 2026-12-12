@@ -216,7 +216,7 @@ export default function ProposedMoves({
                                 ? `Where ${step.san} leaves the game, from White's side`
                                 : isFault(verdict.tag)
                                   ? `${step.san} gives something away`
-                                  : `${step.san} holds the position`
+                                  : `${step.san} is a good move`
                         }
                       >
                         {verdict === undefined
