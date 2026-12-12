@@ -683,9 +683,12 @@ src/
   rather than against the phases in force, because the address is read at mount, before
   the account's settings have loaded — checking then dropped every custom phase.
 
-  **The tags are behind More filters.** A Tags row lists the tags the moves' write-ups
-  carry, most used first, and **no tag** last (`NO_TAG`): a move passes when it carries
-  any tag picked, or none when *no tag* is. It is folded under the same `MoreFilters`
+  **The tags are behind More filters, under your own groups.** One row per tag group
+  lists the tags the moves' write-ups carry, in the vocabulary's order, then the ones it no
+  longer offers, then **no tag** (`NO_TAG`). They were one run ordered by use, which is an
+  order nobody can look a word up in; `groupTags` is the review form's order, so a tag is
+  found where it was picked. A move passes when it carries any tag picked, in any group, or
+  none when *no tag* is. It is folded under the same `MoreFilters`
   disclosure the games panel uses — exported from `FilterPanel` so the two cannot drift —
   because most moves carry none and twenty chips would push the everyday rows down.
   A move's tags are its entry's — a repeat ply reads its parent's — plus the tags on a

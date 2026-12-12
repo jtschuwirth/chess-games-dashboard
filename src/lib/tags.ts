@@ -299,6 +299,36 @@ export function tagName(id: string, groups: TagGroup[] = current): string {
   return id
 }
 
+/**
+ * The tags in use, under their groups and in the vocabulary's own order, which is the
+ * order the review form offers them in. Whatever the vocabulary does not offer comes last.
+ *
+ * One entry per tag *name*: a word on old reviews and the same word added to the
+ * vocabulary later are two ids reading alike, so an entry stands for every id it names.
+ */
+export function groupTags(
+  ids: Iterable<string>,
+  groups: TagGroup[] = current,
+): { name: string; tags: { name: string; ids: string[] }[] }[] {
+  const byName = new Map<string, string[]>()
+  for (const id of ids) {
+    const name = tagName(id, groups)
+    byName.set(name, [...(byName.get(name) ?? []), id])
+  }
+
+  const out = groups.map(group => ({
+    name: group.name,
+    tags: group.tags.flatMap(tag => {
+      const found = byName.get(tag.name)
+      byName.delete(tag.name)
+      return found ? [{ name: tag.name, ids: found }] : []
+    }),
+  }))
+  const rest = [...byName].sort(([a], [b]) => a.localeCompare(b))
+  out.push({ name: UNFILED, tags: rest.map(([name, found]) => ({ name, ids: found })) })
+  return out.filter(group => group.tags.length > 0)
+}
+
 /** Every tag id the vocabulary offers. */
 export function tagIds(groups: TagGroup[] = current): Set<string> {
   return new Set(groups.flatMap(group => group.tags.map(tag => tag.id)))
