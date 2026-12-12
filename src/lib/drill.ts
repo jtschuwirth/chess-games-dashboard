@@ -73,6 +73,44 @@ export function readExerciseFilter(params: URLSearchParams): ExerciseFilter {
   return { sheet: tri('sheet'), solved: tri('solved') }
 }
 
+/** What your own attempts say about a position, which is the drill's own filter. */
+export const RECORD_STATES = ['new', 'seen', 'missed', 'often', 'found'] as const
+export type RecordState = (typeof RECORD_STATES)[number]
+
+export const RECORD_LABEL: Record<RecordState, string> = {
+  new: 'Not seen yet',
+  seen: 'Seen before',
+  missed: 'Wrong last time',
+  often: 'Often wrong',
+  found: 'Right last time',
+}
+
+export const RECORD_HINT: Record<RecordState, string> = {
+  new: 'Never answered in this drill',
+  seen: 'Answered at least once',
+  missed: 'Your latest try was wrong',
+  often: 'Wrong in at least half of your tries',
+  found: 'Your latest try was right',
+}
+
+export function inRecordState(stat: DrillStat | null, state: RecordState): boolean {
+  if (!stat || stat.attempts === 0) return state === 'new'
+  if (state === 'seen') return true
+  if (state === 'missed') return !stat.lastCorrect
+  if (state === 'found') return stat.lastCorrect
+  return state === 'often' && stat.correct * 2 <= stat.attempts
+}
+
+/** Any of the states picked, so "new, or wrong last time" is one deal. None picked is all. */
+export function matchesRecord(stat: DrillStat | null, picked: RecordState[]): boolean {
+  return picked.length === 0 || picked.some(state => inRecordState(stat, state))
+}
+
+export function readRecordFilter(params: URLSearchParams): RecordState[] {
+  const asked = (params.get('record') ?? '').split(',')
+  return RECORD_STATES.filter(state => asked.includes(state))
+}
+
 /**
  * What an exercise card carries that a game card has no equivalent of.
  *

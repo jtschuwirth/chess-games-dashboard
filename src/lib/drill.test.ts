@@ -5,6 +5,8 @@ import {
   buildDrillCards,
   buildExerciseCards,
   matchesDrill,
+  matchesRecord,
+  readRecordFilter,
   readExerciseFilter,
   writeExerciseFilter,
 } from './drill'
@@ -57,6 +59,27 @@ describe('the moves filter, asked of the drill', () => {
     const filter = { ...NO_MISTAKE_FILTER, starred: 'no' as const, pieces: ['q' as const], board: ['r', '-q'], phases: ['51+', '12-20'], tags: ['hung a piece', '-'] }
     const query = new URLSearchParams({ ...writeMoveFilter(filter), piece: 'q,z', phase: '11-15' })
     expect(readMoveFilter(new URLSearchParams(query.toString()))).toEqual(filter)
+  })
+})
+
+describe('the record filter', () => {
+  const stat = (correct: number, attempts: number, lastCorrect: boolean) =>
+    ({ correct, attempts, lastCorrect, lastAt: 0 })
+
+  it('reads a position by your own tries, and takes any of the states picked', () => {
+    expect(matchesRecord(null, [])).toBe(true)
+    expect(matchesRecord(null, ['new'])).toBe(true)
+    expect(matchesRecord(null, ['seen', 'missed', 'often', 'found'])).toBe(false)
+    expect(matchesRecord(stat(1, 1, true), ['new', 'missed', 'often'])).toBe(false)
+    expect(matchesRecord(stat(1, 1, true), ['new', 'found'])).toBe(true)
+    // right in the end, wrong half the time
+    expect(matchesRecord(stat(1, 2, true), ['often'])).toBe(true)
+    expect(matchesRecord(stat(3, 4, false), ['often'])).toBe(false)
+    expect(matchesRecord(stat(3, 4, false), ['missed'])).toBe(true)
+  })
+
+  it('drops an unknown state from the address', () => {
+    expect(readRecordFilter(new URLSearchParams('record=often,toString,new'))).toEqual(['new', 'often'])
   })
 })
 

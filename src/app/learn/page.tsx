@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import Chip from '@/components/Chip'
 import DrillCardView from '@/components/DrillCard'
-import FilterPanel, { FilterRow, LABEL, Segmented } from '@/components/FilterPanel'
+import FilterPanel, { FilterFrame, FilterRow, LABEL, Segmented } from '@/components/FilterPanel'
 import MoveFilterRows from '@/components/MoveFilterRows'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import { terminateEngine } from '@/lib/engine'
@@ -35,19 +35,26 @@ import { arrivalCounts, positionKeyMap, scopeGames } from '@/lib/scope'
 import {
   DEFAULT_EXERCISE_FILTER,
   DRILL_PRESETS,
+  RECORD_HINT,
+  RECORD_LABEL,
+  RECORD_STATES,
   buildDrillCards,
   dealCard,
   buildExerciseCards,
   drillProgress,
+  inRecordState,
   isDrillSource,
   matchesDrill,
   matchesPreset,
+  matchesRecord,
   readExerciseFilter,
+  readRecordFilter,
   shuffleByWeight,
   writeExerciseFilter,
   type DrillPreset,
   type DrillSource,
   type ExerciseFilter,
+  type RecordState,
 } from '@/lib/drill'
 import { tagName, type TagGroup } from '@/lib/tags'
 import type {
@@ -59,6 +66,14 @@ import type {
   PatternRecord,
 } from '@/types/chess'
 import Button from '@/components/Button'
+
+/** The cards with what has been answered since the games were read laid over them. */
+function withRecord<T extends { key: string; stat: DrillStat | null }>(
+  cards: T[],
+  record: Record<string, DrillStat>,
+): T[] {
+  return cards.map(card => (record[card.key] ? { ...card, stat: record[card.key] } : card))
+}
 
 function pct(part: number, whole: number): string {
   return whole === 0 ? '—' : `${Math.round((part / whole) * 100)}%`
@@ -90,6 +105,10 @@ function LearnBody({ userId }: { userId: string }) {
   const [exerciseFilter, setExerciseFilter] = useState<ExerciseFilter>(() =>
     readExerciseFilter(new URLSearchParams(searchParams.toString())),
   )
+  /** Your own record on a position: new, wrong last time, often wrong. Asked of either source. */
+  const [recordFilter, setRecordFilter] = useState<RecordState[]>(() =>
+    readRecordFilter(new URLSearchParams(searchParams.toString())),
+  )
   /**
    * **What is being drilled, as against what the panel is set to.**
    *
@@ -112,6 +131,9 @@ function LearnBody({ userId }: { userId: string }) {
     filters: Filters
     cards: MistakeFilter
     exercises: ExerciseFilter
+    record: RecordState[]
+    /** Your record as it stood at the deal, so answering a card never drops it from the queue. */
+    stats: Record<string, DrillStat>
   } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [index, setIndex] = useState(0)
@@ -127,6 +149,11 @@ function LearnBody({ userId }: { userId: string }) {
   const [reviews, setReviews] = useState<Record<string, GameReview | null>>({})
   /** This session's attempts, so answering never re-sorts the queue under you. */
   const [results, setResults] = useState<Record<string, DrillStat>>({})
+  /**
+   * Every answer since the games were read. `results` is this round's score and starts
+   * over with it; this does not, or a second round would count from the stale record.
+   */
+  const [stats, setStats] = useState<Record<string, DrillStat>>({})
   /*
     The deal. Held in state rather than drawn in the memo so that the order is a function
     of its inputs — the queue is read on every render, and an order that redrew itself
@@ -144,9 +171,10 @@ function LearnBody({ userId }: { userId: string }) {
     if (source !== 'games') query.set('drill', source)
     const own = source === 'games' ? writeMoveFilter(cardFilter) : writeExerciseFilter(exerciseFilter)
     Object.entries(own).forEach(([key, value]) => query.set(key, value))
+    if (recordFilter.length > 0) query.set('record', recordFilter.join(','))
     const text = query.toString()
     return text ? `?${text}` : ''
-  }, [filters, source, cardFilter, exerciseFilter])
+  }, [filters, source, cardFilter, exerciseFilter, recordFilter])
 
   const patch = useCallback((changes: Partial<Filters>) => {
     setFilters(prev => ({ ...prev, ...changes }))
@@ -240,16 +268,25 @@ function LearnBody({ userId }: { userId: string }) {
    * so each one says what pressing it would give you — the rule the mistakes page and
    * the patterns finder both follow.
    */
-  const available = useMemo(
+  const built = useMemo(
     () =>
       source === 'exercises'
         ? buildExerciseCards(guides, exerciseFilter)
         : buildDrillCards(scoped),
     [scoped, source, guides, exerciseFilter],
   )
+  const available = useMemo(() => withRecord(built, stats), [built, stats])
+  // each side counted with the other in force, so a chip says what pressing it would give
   const facts = useMemo(
-    () => available.flatMap(card => (card.facts ? [card.facts] : [])) as MoveFacts[],
-    [available],
+    () =>
+      available.flatMap(card =>
+        card.facts && matchesRecord(card.stat, recordFilter) ? [card.facts] : [],
+      ) as MoveFacts[],
+    [available, recordFilter],
+  )
+  const inRows = useMemo(
+    () => (source === 'exercises' ? available : available.filter(card => matchesDrill(card, cardFilter))),
+    [available, cardFilter, source],
   )
 
   /*
@@ -278,19 +315,18 @@ function LearnBody({ userId }: { userId: string }) {
     () =>
       applied
         ? shuffleByWeight(
-            applied.source === 'exercises'
-              ? dealt
-              : dealt.filter(card => matchesDrill(card, applied.cards)),
+            withRecord(dealt, applied.stats).filter(
+              card =>
+                matchesRecord(card.stat, applied.record) &&
+                (applied.source === 'exercises' || matchesDrill(card, applied.cards)),
+            ),
             seed,
           )
         : [],
     [dealt, applied, seed],
   )
   const dealtSheets = useMemo(() => new Set(dealt.map(card => card.gameId)).size, [dealt])
-  const cards = useMemo(
-    () => queue.map(card => ({ ...card, stat: results[card.key] ?? card.stat })),
-    [queue, results],
-  )
+  const cards = useMemo(() => withRecord(queue, stats), [queue, stats])
 
   /** Each row counted with the OTHER rows in force but not its own. */
   const activeRows = source === 'games' ? activeMoveRows(cardFilter) : 0
@@ -314,6 +350,7 @@ function LearnBody({ userId }: { userId: string }) {
     setSource('games')
     setFilters(preset.filters)
     setCardFilter(preset.cards)
+    setRecordFilter([])
   }, [])
 
   /** Commit the panel: the queue, the address bar and the card you are on, together. */
@@ -329,11 +366,11 @@ function LearnBody({ userId }: { userId: string }) {
   const applyFilters = useCallback(() => {
     // a transition, so the button says it is working before the deal holds the page up
     startDealing(() => {
-      setApplied({ source, filters, cards: cardFilter, exercises: exerciseFilter })
+      setApplied({ source, filters, cards: cardFilter, exercises: exerciseFilter, record: recordFilter, stats })
       setIndex(0)
       setFiltering(false)
     })
-  }, [source, filters, cardFilter, exerciseFilter])
+  }, [source, filters, cardFilter, exerciseFilter, recordFilter, stats])
 
   /*
     A new card starts at its board, not wherever the last answer had been scrolled to. The
@@ -351,6 +388,8 @@ function LearnBody({ userId }: { userId: string }) {
   function restart() {
     setIndex(0)
     setResults({})
+    // dealt against what you know now, so "wrong last time" is only what is still wrong
+    setApplied(current => current && { ...current, stats })
     setSeed(Math.floor(Math.random() * 0x7fffffff))
   }
 
@@ -374,11 +413,8 @@ function LearnBody({ userId }: { userId: string }) {
 
   /** What Apply would deal, which is what the button says and what the rows narrow to. */
   const pending = useMemo(
-    () =>
-      source === 'exercises'
-        ? available.length
-        : available.filter(card => matchesDrill(card, cardFilter)).length,
-    [available, cardFilter, source],
+    () => inRows.filter(card => matchesRecord(card.stat, recordFilter)).length,
+    [inRows, recordFilter],
   )
   const narrowed = available.length - pending
   /** Whether the panel has been moved off what is being drilled. */
@@ -387,7 +423,8 @@ function LearnBody({ userId }: { userId: string }) {
     source !== applied.source ||
     writeFilters(filters) !== writeFilters(applied.filters) ||
     JSON.stringify(cardFilter) !== JSON.stringify(applied.cards) ||
-    JSON.stringify(exerciseFilter) !== JSON.stringify(applied.exercises)
+    JSON.stringify(exerciseFilter) !== JSON.stringify(applied.exercises) ||
+    recordFilter.join() !== applied.record.join()
 
   const revert = () => {
     if (!applied) return
@@ -395,6 +432,7 @@ function LearnBody({ userId }: { userId: string }) {
     setFilters(applied.filters)
     setCardFilter(applied.cards)
     setExerciseFilter(applied.exercises)
+    setRecordFilter(applied.record)
   }
   const applyLabel = (
     <>
@@ -480,6 +518,44 @@ function LearnBody({ userId }: { userId: string }) {
         </div>
       </div>
 
+      {/*
+        Not a row of the moves panel: that one is shared with the mistakes page and asks
+        about the move, where this asks about you and the drill, whichever source is on.
+      */}
+      <FilterFrame
+        id="filters-record"
+        title="Your record"
+        icon="record"
+        subtitle={
+          recordFilter.length > 0
+            ? recordFilter.map(state => RECORD_LABEL[state]).join(' or ')
+            : 'How you did on these positions before'
+        }
+        onReset={recordFilter.length > 0 ? () => setRecordFilter([]) : undefined}
+      >
+        <div className="flex gap-2 flex-wrap">
+          {RECORD_STATES.map(state => {
+            const on = recordFilter.includes(state)
+            const count = inRows.filter(card => inRecordState(card.stat, state)).length
+            return (
+              <Chip
+                key={state}
+                active={on}
+                disabled={count === 0 && !on}
+                title={`${RECORD_HINT[state]} — ${count} position${count === 1 ? '' : 's'}`}
+                onClick={() =>
+                  setRecordFilter(current =>
+                    RECORD_STATES.filter(other => (other === state) !== current.includes(other)),
+                  )
+                }
+              >
+                {RECORD_LABEL[state]}
+              </Chip>
+            )
+          })}
+        </div>
+      </FilterFrame>
+
       <FilterPanel
         filters={filters}
         setFilters={setFilters}
@@ -500,6 +576,7 @@ function LearnBody({ userId }: { userId: string }) {
           setFilters(DEFAULT_FILTERS)
           setCardFilter(NO_MISTAKE_FILTER)
           setExerciseFilter(DEFAULT_EXERCISE_FILTER)
+          setRecordFilter([])
         }}
         extraTitle={source === 'games' ? 'Moves' : 'Exercises'}
         extraAbove={
@@ -517,7 +594,7 @@ function LearnBody({ userId }: { userId: string }) {
               {DRILL_PRESETS.map(preset => (
                 <Chip
                   key={preset.id}
-                  active={matchesPreset(preset, source, filters, cardFilter)}
+                  active={recordFilter.length === 0 && matchesPreset(preset, source, filters, cardFilter)}
                   onClick={() => apply(preset)}
                   title={preset.hint}
                 >
@@ -646,6 +723,7 @@ function LearnBody({ userId }: { userId: string }) {
           onAnswered={(stat, correct) => {
             void correct
             setResults(prev => ({ ...prev, [current.key]: stat }))
+            setStats(prev => ({ ...prev, [current.key]: stat }))
           }}
           onReviewed={next => setReviews(prev => ({ ...prev, [current.gameId]: next }))}
           analysis={gameById.get(current.gameId)?.analysis}

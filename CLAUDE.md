@@ -738,6 +738,19 @@ src/
   spoiled. The games deal is every move written up, starred or marked, hard-to-find
   ones included: that is a row now rather than a silent exclusion.
 
+- **How you have done on a position is its own panel on the drill, not a moves row.**
+  *Not seen yet*, *Seen before*, *Wrong last time*, *Often wrong* (at least half your
+  tries) and *Right last time* are facts about you and the drill, and `MoveFilterRows` is
+  shared with the mistakes page, where they mean nothing. So **Your record** is a
+  `FilterFrame` of its own above the other two, and it stays for exercises, which keep the
+  same record. The chips are **any of**, so *new, or wrong last time* is one deal.
+
+  **The deal keeps the record it was dealt against** (`applied.stats`), or answering a
+  card would drop it from *Not seen yet* and shift the queue under you. Going round again
+  deals against the record as it stands now, so *Wrong last time* is only what is still
+  wrong. `stats` outlives a round where `results` is that round's score: a second round
+  used to count its attempts from the record as it was loaded, losing the first round's.
+
 - **The fractions came off the chips, and were fixed on the way.** Every chip read
   `164/2946`, which is seven rows of digits to look past — and worse, it was measured
   against the whole slice, so with two filters on a chip went on claiming 506 after the
