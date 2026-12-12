@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import StarToggle from '@/components/StarToggle'
+import MoveLinks from '@/components/MoveLinks'
 import TagPicker from '@/components/TagPicker'
 import { parseLine } from '@/lib/board'
 import { saveReviewEntry } from '@/lib/firestore'
@@ -25,6 +26,8 @@ interface Draft {
   tags: string[]
   unreasonable: boolean
   starred: boolean
+  patternIds: string[]
+  studyIds: string[]
 }
 
 function rowsFrom(entry: ReviewedMistake | null): Row[] {
@@ -42,6 +45,8 @@ function draftFrom(entry: ReviewedMistake | null): Draft {
     tags: entry?.tags ?? [],
     unreasonable: entry?.unreasonable ?? false,
     starred: entry?.starred === true,
+    patternIds: entry?.patternIds ?? [],
+    studyIds: entry?.studyIds ?? [],
   }
 }
 
@@ -143,6 +148,8 @@ export default function DrillReview({
       // set only when true: an undefined field rejects the whole document, and an entry
       // nobody starred is not wrong for carrying nothing
       ...(from.starred ? { starred: true } : {}),
+      ...(from.patternIds.length > 0 ? { patternIds: from.patternIds } : {}),
+      ...(from.studyIds.length > 0 ? { studyIds: from.studyIds } : {}),
       cpBefore: entry?.cpBefore ?? cpBefore,
       cpAfter: entry?.cpAfter ?? cpAfter,
     }
@@ -296,6 +303,13 @@ export default function DrillReview({
           onChange={tags => patch({ tags })}
           patternTags={patternTags}
           groups={tagGroups}
+        />
+
+        <MoveLinks
+          userId={userId}
+          patternIds={draft.patternIds}
+          studyIds={draft.studyIds}
+          onChange={links => patch(links)}
         />
 
         <label className="flex items-center gap-2 text-xs text-zinc-400">

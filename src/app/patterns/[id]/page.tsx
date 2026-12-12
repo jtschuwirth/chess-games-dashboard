@@ -250,7 +250,7 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
         </h3>
         {flagged.length === 0 ? (
           <p className="text-sm text-zinc-600">
-            Nothing tagged with this yet — it shows up in the review form under Patterns.
+            No move linked to this yet — link one from a write-up, under Patterns.
           </p>
         ) : (
           <div className="flex flex-col divide-y divide-zinc-800">

@@ -1579,6 +1579,17 @@ src/
   flags the move, so drilling `all` would otherwise hand it straight back. Those two using the same rule is what makes a row in the table and
   the games behind it the same set. A move marked this way needs no answers; everything else
   needs a cause and at least one tag, or it adds a row that says nothing.
+- **A move links to patterns and studies by id, not by tag.** A tag is a word the
+  Mistake database counts; a pattern or a study is a document you wrote, and a name used
+  as a tag broke the moment it was renamed. So an entry carries `patternIds` and
+  `studyIds`, written only when non-empty, picked in `MoveLinks` — two sections folded by
+  default, since most moves link to neither, on the game view's review form and on the
+  write-up form the drill and the mistakes dialog share. Each section reads its list only
+  once opened, once per page. A link alone, like tags alone, is a complete entry, and it
+  stops an entry being star-only. The tag picker no longer offers patterns; a pattern name
+  already on an entry stays shown so it can be taken off, and `gamesTagged` reads both, so
+  the pattern page's games keep the old ones. The note below is the shape this replaced.
+
 - **A pattern's name is its review tag.** That one decision is what connects the two
   halves: the tag table, the tag filter, the export and the drill all work on strings
   already, so a pattern becomes something you can count and filter by without any of them

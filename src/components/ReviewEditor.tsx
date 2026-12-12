@@ -8,6 +8,7 @@ import ProposedMoves, {
   type Verdict,
 } from '@/components/ProposedMoves'
 import StarToggle from '@/components/StarToggle'
+import MoveLinks from '@/components/MoveLinks'
 import TagPicker from '@/components/TagPicker'
 import { lineTokens, parseLine, playMove, plyLabel, sanFromUci, type Ply } from '@/lib/board'
 import { THINK_INK, formatDuration, longestThinks, type LongThink } from '@/lib/clocks'
@@ -77,6 +78,8 @@ interface Draft {
   unreasonable: boolean
   /** Worth meeting again: `/learn` can drill the starred moves alone. */
   starred: boolean
+  patternIds: string[]
+  studyIds: string[]
   cpBefore: number | null
   cpAfter: number | null
 }
@@ -98,6 +101,8 @@ function draftFrom(mistake: ReviewedMistake): Draft {
     tags: mistake.tags,
     unreasonable: mistake.unreasonable,
     starred: mistake.starred === true,
+    patternIds: mistake.patternIds ?? [],
+    studyIds: mistake.studyIds ?? [],
     cpBefore: mistake.cpBefore,
     cpAfter: mistake.cpAfter,
   }
@@ -475,6 +480,8 @@ export default function ReviewEditor({
           tags: [],
           unreasonable: false,
           starred: false,
+          patternIds: [],
+          studyIds: [],
           cpBefore,
           cpAfter,
         },
@@ -655,6 +662,8 @@ export default function ReviewEditor({
       // set only when true, the rule every optional field here follows: an entry nobody
       // starred stores nothing, and Firestore rejects a document carrying `undefined`
       ...(draft.starred ? { starred: true } : {}),
+      ...(draft.patternIds.length > 0 ? { patternIds: draft.patternIds } : {}),
+      ...(draft.studyIds.length > 0 ? { studyIds: draft.studyIds } : {}),
       cpBefore: draft.cpBefore,
       cpAfter: draft.cpAfter,
     }
@@ -1279,6 +1288,13 @@ export default function ReviewEditor({
                   groups={tagGroups}
                 />
               </div>
+
+              <MoveLinks
+                userId={userId}
+                patternIds={draft.patternIds}
+                studyIds={draft.studyIds}
+                onChange={links => patch(draft.ply, links)}
+              />
 
               {/*
                 The same idea missed for several moves running is one mistake, not four.

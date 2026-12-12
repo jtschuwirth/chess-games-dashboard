@@ -92,6 +92,9 @@ describe('a move starred with nothing written', () => {
     // tags alone are enough as well; tags beside a half-written entry still want the cause
     expect(missingFrom({ ...bare, starred: false, tags: ['fork'] })).toBeNull()
     expect(missingFrom({ ...bare, starred: false, tags: ['fork'], intent: 'attack' })).not.toBeNull()
+    // a link alone is enough, and a starred move with a link is not star-only
+    expect(missingFrom({ ...bare, starred: false, patternIds: ['p1'] })).toBeNull()
+    expect(isStarOnly({ ...bare, studyIds: ['s1'] })).toBe(false)
     expect(hasReview(game([bare]))).toBe(false)
     expect(hasReview(game([{ ...bare, cause: 'hung the knight', tags: ['hung a piece'] }]))).toBe(true)
   })

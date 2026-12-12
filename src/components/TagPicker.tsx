@@ -78,11 +78,12 @@ export default function TagPicker({
 
       {open && (
         <div className="grid sm:grid-cols-2 gap-3">
-          {patternTags.length > 0 && (
+          {/* patterns are linked by id now; a pattern name already on the entry stays removable */}
+          {patternTags.some(tag => tags.includes(tag)) && (
             <div className="flex flex-col gap-1.5 sm:col-span-2">
-              <span className="text-xs uppercase tracking-wide text-zinc-500">Patterns</span>
+              <span className="text-xs uppercase tracking-wide text-zinc-500">Patterns, as old tags</span>
               <div className="flex gap-1 flex-wrap">
-                {patternTags.map(tag => (
+                {patternTags.filter(tag => tags.includes(tag)).map(tag => (
                   <Chip key={tag} active={tags.includes(tag)} onClick={() => toggle(tag)}>
                     {tag}
                   </Chip>

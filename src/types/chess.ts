@@ -167,6 +167,13 @@ export interface ReviewedMistake {
    * had been written.
    */
   starred?: boolean
+  /**
+   * The patterns and studies this move is about, by id. Not tags: a tag is a word the
+   * Mistake database counts, and a link points at a document you wrote. Written only
+   * when non-empty.
+   */
+  patternIds?: string[]
+  studyIds?: string[]
   /** The engine's numbers when you reviewed it, so the entry survives a re-analysis. */
   cpBefore: number | null
   cpAfter: number | null

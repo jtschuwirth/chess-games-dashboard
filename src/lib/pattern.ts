@@ -585,10 +585,14 @@ export function patternTags(patterns: PatternRecord[]): string[] {
  */
 export function gamesTagged(games: GameRecord[], pattern: PatternRecord): GameRecord[] {
   const tag = patternTag(pattern)
-  if (tag.length === 0) return []
 
+  // linked by id now; a name written as a tag on an older review still counts
   return games.filter(game =>
-    trainableMistakes(game.review).some(mistake => mistake.tags.includes(tag)),
+    trainableMistakes(game.review).some(
+      mistake =>
+        (mistake.patternIds ?? []).includes(pattern.id) ||
+        (tag.length > 0 && mistake.tags.includes(tag)),
+    ),
   )
 }
 

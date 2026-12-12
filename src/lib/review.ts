@@ -239,9 +239,15 @@ export function isStarOnly(mistake: ReviewedMistake): boolean {
     !mistake.cause.trim() &&
     !mistake.signal.trim() &&
     mistake.tags.length === 0 &&
+    linksOf(mistake) === 0 &&
     betterMovesOf(mistake).length === 0 &&
     repeatsOf(mistake).length === 0
   )
+}
+
+/** How many patterns and studies an entry links to. */
+export function linksOf(mistake: ReviewedMistake): number {
+  return (mistake.patternIds?.length ?? 0) + (mistake.studyIds?.length ?? 0)
 }
 
 /** The entries that are a write-up, star-only ones left out. */
@@ -526,10 +532,10 @@ export function candidateMoves(analysis: StoredAnalysis | undefined): MistakeCan
  */
 export function missingFrom(mistake: ReviewedMistake): string | null {
   if (mistake.unreasonable || isStarOnly(mistake)) return null
-  // tags and nothing written is a complete entry too: filing a move needs no essay
+  // tags or links and nothing written is a complete entry too: filing a move needs no essay
   const written =
     mistake.intent?.trim() || mistake.cause.trim() || mistake.signal.trim() || betterMovesOf(mistake).length > 0
-  if (!written && mistake.tags.length > 0) return null
+  if (!written && (mistake.tags.length > 0 || linksOf(mistake) > 0)) return null
   if (mistake.cause.trim().length === 0) return 'say why it is a mistake'
   if (mistake.tags.length === 0) return 'add at least one tag'
   return null
