@@ -5,7 +5,6 @@ import MoveNoteCard, { type NoteDraft } from '@/components/MoveNoteCard'
 import ProposedMoves, {
   EMPTY_ROW,
   type ProposedRow,
-  type Verdict,
 } from '@/components/ProposedMoves'
 import StarToggle from '@/components/StarToggle'
 import EntryQuestions from '@/components/EntryQuestions'
@@ -13,7 +12,7 @@ import MoveLinks from '@/components/MoveLinks'
 import TagPicker from '@/components/TagPicker'
 import { lineTokens, parseLine, playMove, plyLabel, sanFromUci, type Ply } from '@/lib/board'
 import { THINK_INK, formatDuration, longestThinks, type LongThink } from '@/lib/clocks'
-import { ENGINE_DEPTH, classifyMove } from '@/lib/analysis'
+import { ENGINE_DEPTH } from '@/lib/analysis'
 import { analyzePosition, terminateEngine } from '@/lib/engine'
 import { queueBusy } from '@/lib/analysis-queue'
 import { deleteReview, saveReview } from '@/lib/firestore'
@@ -35,6 +34,7 @@ import {
   type RefutationMove,
 } from '@/lib/review'
 import { tagName, type TagGroup } from '@/lib/tags'
+import { useLineVerdicts } from '@/lib/use-line-verdicts'
 import type {
   GameRecord,
   GameReview,
@@ -43,9 +43,6 @@ import type {
   ProposedMove,
   ReviewedMistake,
 } from '@/types/chess'
-
-/** How long to sit still before spending engine time on what you are still typing. */
-const CHECK_DELAY = 700
 
 /** A note loaded from a saved review, in the shape the form edits. */
 function noteDraftFrom(note: MoveNote): NoteDraft {
@@ -253,8 +250,6 @@ export default function ReviewEditor({
   const [refutations, setRefutations] = useState<Record<number, RefutationMove[]>>({})
   const [walking, setWalking] = useState<number | null>(null)
   /** Keyed by `ply:san`, so a move retyped or proposed twice is only judged once. */
-  const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({})
-  const requested = useRef(new Set<string>())
 
   /**
    * Whether each entry's tag picker is open, held per entry rather than derived from
@@ -367,66 +362,7 @@ export default function ReviewEditor({
     ]
   }, [drafts, noteDrafts, plyByIndex, game.color])
 
-  /**
-   * Judges each alternative by the same rule as the move you played: evaluate the
-   * position before and the one your move leads to, at one depth so the two numbers
-   * are comparable, then classify the swing. An idea that answers a blunder with
-   * another blunder is worth knowing about before you write it down as the lesson.
-   *
-   * Debounced, because the list changes on every keystroke, and keyed so a move is
-   * only ever judged once — the engine caches positions by FEN on top of that.
-   */
-  useEffect(() => {
-    const pending = alternatives.filter(entry => !requested.current.has(entry.key))
-    if (pending.length === 0) return
-
-    let cancelled = false
-    const timer = setTimeout(async () => {
-      for (const entry of pending) {
-        if (cancelled) return
-        requested.current.add(entry.key)
-
-        try {
-          const before = await analyzePosition(entry.fenBefore, ENGINE_DEPTH)
-          const after = await analyzePosition(entry.fenAfter, ENGINE_DEPTH)
-          // superseded by a later keystroke: hand the move back so the next run takes it,
-          // or it sits on "checking…" forever having been marked as already requested
-          if (cancelled) {
-            requested.current.delete(entry.key)
-            return
-          }
-
-          // both readings come back in the frame of whoever plays the ply; everything
-          // downstream wants yours, so a move of theirs is flipped once, here
-          const cpBefore = fromMover(before.cp, entry.yours)
-          // scored for whoever is to move after the line, which is the other player
-          const cpAfter = fromMover(-after.cp, entry.yours)
-
-          setVerdicts(prev => ({
-            ...prev,
-            [entry.key]: {
-              cpBefore,
-              cpAfter,
-              // a fault is a judgement about the player who made the move
-              tag: entry.yours ? classifyMove(cpBefore, cpAfter, false) : null,
-            },
-          }))
-        } catch {
-          if (cancelled) {
-            requested.current.delete(entry.key)
-            return
-          }
-          // recorded rather than retried: a failing engine must not be asked again
-          setVerdicts(prev => ({ ...prev, [entry.key]: 'failed' }))
-        }
-      }
-    }, CHECK_DELAY)
-
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [alternatives])
+  const verdicts = useLineVerdicts(alternatives)
 
   /**
    * Every ply already spoken for: an entry of its own, somebody's repeat, or a note.

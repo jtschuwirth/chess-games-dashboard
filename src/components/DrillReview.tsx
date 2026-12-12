@@ -1,12 +1,14 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import StarToggle from '@/components/StarToggle'
 import EntryQuestions, { EntryLabel } from '@/components/EntryQuestions'
 import MoveLinks from '@/components/MoveLinks'
 import ProposedMoves, { EMPTY_ROW, type ProposedRow } from '@/components/ProposedMoves'
 import TagPicker from '@/components/TagPicker'
 import { parseLine } from '@/lib/board'
+import { lineSteps, verdictKey } from '@/lib/review'
+import { useLineVerdicts } from '@/lib/use-line-verdicts'
 import { saveReviewEntry } from '@/lib/firestore'
 import { betterMovesOf, isStarOnly, missingFrom, proposedHasContent } from '@/lib/review'
 import { tagName, type TagGroup } from '@/lib/tags'
@@ -117,6 +119,27 @@ export default function DrillReview({
   const [tagsOpen, setTagsOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  /*
+   * Every ply of every line, read by the engine the way the game view reads them: the
+   * first ply is yours, and the replies alternate. Only while the form is open.
+   */
+  const checks = useMemo(
+    () =>
+      open
+        ? draft.better.flatMap(row => {
+            const parsed = parseLine(fen, row.input)
+            return lineSteps(fen, parsed.line, parsed.fens).map((step, at) => ({
+              key: verdictKey(step.before, step.san),
+              fenBefore: step.before,
+              fenAfter: step.after,
+              yours: at % 2 === 0,
+            }))
+          })
+        : [],
+    [open, draft.better, fen],
+  )
+  const verdicts = useLineVerdicts(checks)
 
   const patch = (changes: Partial<Draft>) => setDraft(current => ({ ...current, ...changes }))
 
@@ -240,6 +263,7 @@ export default function DrillReview({
           rows={draft.better}
           fenBefore={fen}
           color={fen.split(' ')[1] === 'b' ? 'black' : 'white'}
+          verdicts={verdicts}
           onChange={better => patch({ better })}
           linePlaceholder="Nd5 Bxe7 Qxe7"
           whyPlaceholder="Holds f6 and keeps the h-file shut, so the queen has nothing to come to."
