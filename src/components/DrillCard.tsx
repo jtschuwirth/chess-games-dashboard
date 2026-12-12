@@ -21,12 +21,10 @@ import { formatLine, playMove, plyLabel, sanFromUci } from '@/lib/board'
 import { ENGINE_DEPTH, classifyMove } from '@/lib/analysis'
 import { analyzeLines, analyzePosition, bestOf, search, type Search } from '@/lib/engine'
 import {
-  betterMovesOf,
   firstMoveOf,
   formatEval,
   isFault,
   markColor,
-  playableMoves,
   refutationStep,
 } from '@/lib/review'
 import {
@@ -711,18 +709,6 @@ export default function DrillCardView({
   /** The engine's first choice where the card started, for the comparison below. */
   const startBest = sequence[0]?.best ?? answer?.best ?? null
 
-  /**
-   * What you have written about this move, as it stands **now** rather than as the deal
-   * found it — the write-up below can be edited from here, and a reveal still printing
-   * the version the queue was built from would be arguing with the form above it.
-   *
-   * Display only. What the card *judged* you against is `card.proposed`, taken when the
-   * deal was made, because a line added half way through a card must not change what the
-   * move you already played was worth.
-   */
-  const entry = review?.mistakes.find(mistake => mistake.ply === card.ply) ?? null
-  const writtenLines = entry ? playableMoves(betterMovesOf(entry)) : card.proposed
-
   return (
     <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3 text-xs">
@@ -1014,11 +1000,11 @@ export default function DrillCardView({
                   </>
                 )}
 
-                {writtenLines.length > 0 && (
+                {card.from === 'exercise' && card.proposed.length > 0 && (
                   <>
-                    <dt className={LABEL}>{card.from === 'exercise' ? 'Your solution' : 'Your review'}</dt>
+                    <dt className={LABEL}>Your solution</dt>
                     <dd className="flex flex-col gap-1 min-w-0">
-                      {writtenLines.map((move, index) => (
+                      {card.proposed.map((move, index) => (
                         <p key={index}>
                           <span className="font-mono text-emerald-400">{formatLine(card.ply, move.line)}</span>
                           {move.why && <span className="text-zinc-400"> — {move.why}</span>}

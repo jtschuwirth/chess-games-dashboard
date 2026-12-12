@@ -13,7 +13,6 @@ import {
   candidateMoves,
   formatEval,
   markColor,
-  missingFrom,
   lineSteps,
   moveNotesOf,
   noteHasContent,
@@ -387,15 +386,6 @@ export default function ReviewEditor({
     setDrafts(prev => prev.map(draft => (draft.ply === ply ? { ...draft, ...changes } : draft)))
   }
 
-
-
-  const problems = drafts
-    .map(draft => {
-      const missing = missingFrom(toMistake(draft))
-      return missing ? `${plyLabel(draft.ply, draft.san)}: ${missing}` : null
-    })
-    .filter((text): text is string => text !== null)
-
   /**
    * The rows of a card, in the shape they are stored in.
    *
@@ -426,10 +416,7 @@ export default function ReviewEditor({
   }
 
   /**
-   * A note you opened and left blank is dropped rather than refused. The mistake
-   * entries block the save because a half-written post-mortem is wrong; a note with
-   * nothing in it is just a note you decided against, and stopping the save over it
-   * would be the form arguing with you.
+   * A note you opened and left blank is dropped: it is just a note you decided against.
    */
   const writtenNotes = noteDrafts.map(toMoveNote).filter(noteHasContent)
 
@@ -478,7 +465,7 @@ export default function ReviewEditor({
   }
 
   async function save() {
-    if (problems.length > 0 || !saveable) return
+    if (!saveable) return
 
     setSaving(true)
     setError(null)
@@ -508,10 +495,9 @@ export default function ReviewEditor({
    *
    * A dot rather than the word, because on a review of three moves plus notes this is
    * something you scan for and "unsaved" five times over is a column of noise — the
-   * rule the exercise sheet's folded header already follows. It says why it cannot
-   * save rather than disappearing, which is the one thing a disabled control has to do.
+   * rule the exercise sheet's folded header already follows.
    */
-  function moveSave(ply: number, kind: 'mistake' | 'note', changed: boolean, blocked: string | null) {
+  function moveSave(ply: number, kind: 'mistake' | 'note', changed: boolean) {
     if (!changed) return null
 
     return (
@@ -520,8 +506,8 @@ export default function ReviewEditor({
         <SaveOne
           onSave={() => saveMove(ply, kind)}
           saving={savingPly === ply}
-          disabled={savingPly !== null || saving || blocked !== null}
-          title={blocked ?? 'Save this move, and leave the rest of the review as it is'}
+          disabled={savingPly !== null || saving}
+          title="Save this move, and leave the rest of the review as it is"
         />
       </span>
     )
@@ -538,8 +524,7 @@ export default function ReviewEditor({
    *
    * Everything else — the other moves, the game note, the plan of the whole review —
    * is taken from the baseline and left alone, so the rest of what is on screen stays
-   * a draft. It refuses a move the form would refuse: a half-written post-mortem is
-   * the one thing a save must not put on the server.
+   * a draft. Nothing on the move is required: it saves as much or as little as is there.
    */
   async function saveMove(ply: number, kind: 'mistake' | 'note') {
     if (savingPly !== null || saving) return
@@ -547,7 +532,6 @@ export default function ReviewEditor({
     const draft = kind === 'mistake' ? drafts.find(entry => entry.ply === ply) : null
     const note = kind === 'note' ? noteDrafts.find(entry => entry.ply === ply) : null
     if (!draft && !note) return
-    if (draft && missingFrom(toMistake(draft))) return
 
     setSavingPly(ply)
     setError(null)
@@ -793,7 +777,7 @@ export default function ReviewEditor({
               boardLine={lineOnBoard?.(draft.ply)}
               actions={
                 <>
-                  {moveSave(draft.ply, 'mistake', mistakeChanged(draft), missingFrom(toMistake(draft)))}
+                  {moveSave(draft.ply, 'mistake', mistakeChanged(draft))}
                   <button
                     type="button"
                     onClick={() => setDrafts(prev => prev.filter(entry => entry.ply !== draft.ply))}
@@ -877,7 +861,7 @@ export default function ReviewEditor({
               onToggleTags={() =>
                 setTagsOpen(prev => ({ ...prev, [draft.ply]: !(prev[draft.ply] ?? false) }))
               }
-              save={moveSave(draft.ply, 'note', noteChanged(draft), null)}
+              save={moveSave(draft.ply, 'note', noteChanged(draft))}
               onChange={changes => patchNote(draft.ply, changes)}
               onRemove={() => {
                 setNoteDrafts(prev => prev.filter(entry => entry.ply !== draft.ply))
@@ -913,20 +897,12 @@ export default function ReviewEditor({
         </div>
       </Group>
 
-      {problems.length > 0 && (
-        <ul className="text-xs text-amber-400 flex flex-col gap-0.5">
-          {problems.map(problem => (
-            <li key={problem}>{problem}</li>
-          ))}
-        </ul>
-      )}
-
       {error && <p className="text-sm text-red-400">{error}</p>}
 
       <div className="flex items-center gap-3 flex-wrap">
         <Button
           onClick={save}
-          disabled={saving || savingPly !== null || !saveable || problems.length > 0 || !dirty}
+          disabled={saving || savingPly !== null || !saveable || !dirty}
           size="md"
         >
           {saving ? 'Saving…' : dirty ? 'Save review' : 'Saved'}

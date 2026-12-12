@@ -29,8 +29,7 @@ import type {
  *
  * What stays is everything that made the cap bearable, and those are the parts that
  * were doing the work anyway: `repeats` still folds one idea missed four times into one
- * entry, `missingFrom` still refuses an entry with no cause and no tag, and the moves
- * offered are still the ones the engine marked. The count in the heading reads as a
+ * entry, and the moves offered are still the ones the engine marked. The count in the heading reads as a
  * count now rather than as a quota.
  */
 
@@ -227,13 +226,12 @@ export function noteHasContent(note: MoveNote): boolean {
  * it would inflate whatever tag happens to sit on it.
  */
 /**
- * A move starred and nothing else: a star says *meet this again* and needs no write-up,
- * so an entry carrying only that is complete. It is not a review — the game does not read
- * as looked at, and `from my reviews` does not deal it — only `from my starred moves` does.
+ * A move with nothing written on it, starred or not. It can be saved, since no field of an
+ * entry is required, but it is not a review: the game does not read as looked at and the
+ * drill does not count it as written up. A star on it still deals it as a starred move.
  */
-export function isStarOnly(mistake: ReviewedMistake): boolean {
+export function isBlank(mistake: ReviewedMistake): boolean {
   return (
-    mistake.starred === true &&
     !mistake.unreasonable &&
     !mistake.intent?.trim() &&
     !mistake.cause.trim() &&
@@ -250,9 +248,9 @@ export function linksOf(mistake: ReviewedMistake): number {
   return (mistake.patternIds?.length ?? 0) + (mistake.studyIds?.length ?? 0)
 }
 
-/** The entries that are a write-up, star-only ones left out. */
+/** The entries that are a write-up, blank ones left out. */
 export function writtenMistakes(review: GameReview | undefined): ReviewedMistake[] {
-  return (review?.mistakes ?? []).filter(mistake => !isStarOnly(mistake))
+  return (review?.mistakes ?? []).filter(mistake => !isBlank(mistake))
 }
 
 export function trainableMistakes(review: GameReview | undefined): ReviewedMistake[] {
@@ -523,22 +521,6 @@ export function candidateMoves(analysis: StoredAnalysis | undefined): MistakeCan
       cpLoss: move.cpLoss,
       tag: move.tag,
     }))
-}
-
-/**
- * What still has to be filled in. An unreasonable move needs nothing — that is the
- * point of the mark — but any other entry needs a cause and at least one tag, or it
- * adds a row to the database that says nothing.
- */
-export function missingFrom(mistake: ReviewedMistake): string | null {
-  if (mistake.unreasonable || isStarOnly(mistake)) return null
-  // tags or links and nothing written is a complete entry too: filing a move needs no essay
-  const written =
-    mistake.intent?.trim() || mistake.cause.trim() || mistake.signal.trim() || betterMovesOf(mistake).length > 0
-  if (!written && (mistake.tags.length > 0 || linksOf(mistake) > 0)) return null
-  if (mistake.cause.trim().length === 0) return 'say why it is a mistake'
-  if (mistake.tags.length === 0) return 'add at least one tag'
-  return null
 }
 
 /**

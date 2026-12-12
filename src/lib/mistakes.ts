@@ -16,7 +16,7 @@ import { THINK_BANDS, thinkBandOf } from './accuracy'
 import { gamePhases, thinkPerPly, type GamePhase } from './clocks'
 import { breadthOf, standingOf, verdictsOf } from './verdict'
 import { BREADTHS, STANDINGS, type Breadth, type Standing } from './bands'
-import { isFault, isStarOnly, markBadge, moveNotesOf, repeatsOf } from './review'
+import { isBlank, isFault, markBadge, moveNotesOf, repeatsOf } from './review'
 import { ARCS, arcOf, shapeOf, type Arc } from './shape'
 import { SEVERITIES, settings, type AnalysisSettings } from './settings'
 import { SEVERITY_MARK } from './bands'
@@ -143,7 +143,7 @@ export function gameFacts(game: GameRecord, config: AnalysisSettings = settings(
       stood: cpBefore === null ? null : standingOf(cpBefore, config),
       breadth: reading ? breadthOf(reading.holds, reading.looked) : null,
       arc,
-      reviewed: Boolean(entry && !isStarOnly(entry)),
+      reviewed: Boolean(entry && !isBlank(entry)),
       starred: entry?.starred === true,
       hard: entry?.unreasonable === true,
       tags: [...new Set([...(entry?.tags ?? []), ...(noteTags.get(ply) ?? [])])],

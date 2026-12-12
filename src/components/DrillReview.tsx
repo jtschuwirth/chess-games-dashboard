@@ -6,11 +6,12 @@ import StarToggle from '@/components/StarToggle'
 import { parseLine, playMove } from '@/lib/board'
 import { saveReviewEntry } from '@/lib/firestore'
 import {
+  betterMovesOf,
   candidateMoves,
-  isStarOnly,
+  isBlank,
   lineSteps,
-  missingFrom,
   moveNotesOf,
+  proposedText,
   repeatsOf,
   verdictKey,
 } from '@/lib/review'
@@ -146,10 +147,8 @@ export default function DrillReview({
     }
   }
 
-  const blocked = missingFrom(toEntry(draft))
-
   async function save() {
-    if (blocked || saving) return
+    if (saving) return
     if (await write(toEntry(draft))) setOpen(false)
   }
 
@@ -157,7 +156,7 @@ export default function DrillReview({
    * The star writes on the press, like a sheet's, and needs nothing else written.
    *
    * It is a field on an entry, so on a move with none it writes an entry carrying the star
-   * alone (`isStarOnly`), and taking the star off such an entry removes it rather than
+   * alone, and taking the star off such an entry removes it rather than
    * leaving an empty write-up behind.
    */
   async function star() {
@@ -166,7 +165,7 @@ export default function DrillReview({
       await write(toEntry({ ...blankEntry({ ply, san, moveNumber }, cpBefore, cpAfter), starred: true }))
       return
     }
-    if (isStarOnly(entry)) {
+    if (entry.starred && isBlank(entry)) {
       await write(null)
       return
     }
@@ -226,13 +225,9 @@ export default function DrillReview({
           <Button
             busy={saving}
             onClick={save}
-            disabled={saving || blocked !== null}
-            title={blocked ?? undefined}
           >
             Save this move
           </Button>
-          {/* the refusal is said rather than hidden, so the button is not merely dead */}
-          {blocked && <span className="text-xs text-zinc-600">{blocked}</span>}
           <button
             onClick={() => {
               setDraft(fresh())
@@ -258,8 +253,8 @@ export default function DrillReview({
     )
   }
 
-  // a star alone is not a write-up, so the move still offers to be written up
-  const written = entry !== null && !isStarOnly(entry)
+  // a blank entry is not a write-up, so the move still offers to be written up
+  const written = entry !== null && !isBlank(entry)
 
   return (
     <div className="flex flex-col gap-2 border-t border-zinc-800 pt-3">
@@ -280,6 +275,12 @@ export default function DrillReview({
               <span className="text-zinc-600">What I could have seen:</span> {entry.signal}
             </p>
           )}
+          {betterMovesOf(entry).map((move, at) => (
+            <p key={at} className="text-zinc-400">
+              <span className="text-zinc-600">{move.rejected ? 'Ruled out:' : 'Would play:'}</span>{' '}
+              <span className="font-mono text-zinc-300">{proposedText(move)}</span> {move.why}
+            </p>
+          ))}
           {entry.tags.length > 0 && (
             <div className="flex gap-1.5 flex-wrap pt-0.5">
               {entry.tags.map(tag => (

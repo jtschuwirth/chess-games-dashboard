@@ -947,9 +947,8 @@ src/
   against is a review of fifteen entries, and nobody writes one of those by accident.
 
   Everything that made the cap bearable stays, and those were the parts doing the work:
-  `repeats` folds one idea missed four times into one entry, `missingFrom` refuses an
-  entry with no cause and no tag, and the moves offered are still the ones the engine
-  marked. The heading counts rather than rations — `6 moves`, not `3 of 3` — and the
+  `repeats` folds one idea missed four times into one entry, and the moves offered
+  are still the ones the engine marked. The heading counts rather than rations — `6 moves`, not `3 of 3` — and the
   Notes group's line lost the words *no cap*, which only meant anything while the group
   above it had one. Proposed moves are validated against the position with chess.js and only the legal
   ones are stored, since the point is a move you could actually have played. Each proposed move
@@ -960,7 +959,7 @@ src/
   sentence four times and count the tag four times — letting one bad evening outweigh a
   month. An entry carries `repeats`: other marked moves it also speaks for. They hold the
   move and nothing else, because the parent's cause, tags and alternatives are already
-  theirs, and `missingFrom` asks them for nothing. It counted *entries* while there was a
+  theirs. It counted *entries* while there was a
   cap, which is why one explanation covering four moves never cost four of three; now
   that the cap is gone what it buys is the tag count, where the parent is counted once
   however many moves it speaks for — so one bad evening cannot outweigh a month. A ply
@@ -973,10 +972,15 @@ src/
   any, since an `undefined` field rejects the whole document.
 - **The first question is what you were trying to do, and it came last.** Without it a review
   records that a move was bad and never records the thinking that produced it, which is the part
-  that repeats — the same faulty idea reaches for a different move next game. `intent` is
-  optional in the type and in `missingFrom`, because reviews were written before it existed and
-  they are not wrong for lacking it; an entry still needs a cause and a tag, and nothing else
-  changed. Old entries open with the field blank.
+  that repeats — the same faulty idea reaches for a different move next game. Old entries open
+  with the field blank.
+- **No field of a review is required.** An entry used to need a cause and at least one tag,
+  on the reasoning that a half-written post-mortem adds a row that says nothing. In use the
+  refusal cost the half that *was* written: a line worth keeping could not be saved without
+  an essay and a tag beside it. So an entry saves as it is — a line alone, a tag alone, one
+  sentence — on the game view, in the drill and in the mistakes dialog. What an empty one
+  must not do is count: `isBlank` is an entry with nothing written on it, and
+  `writtenMistakes` leaves it out, so saving one does not make the game read as reviewed.
 - **The labels are first person and the hints are not.** The questions are the ones you ask
   yourself, so they read "Why did I play it?"; the hint under each is a noun phrase rather than
   the form addressing you as "you", because a question in one voice answered by a prompt in
@@ -1108,9 +1112,7 @@ src/
   `saveMove` writes it with this one move put into it, so every other edit on the device
   stays a draft.
 
-  It **refuses what the form refuses**: a half-written post-mortem is the one thing a
-  save must not put on the server, so the button says `add at least one tag` rather than
-  disappearing. A note with nothing in it counts as unsaved only when the server is
+  A note with nothing in it counts as unsaved only when the server is
   holding one, or an empty card would ask to be written for ever.
 
   `dirty` became **derived** in the same move, and had to. The hand-held flag could only
@@ -1549,20 +1551,15 @@ src/
   **A star needs no write-up.** It is a field on an entry, and it used to appear only once
   something was written — so marking a position worth meeting again cost the four
   questions and a tag. A move starred with nothing else on it is an entry of its own
-  (`isStarOnly`), and `missingFrom` lets it through. It is **not a review**:
+  and `isBlank`, so it is **not a review**:
   `writtenMistakes` leaves it out of `hasReview`, the move list's reviewed marks and the
   `from my reviews` deal, so starring a move does not make a game read as looked at or
   take it off the review queue. In the drill the star sits beside *Write this one up* and
   saves on the press; taking it off a star-only entry removes the entry rather than
-  leaving an empty one. In the review form, the star on an entry with nothing else written
-  is enough for Save.
+  leaving an empty one.
 
-  **Tags need no write-up either.** An entry carrying tags and nothing written — no
-  intent, cause, signal or line — saves as it is: filing a move under `fork` is a
-  judgement in its own right, and the cause was only ever required so a written entry
-  would say why. Unlike a star it **is** a review: the tags are what the Mistake database
-  counts and the moves filter narrows by, so a tagged move reads as looked at. Once
-  anything is written beside the tags, the cause is asked for again.
+  **Tags alone are a review**, unlike a star: they are what the Mistake database counts
+  and the moves filter narrows by, so a tagged move reads as looked at.
 
 - **What is written is laid over the games, never into them.** Writing a review back into
   the page's `games` would rebuild the deal: a write-up is what puts a position in the
@@ -1596,8 +1593,7 @@ src/
   stored and then left out of everything that counts: `trainableMistakes` drops it, so it reaches neither the tag
   table nor the tag filter, and `buildDrillCards` subtracts it in *both* modes — the engine still
   flags the move, so drilling `all` would otherwise hand it straight back. Those two using the same rule is what makes a row in the table and
-  the games behind it the same set. A move marked this way needs no answers; everything else
-  needs a cause and at least one tag, or it adds a row that says nothing.
+  the games behind it the same set.
 - **A move links to patterns and studies by id, not by tag.** A tag is a word the
   Mistake database counts; a pattern or a study is a document you wrote, and a name used
   as a tag broke the moment it was renamed. So an entry carries `patternIds` and
