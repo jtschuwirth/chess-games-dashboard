@@ -52,7 +52,7 @@ describe('the moves filter, asked of the drill', () => {
   })
 
   it('travels in the path, and drops what no row holds', () => {
-    const filter = { ...NO_MISTAKE_FILTER, starred: 'no' as const, pieces: ['q' as const], phases: ['51+'], tags: ['hung a piece', '-'] }
+    const filter = { ...NO_MISTAKE_FILTER, starred: 'no' as const, pieces: ['q' as const], phases: ['51+', '12-20'], tags: ['hung a piece', '-'] }
     const query = new URLSearchParams({ ...writeMoveFilter(filter), piece: 'q,z', phase: '11-15' })
     expect(readMoveFilter(new URLSearchParams(query.toString()))).toEqual(filter)
   })

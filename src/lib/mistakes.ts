@@ -459,7 +459,7 @@ export function writeMoveFilter(filter: MistakeFilter): Record<string, string> {
 }
 
 /** The mirror, dropping any value the vocabulary does not hold — see `readSource`. */
-export function readMoveFilter(params: URLSearchParams, config = settings()): MistakeFilter {
+export function readMoveFilter(params: URLSearchParams): MistakeFilter {
   const list = (key: string) => (params.get(key) ?? '').split(',').filter(Boolean)
   const known = <T extends string>(key: string, values: readonly T[]) =>
     list(key).filter((value): value is T => (values as readonly string[]).includes(value))
@@ -472,7 +472,9 @@ export function readMoveFilter(params: URLSearchParams, config = settings()): Mi
     // a mark is whatever the account shows, which is a setting rather than a fixed list
     marks: list('mark').filter(value => value === '??' || value === '?' || value === '?!'),
     pieces: known('piece', PIECES),
-    phases: known('played', gamePhases(config).map(phase => phase.label)),
+    // by shape, not against the phases in force: this is read at mount, before the
+    // account's own phases have loaded, and checking then dropped every custom label
+    phases: list('played').filter(value => /^\d+(-\d+|\+)$/.test(value)),
     think: known('think', THINK_LABELS),
     squares: list('square').filter(value => /^[a-h][1-8]$/.test(value)),
     stood: known('stood', STOOD_IN),

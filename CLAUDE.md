@@ -675,6 +675,12 @@ src/
   `lib/mistakes.ts` reads once per game; a marked row and a drill card carry the same
   facts, so `matchesMistake` answers for both.
 
+  **Both pages keep the moves rows in the address**, beside the games filters, through
+  `writeMoveFilter` / `readMoveFilter`, so a reload restores the whole panel. The mistakes
+  page used to keep them only in state. A phase is read **by its shape** (`11-15`, `51+`)
+  rather than against the phases in force, because the address is read at mount, before
+  the account's settings have loaded — checking then dropped every custom phase.
+
   **The tags are behind More filters.** A Tags row lists the tags the moves' write-ups
   carry, most used first, and **no tag** last (`NO_TAG`): a move passes when it carries
   any tag picked, or none when *no tag* is. It is folded under the same `MoreFilters`

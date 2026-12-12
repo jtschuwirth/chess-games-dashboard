@@ -32,7 +32,9 @@ import {
   matchesMistake,
   mistakeRows,
   readCount,
+  readMoveFilter,
   toggleIn,
+  writeMoveFilter,
   type MistakeFilter,
 } from '@/lib/mistakes'
 import { buildOpeningTree, findPath, flattenTree } from '@/lib/opening'
@@ -120,7 +122,9 @@ function MistakesBody({ userId }: { userId: string }) {
   const [patterns, setPatterns] = useState<PatternRecord[]>([])
   const [filters, setFilters] = useState<Filters>(() => readFilters(searchParams))
   /** The four this page adds. They are not in the query string the game view reads. */
-  const [mistakeFilter, setMistakeFilter] = useState<MistakeFilter>(NO_MISTAKE_FILTER)
+  const [mistakeFilter, setMistakeFilter] = useState<MistakeFilter>(() =>
+    readMoveFilter(new URLSearchParams(searchParams.toString())),
+  )
   const [limit, setLimit] = useState(PAGE_SIZE)
   /** The tag vocabulary, which the write-up form offers. */
   const [vocabulary, setVocabulary] = useState<TagGroup[]>([])
@@ -131,8 +135,12 @@ function MistakesBody({ userId }: { userId: string }) {
 
   /** The same mirror the games dashboard keeps, so a link restores the same slice. */
   useEffect(() => {
-    window.history.replaceState(null, '', window.location.pathname + writeFilters(filters))
-  }, [filters])
+    // the moves rows beside the games', so a reload keeps both
+    const query = new URLSearchParams(writeFilters(filters).replace(/^\?/, ''))
+    Object.entries(writeMoveFilter(mistakeFilter)).forEach(([key, value]) => query.set(key, value))
+    const text = query.toString()
+    window.history.replaceState(null, '', window.location.pathname + (text ? `?${text}` : ''))
+  }, [filters, mistakeFilter])
 
   const patch = useCallback((changes: Partial<Filters>) => {
     setFilters(prev => ({ ...prev, ...changes }))
