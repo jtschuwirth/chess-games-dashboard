@@ -77,12 +77,9 @@ function OpeningsBody({ userId }: { userId: string }) {
    * How many games each line covers, so the list answers "where are my games" without
    * opening every study. The dashboard's own rule, so the two can never disagree.
    *
-   * The cost here is the replay inside `positionKeyMap`, not the matching: a thousand
-   * games through chess.js, a FEN per ply. Rewriting the matching to walk each game
-   * once instead of asking each node about each game was measured against this on the
-   * real data — identical counts on all 65 lines, and 20% *slower*. So the simple
-   * version stays, and what makes the page usable is that the lines no longer wait
-   * for the games at all.
+   * Rewriting the matching to walk each game once instead of asking each node about
+   * each game was measured against this on the real data — identical counts, and 20%
+   * *slower*. So the simple version stays, and the lines do not wait for the games.
    */
   const counts = useMemo(() => {
     const keys = positionKeyMap(games)

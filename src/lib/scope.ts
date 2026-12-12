@@ -12,10 +12,8 @@ import {
 import type { GameRecord } from '@/types/chess'
 
 /**
- * Each game's replay, kept for the life of the tab. A replay is chess.js playing up to
- * sixty moves, and over the whole collection that measured 6.4 seconds for 1,794 games —
- * paid again by every page that counts games, on every visit, with the screen frozen. A
- * game's moves almost never change, so the first page pays and the rest read this; the
+ * Each game's replay, kept for the life of the tab, so every page that counts games
+ * after the first reads it instead of replaying the collection. A game's moves almost never change, so the first page pays and the rest read this; the
  * moves are part of the key, so a game whose moves were corrected is replayed again.
  */
 const replays = new Map<string, { moves: string; keys: GameKeys }>()
@@ -31,8 +29,11 @@ export interface PositionKeys {
  */
 export function positionKeyMap(games: GameRecord[]): PositionKeys {
   const byId = new Map(games.map(game => [game.id, game] as const))
+  const asked = new Map<string, GameKeys>()
   return {
     get(id) {
+      const known = asked.get(id)
+      if (known) return known
       const game = byId.get(id)
       if (!game) return undefined
       const moves = game.moves.join(' ')
@@ -41,6 +42,7 @@ export function positionKeyMap(games: GameRecord[]): PositionKeys {
         hit = { moves, keys: gamePositionKeys(game.moves) }
         replays.set(id, hit)
       }
+      asked.set(id, hit.keys)
       return hit.keys
     },
   }

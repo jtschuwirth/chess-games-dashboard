@@ -277,6 +277,7 @@ src/
 │   ├── auth.ts                 # signInWithGoogle / signOut
 │   ├── firestore.ts            # profile, games, openings CRUD
 │   ├── sync.ts                 # client calls to the provider routes
+│   ├── fast-replay.ts          # a stored game's positions without chess.js, for matching
 │   ├── opening.ts              # position keys, opening parsing, matching
 │   ├── study.ts                # a write-up's body: the ideas, the links, the sections
 │   ├── studies.ts              # the study document: tags, the links, the panels
@@ -1959,8 +1960,18 @@ src/
 
   **And a game is only replayed when something asks for its positions.** `positionKeyMap`
   returns a lookup rather than a filled map, and `scopeGames` does not ask at *All games*,
-  so Learn and Mistakes open without replaying anything. Picking an opening still pays for
+  so Learn and Mistakes open without replaying anything. Picking an opening pays for
   the games the other filters left, once per tab.
+
+  **The replay itself does not use chess.js.** chess.js generates every legal move to read
+  one move of notation, which was 5 to 9 seconds over the collection and the whole of the
+  wait on the dashboard and Openings. `fastPositionKeys` in `lib/fast-replay.ts` relies on
+  a stored game already being legal, so it only has to find *which* piece moved, and the
+  same work takes about 0.2 seconds. Anything it cannot read for certain returns null and
+  `chessPositionKeys` answers instead. It agreed with chess.js on all 120,609 positions of
+  1,794 games and 92,638 of random ones; a test keeps the two against each other. It is for
+  position keys only — a board, a pasted PGN and anything a person typed still go through
+  chess.js, which is what checks legality.
 
 - **The studies pages answer from the device and then from the server.** Reading fresh
   was right about correctness and cost a round trip per collection on every page: half a

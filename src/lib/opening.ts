@@ -1,4 +1,5 @@
 import { Chess } from 'chess.js'
+import { fastPositionKeys } from './fast-replay'
 import { normalizeStudy } from './study'
 import {
   COLOR_LABEL,
@@ -64,20 +65,25 @@ export function parseOpening(pgn: string): ParsedOpening {
 export type GameKeys = Map<string, number>
 
 export function gamePositionKeys(moves: string[], limitPly: number = MAX_OPENING_PLY): GameKeys {
-  const chess = new Chess()
   const keys: GameKeys = new Map()
-  const end = Math.min(moves.length, limitPly)
+  for (const [i, key] of (fastPositionKeys(moves, limitPly) ?? chessPositionKeys(moves, limitPly)).entries()) {
+    if (!keys.has(key)) keys.set(key, i + 1)
+  }
+  return keys
+}
 
-  for (let i = 0; i < end; i++) {
+/** The same list from chess.js: slower, and the answer for a move the fast one cannot read. */
+export function chessPositionKeys(moves: string[], limitPly: number): string[] {
+  const chess = new Chess()
+  const keys: string[] = []
+  for (const san of moves.slice(0, limitPly)) {
     try {
-      chess.move(moves[i])
+      chess.move(san)
     } catch {
       break // corrupt move list — keep whatever we replayed successfully
     }
-    const key = positionKey(chess.fen())
-    if (!keys.has(key)) keys.set(key, i + 1)
+    keys.push(positionKey(chess.fen()))
   }
-
   return keys
 }
 
