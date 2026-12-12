@@ -167,24 +167,6 @@ export function fromMover(cp: number, yours: boolean): number {
   return yours ? cp : -cp
 }
 
-/* ------------------------------------------------- why it was a mistake */
-
-/**
- * One ply of the engine's answer to the move you played.
- *
- * Kept with the position it was played from, so the walk can carry on from wherever it
- * has got to without replaying anything, and with its evaluation in **your** frame like
- * every other number stored or shown here.
- */
-export interface RefutationMove {
-  san: string
-  before: string
-  after: string
-  cp: number
-  /** Whose ply it is, which alternates and decides the sign. */
-  yours: boolean
-}
-
 /**
  * How many plies the next press reveals.
  *

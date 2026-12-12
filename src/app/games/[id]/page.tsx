@@ -3,10 +3,10 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
-import Board from '@/components/Board'
+import { AnalysedBoard, AnalysisSettingsButton } from '@/components/BoardAnalysis'
 import StepIcon from '@/components/StepIcon'
 import MoveList from '@/components/MoveList'
-import { branchSources, gameTree, type BranchSource } from '@/lib/game-tree'
+import { branchLine, branchSources, gameTree, type BranchSource } from '@/lib/game-tree'
 import {
   emptyTree,
   fenAt,
@@ -173,6 +173,8 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
   const [movedSans, setMovedSans] = useState<string[] | null>(null)
   /** A move double-clicked in the list, for the review to ask what to write about it. */
   const [asked, setAsked] = useState<number | null>(null)
+  /** A variation double-clicked there, waiting to be told which kind of line it is. */
+  const [askedLine, setAskedLine] = useState<{ ply: number; line: string[] } | null>(null)
   const [flipped, setFlipped] = useState(false)
   /**
    * The tree as you have edited it, against the game it was built from.
@@ -406,26 +408,6 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
   const theirs = useMemo(
     () => new Map(game ? opponentMoves(game).map(move => [move.ply, move]) : []),
     [game],
-  )
-
-  /**
-   * The line the board is standing on, counted from a move of the game.
-   *
-   * Empty unless the board is out on a branch from exactly that move — so an entry
-   * only offers to take a line that is actually an alternative to its own move. The
-   * branch is already in the tree, because playing it there is what put it there;
-   * this just reads the SANs back out of the path.
-   */
-  const lineOnBoard = useCallback(
-    (ply: number): string[] => {
-      const at = mainPath(moveTree, ply)
-      if (path.length <= at.length) return []
-      if (!at.every((id, index) => path[index] === id)) return []
-      return nodesAlong(moveTree, path)
-        .slice(at.length)
-        .map(node => node.san)
-    },
-    [moveTree, path],
   )
 
   /** The next move along the line you are standing on, which is what `›` follows. */
@@ -744,7 +726,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
             entered is the same gesture as entering it, and only the first move that
             differs makes a branch.
           */}
-          <Board
+          <AnalysedBoard
             fen={fen}
             orientation={orientation}
             highlight={standing ? [standing.from, standing.to] : []}
@@ -819,6 +801,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
             <NavButton onClick={() => setFlipped(value => !value)} title="Flip the board">
               <StepIcon name="flip" />
             </NavButton>
+            <AnalysisSettingsButton />
           </div>
 
           <div className="text-xs text-zinc-600 flex gap-3 flex-wrap items-center">
@@ -904,6 +887,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
             onBranch={!onLine}
             onPick={index => setMoved(mainPath(moveTree, index + 1))}
             onOpen={setAsked}
+            onOpenLine={at => setAskedLine(branchLine(moveTree, at, replay.plies.length))}
             tags={engineTags}
             reviewed={reviewed}
             secondsByPly={spentByPly}
@@ -931,10 +915,11 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
           tagGroups={vocabulary}
           patternTags={patternTagList}
           onShowPly={ply => setMoved(mainPath(moveTree, ply + 1))}
-          lineOnBoard={lineOnBoard}
           onSaved={applyReview}
           asked={asked}
           onAsked={setAsked}
+          askedLine={askedLine}
+          onAskedLine={setAskedLine}
         />
       </div>
     </>

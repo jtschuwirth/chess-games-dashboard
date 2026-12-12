@@ -25,6 +25,7 @@ export default function MoveList({
   onBranch,
   onPick,
   onOpen,
+  onOpenLine,
   tags,
   reviewed,
   secondsByPly,
@@ -43,6 +44,8 @@ export default function MoveList({
   onPick: (index: number) => void
   /** A move double-clicked: what to write about it. */
   onOpen?: (index: number) => void
+  /** A move of a variation double-clicked: its line can go into the review. */
+  onOpenLine?: (path: Path) => void
   /** Engine mark per ply, for your moves only. */
   tags: Map<number, string>
   /** Plies that appear in your review. */
@@ -193,6 +196,7 @@ export default function MoveList({
                     numberNext
                     path={path}
                     onPath={onPath}
+                    onOpen={onOpenLine}
                     styleOf={styleOf}
                   />
                 </div>

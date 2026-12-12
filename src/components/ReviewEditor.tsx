@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import MoveNoteCard, { type NoteDraft } from '@/components/MoveNoteCard'
 import { EMPTY_ROW, type ProposedRow } from '@/components/ProposedMoves'
-import MistakeEntryCard, { entryDraft, entryOf, toProposed, type EntryDraft } from '@/components/MistakeEntryCard'
+import AddLineDialog from '@/components/AddLineDialog'
+import MistakeEntryCard, { blankEntry, entryDraft, entryOf, toProposed, type EntryDraft } from '@/components/MistakeEntryCard'
 import { parseLine, plyLabel, type Ply } from '@/lib/board'
 import { THINK_INK, formatDuration, longestThinks, type LongThink } from '@/lib/clocks'
 import { terminateEngine } from '@/lib/engine'
@@ -18,6 +19,7 @@ import {
   noteHasContent,
   proposedText,
   verdictKey,
+  withLine,
 } from '@/lib/review'
 import { type TagGroup } from '@/lib/tags'
 import { useLineVerdicts } from '@/lib/use-line-verdicts'
@@ -49,6 +51,15 @@ function noteDraftFrom(note: MoveNote): NoteDraft {
     cpBefore: note.cpBefore,
     cpAfter: note.cpAfter,
   }
+}
+
+/** A fresh note on a move, with one empty line row to write in. */
+function blankNote(
+  move: { ply: number; san: string; moveNumber: number },
+  cpBefore: number | null,
+  cpAfter: number | null,
+): NoteDraft {
+  return { ...move, note: '', tags: [], lines: [EMPTY_ROW], cpBefore, cpAfter }
 }
 
 type Draft = EntryDraft
@@ -109,10 +120,11 @@ export default function ReviewEditor({
   tagGroups,
   patternTags,
   onShowPly,
-  lineOnBoard,
   onSaved,
   asked = null,
   onAsked,
+  askedLine = null,
+  onAskedLine,
 }: {
   userId: string
   game: GameRecord
@@ -126,16 +138,13 @@ export default function ReviewEditor({
   patternTags: string[]
   /** Puts the board on a move, so an entry and the position stay together. */
   onShowPly: (ply: number) => void
-  /**
-   * The line the board is standing on, counted from a given move — empty unless it is
-   * out on a branch from exactly there. What lets an entry take a line you have
-   * played out rather than asking you to read it off and type it back.
-   */
-  lineOnBoard?: (ply: number) => string[]
   onSaved: (review: GameReview | null) => void
   /** A move double-clicked in the move list: what to write about it is asked in a dialog. */
   asked?: number | null
   onAsked?: (ply: number | null) => void
+  /** A variation double-clicked there, and the move of the game it is an alternative to. */
+  askedLine?: { ply: number; line: string[] } | null
+  onAskedLine?: (line: { ply: number; line: string[] } | null) => void
 }) {
   const [drafts, setDrafts] = useState<Draft[]>(() =>
     (game.review?.mistakes ?? []).map(draftFrom),
@@ -321,23 +330,7 @@ export default function ReviewEditor({
     setDrafts(prev =>
       [
         ...prev,
-        {
-          ply,
-          san: move.san,
-          moveNumber: move.moveNumber,
-          repeats: [],
-          intent: '',
-          cause: '',
-          signal: '',
-          better: [EMPTY_ROW],
-          tags: [],
-          unreasonable: false,
-          starred: false,
-          patternIds: [],
-          studyIds: [],
-          cpBefore,
-          cpAfter,
-        },
+        blankEntry({ ply, san: move.san, moveNumber: move.moveNumber }, cpBefore, cpAfter),
       ].sort((a, b) => a.ply - b.ply),
     )
     setTagsOpen(prev => ({ ...prev, [ply]: true }))
@@ -356,16 +349,7 @@ export default function ReviewEditor({
     setNoteDrafts(prev =>
       [
         ...prev,
-        {
-          ply,
-          san: move.san,
-          moveNumber: move.moveNumber,
-          note: '',
-          tags: [],
-          lines: [EMPTY_ROW],
-          cpBefore,
-          cpAfter,
-        },
+        blankNote({ ply, san: move.san, moveNumber: move.moveNumber }, cpBefore, cpAfter),
       ].sort((a, b) => a.ply - b.ply),
     )
     setTagsOpen(prev => ({ ...prev, [ply]: false }))
@@ -528,8 +512,10 @@ export default function ReviewEditor({
 
     const draft = kind === 'mistake' ? drafts.find(entry => entry.ply === ply) : null
     const note = kind === 'note' ? noteDrafts.find(entry => entry.ply === ply) : null
-    if (!draft && !note) return
+    if (draft || note) await writeMove(ply, draft ?? null, note ?? null)
+  }
 
+  async function writeMove(ply: number, draft: Draft | null, note: NoteDraft | null) {
     setSavingPly(ply)
     setError(null)
     try {
@@ -548,6 +534,41 @@ export default function ReviewEditor({
     } finally {
       setSavingPly(null)
     }
+  }
+
+  /**
+   * A line off the board, written on the move it replaces and saved with that move.
+   *
+   * Your move with nothing on it starts a write-up and theirs starts a note, since only
+   * your own moves are taken apart. It neither scrolls nor moves the board: you are out
+   * on a variation, and the next thing is usually another line. So it saves on the press,
+   * as the card that would say it is unsaved is off the screen.
+   */
+  async function addLine(line: string, rejected: boolean) {
+    const move = askedLine && plyByIndex.get(askedLine.ply)
+    if (!move) return
+    const ply = move.index
+    const at = { ply, san: move.san, moveNumber: move.moveNumber }
+    const analysed = game.analysis?.moves.find(entry => entry.ply === ply)
+    const before = analysed?.cpBefore ?? null
+    const after = analysed?.cpAfter ?? null
+
+    const note = noteDrafts.find(entry => entry.ply === ply)
+    const draft = drafts.find(entry => entry.ply === ply)
+    let nextDraft: Draft | null = null
+    let nextNote: NoteDraft | null = null
+    if (draft || (!note && move.color === game.color)) {
+      const from = draft ?? blankEntry(at, before, after)
+      nextDraft = { ...from, better: withLine(from.better, line, rejected) }
+      setDrafts(withEntry(drafts, nextDraft, ply))
+    } else {
+      const from = note ?? blankNote(at, before, after)
+      nextNote = { ...from, lines: withLine(from.lines, line, rejected) }
+      setNoteDrafts(withEntry(noteDrafts, nextNote, ply))
+    }
+    // another save is running: the row is on the card, which says it is unsaved
+    if (savingPly !== null || saving) return
+    await writeMove(ply, nextDraft, nextNote)
   }
 
   async function clear() {
@@ -572,6 +593,10 @@ export default function ReviewEditor({
   const askedNote = asked !== null && noteDrafts.some(draft => draft.ply === asked)
   // claimed as a repeat of another entry, which is the one way to be taken with no card
   const askedRepeat = asked !== null && taken.has(asked) && !askedEntry && !askedNote
+
+  const lineMove = askedLine && plyByIndex.get(askedLine.ply)
+  const lineHasCard =
+    lineMove && [...drafts, ...noteDrafts].some(draft => draft.ply === lineMove.index)
 
   /** Opens the card for a move and puts it in view, first box focused. */
   function reveal(ply: number) {
@@ -650,6 +675,19 @@ export default function ReviewEditor({
           </div>
         )}
       </Modal>
+
+      <AddLineDialog
+        ply={askedLine?.ply ?? 0}
+        line={askedLine?.line ?? null}
+        target={lineMove ? `Instead of ${plyLabel(lineMove.index, lineMove.san)}` : undefined}
+        blocked={
+          lineMove && taken.has(lineMove.index) && !lineHasCard
+            ? 'That move is covered as a repeat of another write-up, so it has no lines of its own.'
+            : undefined
+        }
+        onAdd={addLine}
+        onClose={() => onAskedLine?.(null)}
+      />
 
       <div>
         <h2 className="font-semibold text-sm">Your review</h2>
@@ -763,7 +801,6 @@ export default function ReviewEditor({
               onChange={changes => patch(draft.ply, changes)}
               color={game.color}
               fenBefore={move?.fenBefore ?? null}
-              fenAfter={move?.fenAfter ?? null}
               verdicts={verdicts}
               candidates={candidates}
               tagGroups={tagGroups}
@@ -771,7 +808,6 @@ export default function ReviewEditor({
               folded={folded[draft.ply] ?? false}
               onToggleFold={() => setFolded(prev => ({ ...prev, [draft.ply]: !(prev[draft.ply] ?? false) }))}
               onShowPly={() => onShowPly(draft.ply)}
-              boardLine={lineOnBoard?.(draft.ply)}
               actions={
                 <>
                   {moveSave(draft.ply, 'mistake', mistakeChanged(draft))}
@@ -867,7 +903,6 @@ export default function ReviewEditor({
               verdicts={verdicts}
               patternTags={patternTags}
               tagGroups={tagGroups}
-              boardLine={lineOnBoard?.(draft.ply)}
               live={live}
             />
             </div>

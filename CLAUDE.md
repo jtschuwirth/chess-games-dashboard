@@ -1108,31 +1108,19 @@ src/
   stop — it was written because getting a think time off a game has a trap in each of
   them.
 
-- **What they play is a press away, because the alternative was another tab.** The
-  form asks why the move is a mistake, and on a move you cannot see the point of there
-  was nothing to do but copy the position into an analysis board somewhere else — which
-  is the one thing that reliably stops a review being written at all.
+- **The review has no engine buttons of its own; the board has the engine.** The form
+  carried two, *what do they play?* (their reply to your move, a pair at a time) and
+  *engine's choice*. Both went once the game view's board got the same gear every other
+  board has: it answers both, for any position you step to, and is turned on or off in
+  one place. The readings under each line you write stay.
 
-  **It reveals one ply at a time, and that is the whole design.** The first press is
-  their reply and nothing else, because that is usually the whole of it: you played the
-  move, they have something, and being shown the something is enough. Each press after
-  that walks a **pair** — your best answer and what they do about it — for the times it
-  is not, so the walk always lands on their move and never leaves the answer hanging on
-  your own. `refutationStep` is that rule and nothing else, which is what makes it
-  checkable.
-
-  It is behind a press for the same reason the drill withholds everything until you
-  answer: a refutation already on screen when the card opens is the answer given away,
-  and the question the form is asking is one you are supposed to try first.
-
-  **A search per ply, not one search's principal variation.** The PV is what the engine
-  happened to be looking at when it stopped and gets vaguer the further down it runs; a
-  fresh search on each position is `ENGINE_DEPTH` all the way, which is the depth every
-  other number on the card is read at. It costs about a second a ply and only for the
-  plies you asked for — which is the bargain the press was already making.
-
-  Nothing is stored. It is a study aid rather than a measurement, so it does not earn a
-  field, and losing it when the page closes is right: next time you should try again.
+- **A variation goes into the review by double-clicking it.** `AddLineDialog` is the
+  drill's, and *take the line from the board* under the rows went with it. `branchLine`
+  reads the whole line from the game move it replaces, and it lands on that move's
+  write-up or note. With neither, your move starts a write-up and theirs starts a note,
+  since only your own moves are taken apart. It **saves that one move on the press** and
+  neither scrolls nor moves the board: you are out on a variation and the next thing is
+  usually another line. A move covered as a repeat has no lines of its own, and says so.
 
 - **A line you ruled out is a line worth keeping, and it is not your answer.** "Nc6 does
   not work, they have Bxd4" is as much a part of a post-mortem as the move you should
@@ -1364,7 +1352,8 @@ src/
   The bar is a **sibling of the board in an `items-stretch` row**, so the board sets the
   height and the bar takes it at every width with nothing measured.
 
-  The game view is not on it yet: it draws `Board` directly, with its own move list.
+  `AnalysedBoard` is the lines, the bar and the board together, drawn by `MoveTreeBoard`
+  and by the game view, which keeps its own controls and move list.
 
 - **The engine reports as it searches, and a search can be called off.** Both were needed
   by the board above and neither existed: `analyzeLines` resolved once, at the end, and
@@ -1460,13 +1449,13 @@ src/
   line where they agree — checked on a real card, where `6. Nxe4 d5` played by hand took
   the walk's first two plies and grew `7. Bb5+` on the end.
 
-  It shares `refutationStep` with the review form's refutation: one ply the first time,
+  `refutationStep` is how far a press goes: one ply the first time,
   because that is usually the whole of it, and a pair after that so the walk always lands
   on *their* move rather than leaving the answer hanging on your own. A search per ply
   rather than one search's principal variation, for the reason every other number here is
   read at `ENGINE_DEPTH`.
 
-  Nothing is stored. It is a study aid, like the refutation walk it borrows from, and
+  Nothing is stored. It is a study aid, and
   losing it when you move to the next position is right.
 
 - **The panel is a draft, and Apply is what deals it.** Every other filter in this app
@@ -1598,11 +1587,9 @@ src/
   *would play* / *ruled out*, both drawn by the game view and by this form, so the two
   cannot drift. Both read every ply of a line with `useLineVerdicts`, the one debounced
   engine pass over the lines, so a line gets the same readings in a drill as on the game.
-  *Engine's choice* lives inside `ProposedMoves` and the *what do they play?* walk is
-  `RefutationWalk`, each owning its own state, so both forms offer both.
 
   **It is the review form's own card.** `MistakeEntryCard` is one mistake taken apart —
-  the questions, the lines with their readings, engine's choice, the refutation walk,
+  the questions, the lines with their readings,
   the tags, the links, the repeats, *hard to find* and the depth-21 reading of the move
   in its header — and the game view renders it per entry while this form renders it for
   one. What differs is only how each saves, which comes in as `actions`: the game view's
@@ -3358,8 +3345,7 @@ src/
   shared with every alternative, so this costs one extra lookup per entry.
 - **The engine says where to look; the review says why.** `reviewQueue` is analysed games with a
   blunder or mistake and no review yet, blunders first, which is what the "Review next game"
-  button follows. The engine's own best move is available per entry but only on demand — after
-  you have committed to your own answer, which is the point of writing it down first.
+  button follows.
 - **`lib/scope.ts` joins the criteria to the opening filter**, so the dashboard's list and the
   game view's Newer / Older / Next unreviewed walk exactly the same slice in the same order. The
   game view takes the filters from the query string it was linked with.

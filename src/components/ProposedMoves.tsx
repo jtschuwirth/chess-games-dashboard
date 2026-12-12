@@ -1,14 +1,9 @@
 'use client'
 
-import { useState } from 'react'
 import Chip from '@/components/Chip'
-import { analyzePosition } from '@/lib/engine'
-import { sanFromUci } from '@/lib/board'
-import { fromMover } from '@/lib/review'
-import { lineSteps, verdictKey, withLine } from '@/lib/review'
 import { MAX_LINE_PLIES, lineTokens, parseLine } from '@/lib/board'
-import { ENGINE_DEPTH, type MoveTag } from '@/lib/analysis'
-import { formatEval, isFault, markColor } from '@/lib/review'
+import { type MoveTag } from '@/lib/analysis'
+import { formatEval, isFault, lineSteps, markColor, verdictKey } from '@/lib/review'
 import type { Color } from '@/types/chess'
 import { INPUT as FIELD } from '@/components/ui'
 
@@ -63,7 +58,6 @@ export default function ProposedMoves({
   linePlaceholder,
   whyPlaceholder,
   addLabel,
-  boardLine,
 }: {
   label: string
   hint?: string
@@ -79,35 +73,7 @@ export default function ProposedMoves({
   linePlaceholder: string
   whyPlaceholder: string
   addLabel: string
-  /**
-   * The line currently played out on the game's board, starting from this entry's
-   * move. Empty when the board is somewhere else.
-   */
-  boardLine?: string[]
 }) {
-  /*
-   * The engine's own move here, on demand — after you have committed to yours, which is
-   * the point of writing it down first. Owned here, so every form with lines offers it.
-   */
-  const [engineAnswer, setEngineAnswer] = useState<string | null>(null)
-  const [asking, setAsking] = useState(false)
-  async function onAsk() {
-    if (!fenBefore || asking) return
-    setAsking(true)
-    try {
-      const evaluation = await analyzePosition(fenBefore, ENGINE_DEPTH)
-      const san = sanFromUci(fenBefore, evaluation.bestMoveUci)
-      // scored for the side to move, which is you on your move and them on theirs
-      const mover: Color = fenBefore.split(' ')[1] === 'b' ? 'black' : 'white'
-      const cp = fromMover(evaluation.cp, mover === color)
-      setEngineAnswer(`${san ?? evaluation.bestMoveUci} (${formatEval(cp, color)})`)
-    } catch {
-      setEngineAnswer('the engine did not answer')
-    } finally {
-      setAsking(false)
-    }
-  }
-
   const setRow = (index: number, changes: Partial<ProposedRow>) =>
     onChange(rows.map((row, at) => (at === index ? { ...row, ...changes } : row)))
 
@@ -264,32 +230,6 @@ export default function ProposedMoves({
         >
           {addLabel}
         </button>
-        {/*
-          The other direction. Playing a line out on the board already makes it a
-          branch of the game's tree, so the line you have been looking at is a line
-          this form can simply take — rather than asking you to read it off the board
-          and type it back in. It lands in the first empty row, or a new one.
-        */}
-        {boardLine && boardLine.length > 0 && (
-          <button
-            type="button"
-            onClick={() => onChange(withLine(rows, boardLine.join(' ')))}
-            title={`Take ${boardLine.join(' ')} from the board`}
-            className="text-violet-300 hover:text-violet-100 transition-colors"
-          >
-            ← take the line from the board
-          </button>
-        )}
-        {fenBefore && <button
-          type="button"
-          onClick={onAsk}
-          disabled={asking}
-          title={`What the engine plays here, at depth ${ENGINE_DEPTH}`}
-          className="text-zinc-500 hover:text-zinc-200 transition-colors disabled:opacity-40"
-        >
-          {asking ? 'asking the engine…' : "engine's choice"}
-        </button>}
-        {engineAnswer && <span className="text-sky-300 font-mono">{engineAnswer}</span>}
       </div>
     </div>
   )

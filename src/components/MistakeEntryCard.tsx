@@ -4,7 +4,6 @@ import { useState } from 'react'
 import EntryQuestions from '@/components/EntryQuestions'
 import MoveLinks from '@/components/MoveLinks'
 import ProposedMoves, { type ProposedRow, type Verdict } from '@/components/ProposedMoves'
-import RefutationWalk from '@/components/RefutationWalk'
 import StarToggle from '@/components/StarToggle'
 import TagPicker from '@/components/TagPicker'
 import { ENGINE_DEPTH } from '@/lib/analysis'
@@ -141,7 +140,7 @@ export function entryOf(draft: EntryDraft, fenBefore: string | null): ReviewedMi
 /**
  * One mistake taken apart: the game view's review card, and the write-up form the drill
  * and the mistakes dialog open. One component, so the questions, the lines with their
- * readings, the engine's choice, the refutation walk, the tags, the links, the repeats
+ * readings, the tags, the links, the repeats
  * and the escape hatch are the same wherever a move is written up. How it saves is the
  * caller's — the game view saves a move or the whole review, the form saves one entry —
  * so the controls for that come in as `actions`.
@@ -152,7 +151,6 @@ export default function MistakeEntryCard({
   onChange,
   color,
   fenBefore,
-  fenAfter,
   verdicts,
   candidates,
   tagGroups,
@@ -161,7 +159,6 @@ export default function MistakeEntryCard({
   folded,
   onToggleFold,
   onShowPly,
-  boardLine,
   afterLines,
 }: {
   userId: string
@@ -169,9 +166,8 @@ export default function MistakeEntryCard({
   onChange: (changes: Partial<EntryDraft>) => void
   /** Your colour, so every evaluation reads from White's side either way. */
   color: Color
-  /** The positions either side of the move, or null when they cannot be read. */
+  /** The position before the move, or null when it cannot be read. */
   fenBefore: string | null
-  fenAfter: string | null
   /** The engine's readings, the move played and every ply of every line. */
   verdicts: Record<string, Verdict>
   /** Marked moves nobody has claimed, which this entry can take as repeats. */
@@ -185,8 +181,6 @@ export default function MistakeEntryCard({
   onToggleFold?: () => void
   /** Puts the move on the caller's board, where there is one. */
   onShowPly?: () => void
-  /** The line played out on the caller's board, which the lines can take. */
-  boardLine?: string[]
   /** Anything the caller adds under the lines. */
   afterLines?: React.ReactNode
 }) {
@@ -267,8 +261,6 @@ export default function MistakeEntryCard({
               cause={draft.cause}
               signal={draft.signal}
               onChange={changes => onChange(changes)}
-              // what they have, a press at a time, so the answer is still yours to find
-              afterCause={fenAfter && <RefutationWalk ply={draft.ply} fenAfter={fenAfter} color={color} />}
             />
           )}
 
@@ -283,7 +275,6 @@ export default function MistakeEntryCard({
             linePlaceholder="Nd5 Bxe7 Qxe7"
             whyPlaceholder="Holds f6 and keeps the h-file shut, so the queen has nothing to come to."
             addLabel="+ another move"
-            boardLine={boardLine}
           />
           {afterLines}
 

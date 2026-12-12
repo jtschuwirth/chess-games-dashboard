@@ -15,14 +15,11 @@ export default function EntryQuestions({
   cause,
   signal,
   onChange,
-  afterCause,
 }: {
   intent: string
   cause: string
   signal: string
   onChange: (changes: { intent?: string; cause?: string; signal?: string }) => void
-  /** Whatever belongs under the cause — the game view's refutation walk. */
-  afterCause?: React.ReactNode
 }) {
   return (
     <>
@@ -48,7 +45,6 @@ export default function EntryQuestions({
             className={FIELD}
           />
         </label>
-        {afterCause}
       </div>
 
       <label className="flex flex-col gap-1.5">

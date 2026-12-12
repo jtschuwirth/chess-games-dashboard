@@ -47,7 +47,6 @@ export default function MoveNoteCard({
   verdicts,
   patternTags,
   tagGroups,
-  boardLine,
   live,
 }: {
   draft: NoteDraft
@@ -67,8 +66,6 @@ export default function MoveNoteCard({
   verdicts: Record<string, Verdict>
   patternTags: string[]
   tagGroups: TagGroup[]
-  /** The line played out on the game's board from this move, if it is on one. */
-  boardLine?: string[]
   /** The engine's reading of the move you played, once it has one. */
   live: { cpBefore: number; cpAfter: number } | null
 }) {
@@ -174,7 +171,6 @@ export default function MoveNoteCard({
             linePlaceholder="Nd5 Bxe7 Qxe7"
             whyPlaceholder="Wins the bishop pair but gives up the outpost — I went the other way."
             addLabel="+ another move"
-            boardLine={boardLine}
           />
 
           <div className="flex flex-col gap-2">

@@ -1,15 +1,8 @@
 'use client'
 
 import { useMemo } from 'react'
-import Board, { type BoardMove } from '@/components/Board'
-import {
-  AnalysisSettingsButton,
-  EngineLines,
-  EvalBar,
-  forWhite,
-  useAnalysisSettings,
-  useReading,
-} from '@/components/BoardAnalysis'
+import type { BoardMove } from '@/components/Board'
+import { AnalysedBoard, AnalysisSettingsButton } from '@/components/BoardAnalysis'
 import {
   fenAt,
   moveLabel,
@@ -113,20 +106,6 @@ export default function MoveTreeBoard({
   const fen = fenAt(tree, path)
   const editable = onTree !== undefined
 
-  /*
-   * The engine over your shoulder, on every board in the app and off by default.
-   *
-   * It lives here rather than in each screen because the question it answers is about
-   * how you like to work rather than about the screen you are on — so it is one setting
-   * read by every board, and turning it on over a drill leaves it on over a pattern's
-   * example. See `lib/board-analysis.ts`.
-   */
-  const settings = useAnalysisSettings()
-  const analysis = { ...settings, on: settings.on && engine }
-  const reading = useReading(fen, analysis.on, analysis.lines)
-  const cp = reading ? forWhite(reading.candidates.moves[0].cp, fen) : null
-
-
   /** The next move along the line you are standing on, for `▶`. */
   const forward = useMemo(() => {
     const children = path.length === 0 ? tree.children : (nodeAt(tree, path)?.children ?? [])
@@ -145,25 +124,14 @@ export default function MoveTreeBoard({
 
   return (
     <div className="flex flex-col gap-2">
-      {analysis.on && <EngineLines reading={reading} fen={fen} lines={analysis.lines} />}
-
-      {/*
-        The bar is a sibling of the board rather than something inside it, and the row
-        is `items-stretch` — so the board sets the height and the bar takes it, at every
-        width, with nothing measured.
-      */}
-      <div className={analysis.on ? 'flex items-stretch gap-2' : undefined}>
-        {analysis.on && <EvalBar cp={cp} flipped={orientation === 'black'} />}
-        <div className={analysis.on ? 'flex-1 min-w-0' : undefined}>
-          <Board
-            fen={fen}
-            orientation={orientation}
-            highlight={current ? [current.from, current.to] : []}
-            badge={badge}
-            onPlay={editable ? play : undefined}
-          />
-        </div>
-      </div>
+      <AnalysedBoard
+        fen={fen}
+        orientation={orientation}
+        highlight={current ? [current.from, current.to] : []}
+        badge={badge}
+        engine={engine}
+        onPlay={editable ? play : undefined}
+      />
 
       <div className="flex items-center gap-1.5 text-xs flex-wrap">
         <button
@@ -326,7 +294,7 @@ export function MoveRun({
         type="button"
         onClick={() => onPath(here)}
         onDoubleClick={onOpen && (() => onOpen(here))}
-        title={style?.label ?? (onOpen && 'Double-click to add this line to the review')}
+        title={[style?.label, onOpen && 'Double-click to add this line to the review'].filter(Boolean).join(' · ') || undefined}
         className={`px-1 rounded font-mono transition-colors ${
           active
             ? 'bg-zinc-200 text-zinc-900'

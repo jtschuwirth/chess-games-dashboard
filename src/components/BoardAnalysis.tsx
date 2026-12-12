@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ComponentProps } from 'react'
+import Board from '@/components/Board'
 import { sansFromUcis } from '@/lib/board'
 import { ENGINE_DEPTH } from '@/lib/analysis'
 import { MATE_SCORE, search, type Candidates } from '@/lib/engine'
@@ -229,6 +230,42 @@ export function AnalysisSettingsButton() {
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+/**
+ * A board with the engine over its shoulder: the lines above it and the bar beside it,
+ * when the setting is on. The one way a board you step through is drawn, so the game
+ * view and every `MoveTreeBoard` read the position alike.
+ */
+export function AnalysedBoard({
+  engine = true,
+  ...board
+}: ComponentProps<typeof Board> & {
+  /** Off where the position is not one the engine may read, whatever the setting says. */
+  engine?: boolean
+}) {
+  const settings = useAnalysisSettings()
+  const on = settings.on && engine
+  const reading = useReading(board.fen, on, settings.lines)
+  const cp = reading ? forWhite(reading.candidates.moves[0].cp, board.fen) : null
+
+  return (
+    <div className="flex flex-col gap-2">
+      {on && <EngineLines reading={reading} fen={board.fen} lines={settings.lines} />}
+
+      {/*
+        The bar is a sibling of the board rather than something inside it, and the row
+        is `items-stretch` — so the board sets the height and the bar takes it, at every
+        width, with nothing measured.
+      */}
+      <div className={on ? 'flex items-stretch gap-2' : undefined}>
+        {on && <EvalBar cp={cp} flipped={board.orientation === 'black'} />}
+        <div className={on ? 'flex-1 min-w-0' : undefined}>
+          <Board {...board} />
+        </div>
+      </div>
     </div>
   )
 }

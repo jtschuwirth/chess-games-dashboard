@@ -222,7 +222,6 @@ export default function DrillReview({
           onChange={patch}
           color={color}
           fenBefore={fen}
-          fenAfter={after}
           verdicts={verdicts}
           candidates={candidates}
           tagGroups={tagGroups}

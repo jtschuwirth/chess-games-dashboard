@@ -14,6 +14,8 @@ import { lineTokens } from '@/lib/board'
 export default function AddLineDialog({
   ply,
   line,
+  target,
+  blocked,
   onAdd,
   onClose,
 }: {
@@ -21,13 +23,17 @@ export default function AddLineDialog({
   ply: number
   /** The line asked about, or null when the dialog is closed. */
   line: string[] | null
+  /** What it will be written on, where that is not the one thing on screen. */
+  target?: string
+  /** Why it cannot be added, shown in place of the two answers. */
+  blocked?: string
   onAdd: (line: string, rejected: boolean) => void
   onClose: () => void
 }) {
   return (
     <Modal open={line !== null} onClose={onClose}>
       {/* keyed by the line, so where you ended the last one is not carried over */}
-      {line && <Choices key={line.join(' ')} ply={ply} line={line} onAdd={onAdd} onClose={onClose} />}
+      {line && <Choices key={line.join(' ')} ply={ply} line={line} target={target} blocked={blocked} onAdd={onAdd} onClose={onClose} />}
     </Modal>
   )
 }
@@ -35,11 +41,15 @@ export default function AddLineDialog({
 function Choices({
   ply,
   line,
+  target,
+  blocked,
   onAdd,
   onClose,
 }: {
   ply: number
   line: string[]
+  target?: string
+  blocked?: string
   onAdd: (line: string, rejected: boolean) => void
   onClose: () => void
 }) {
@@ -54,6 +64,7 @@ function Choices({
     <div className="flex flex-col gap-4 p-5">
       <div className="flex flex-col gap-1.5">
         <h2 className="text-[15px] font-semibold">Add this line to the review</h2>
+        {target && <p className="text-[13px] text-zinc-400">{target}</p>}
         <div className="flex flex-wrap gap-x-1 gap-y-1 font-mono text-sm">
           {lineTokens(ply, line).map((token, at) => (
             <button
@@ -69,17 +80,21 @@ function Choices({
             </button>
           ))}
         </div>
-        {line.length > 1 && <p className="text-xs text-zinc-500">Press a move to end the line there.</p>}
+        {line.length > 1 && !blocked && <p className="text-xs text-zinc-500">Press a move to end the line there.</p>}
       </div>
 
-      <div className="flex flex-col gap-2">
-        <button type="button" onClick={() => add(false)} className={DIALOG_CHOICE}>
-          Would play
-        </button>
-        <button type="button" onClick={() => add(true)} className={DIALOG_CHOICE}>
-          Ruled out
-        </button>
-      </div>
+      {blocked ? (
+        <p className="text-[13px] text-zinc-400">{blocked}</p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <button type="button" onClick={() => add(false)} className={DIALOG_CHOICE}>
+            Would play
+          </button>
+          <button type="button" onClick={() => add(true)} className={DIALOG_CHOICE}>
+            Ruled out
+          </button>
+        </div>
+      )}
 
       <button
         type="button"

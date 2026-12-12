@@ -20,9 +20,11 @@
 import {
   addLine,
   fromPgn,
+  mainLineFrom,
   mainPath,
   mergeTrees,
   nodeAt,
+  sansAlong,
   treeFromMoves,
   walk,
   type MoveTree,
@@ -122,6 +124,24 @@ export function branchSources(game: GameRecord, tree: MoveTree): Map<string, Bra
   }
 
   return sources
+}
+
+/**
+ * The whole line a branch move is on, from the game move it replaces down to its end:
+ * what a review writes down as an alternative to that move. Null on the game itself.
+ */
+export function branchLine(
+  tree: MoveTree,
+  path: Path,
+  gamePlies: number,
+): { ply: number; line: string[] } | null {
+  const main = mainPath(tree, gamePlies)
+  const ply = path.findIndex((id, at) => main[at] !== id)
+  const node = nodeAt(tree, path)
+  if (ply === -1 || !node) return null
+
+  const rest = mainLineFrom(node).slice(1).map(next => next.san)
+  return { ply, line: [...sansAlong(tree, path).slice(ply), ...rest] }
 }
 
 /** Which plies of the game's own main line a path has in common with it. */

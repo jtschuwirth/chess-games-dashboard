@@ -768,8 +768,7 @@ export default function DrillCardView({
             top of it, which is what makes stepping back through the solution and
             branching off it the board's own controls rather than something built here.
 
-            Nothing is stored. It is a study aid, like the review form's refutation walk,
-            and losing it when you move on is right.
+            Nothing is stored. It is a study aid, and losing it when you move on is right.
           */}
           {answer ? (
             <MoveTreeBoard
