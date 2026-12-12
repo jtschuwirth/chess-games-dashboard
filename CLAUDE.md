@@ -2680,6 +2680,11 @@ src/
   vocabulary without the app's own seed carrying one user's vocabulary around. The review form
   shows such a tag too, under *Not in your vocabulary*: a tag that vanished from the form while
   staying on the review would read as the form being broken.
+
+  **An unfiled word can also be cleared.** Its count links to the dashboard narrowed to
+  `?tag=` that word, to take it off by hand where it was wrong, and **remove** marks it
+  to be stripped from every review on Save — the same cascade, the same warning with its
+  footprint, and nothing written until Save, as deleting a listed tag does.
 - **A search fails in three ways, and they are three tags.** The move was never a candidate
   (`never considered the move`); it was a candidate, got cut, and was good (`abandoned a good
   line`); or the whole think ended before it was finished (`stopped calculating too early`).

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import Panel, { useFolded } from '@/components/Section'
 import { errorText } from '@/components/PageShell'
 import { getGames, getTagGroups, removeTagEverywhere, saveTagGroups, tagFootprint } from '@/lib/firestore'
@@ -98,6 +99,9 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
       .catch(() => {})
   }, [userId])
 
+  /** Unfiled words marked to be taken off every review on the next Save. */
+  const [dropping, setDropping] = useState<string[]>([])
+
   function edit(next: TagGroup[]) {
     setDraft(next)
     setDone(false)
@@ -114,8 +118,12 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
   const removed = useMemo(() => {
     if (!saved) return []
     const keeping = tagIds(draft)
-    return saved.flatMap(group => group.tags).filter(tag => !keeping.has(tag.id))
-  }, [saved, draft])
+    return [
+      ...saved.flatMap(group => group.tags).filter(tag => !keeping.has(tag.id)),
+      // an old word has no entry in the list to delete, so it is marked here instead
+      ...dropping.filter(id => !keeping.has(id)).map(id => ({ id, name: id })),
+    ]
+  }, [saved, draft, dropping])
 
   const cost = useMemo(() => {
     if (!games) return { games: 0, entries: 0 }
@@ -158,6 +166,7 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
       const next = await saveTagGroups(userId, draft)
       setSaved(next)
       setDraft(next)
+      setDropping([])
       setDone(true)
       // the games carry the stripped reviews now, so the footprints have to be re-read
       if (removed.length > 0) setGames(await getGames(userId, { fresh: true }))
@@ -175,7 +184,8 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
    * screen plainly changed reads as broken. The tidy happens on save, and what comes
    * back is what the draft becomes.
    */
-  const dirty = saved !== null && JSON.stringify(saved) !== JSON.stringify(draft)
+  const dirty =
+    saved !== null && (JSON.stringify(saved) !== JSON.stringify(draft) || dropping.length > 0)
   const total = draft.reduce((n, group) => n + group.tags.length, 0)
 
   return (
@@ -400,12 +410,33 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
                 </button>
               </div>
               <div className="flex flex-col gap-1">
-                {unfiled.map(entry => (
+                {unfiled.map(entry => {
+                  const gone = dropping.includes(entry.tag)
+                  return (
                   <div key={entry.tag} className="flex items-center gap-2 text-xs">
-                    <span className="text-zinc-300 truncate">{entry.tag}</span>
-                    <span className="text-zinc-600 shrink-0">
-                      {entry.count} {entry.count === 1 ? 'entry' : 'entries'}
+                    <span className={`truncate ${gone ? 'text-zinc-600 line-through' : 'text-zinc-300'}`}>
+                      {entry.tag}
                     </span>
+                    {/* the games carrying it, to clear it by hand where it was wrong */}
+                    <Link
+                      href={`/dashboard?tag=${encodeURIComponent(entry.tag)}`}
+                      className="text-zinc-500 hover:text-zinc-200 underline decoration-zinc-700 shrink-0"
+                    >
+                      {entry.count} {entry.count === 1 ? 'entry' : 'entries'}
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDropping(current =>
+                          gone ? current.filter(id => id !== entry.tag) : [...current, entry.tag],
+                        )
+                        setDone(false)
+                      }}
+                      title={gone ? 'Keep it' : 'Take it off every review on Save'}
+                      className={`shrink-0 ${gone ? 'text-zinc-400 hover:text-zinc-100' : 'text-zinc-600 hover:text-red-400'}`}
+                    >
+                      {gone ? 'undo' : 'remove'}
+                    </button>
                     <select
                       value=""
                       onChange={event => {
@@ -433,7 +464,8 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
                       ))}
                     </select>
                   </div>
-                ))}
+                  )
+                })}
               </div>
             </div>
           )}
