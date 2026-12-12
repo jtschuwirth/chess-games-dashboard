@@ -1945,6 +1945,15 @@ src/
   you write on a phone and open on a laptop must not come from the laptop's cache. The
   dashboard's hot path keeps the cache-first default.
 
+- **A game is replayed once per tab, and a study without openings never reads games.**
+  Every page that counts games built `positionKeyMap` — chess.js playing each game up to
+  sixty moves — on every visit, and over 1,794 games that measured **6.4 seconds** with the
+  screen frozen. Moving between studies paid it each time. `positionKeyMap` now keeps each
+  game's replay in a module map for the life of the tab, keyed by id and checked against
+  the moves, so a game whose moves were corrected is replayed again: the second build took
+  5 ms. And a study reads the games at all only once it covers an opening, which is the
+  only thing that counts them — an endgame study opens without touching the collection.
+
 - **The studies pages answer from the device and then from the server.** Reading fresh
   was right about correctness and cost a round trip per collection on every page: half a
   second back to the list and a second into a study, for documents that had almost never

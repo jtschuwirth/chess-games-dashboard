@@ -167,13 +167,6 @@ export default function StudyComposer({
       .then(tags => live && setPatternVocabulary(tags))
       .catch(() => {})
 
-    getGames(userId)
-      .then(loaded => {
-        if (live) setGames(loaded)
-      })
-      // a failed game read costs the sections that count games, not the study
-      .catch(() => setGames([]))
-
     return () => {
       live = false
     }
@@ -215,7 +208,6 @@ export default function StudyComposer({
   }, [unsaved])
 
   const tree = useMemo(() => buildOpeningTree(openings), [openings])
-  const positionKeys = useMemo(() => positionKeyMap(games ?? []), [games])
 
   /**
    * Every opening id this study points at, from every openings section it has.
@@ -228,6 +220,26 @@ export default function StudyComposer({
     () => [...new Set((study?.sections ?? []).flatMap(section => section.openingIds ?? []))],
     [study],
   )
+
+  /*
+    The games are a read of the whole collection and a replay of every one, so they are
+    fetched only once the study covers an opening — the only sections that count them.
+    A study with none never pays for them; one that gains an openings section while being
+    edited fetches them then.
+  */
+  const covers = openingIds.length > 0
+  useEffect(() => {
+    if (!covers || games !== null) return
+    let live = true
+    getGames(userId)
+      .then(loaded => live && setGames(loaded))
+      // a failed game read costs the sections that count games, not the study
+      .catch(() => live && setGames([]))
+    return () => {
+      live = false
+    }
+  }, [covers, games, userId])
+  const positionKeys = useMemo(() => positionKeyMap(covers ? (games ?? []) : []), [covers, games])
 
   /**
    * Every game that reached any of those lines.

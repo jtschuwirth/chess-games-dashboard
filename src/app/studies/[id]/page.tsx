@@ -220,13 +220,6 @@ function StudyDocBody({
       .then(tags => live && setPatternTags(tags))
       .catch(() => {})
 
-    getGames(userId)
-      .then(loaded => {
-        if (live) setGames(loaded)
-      })
-      // a failed game read costs the panels that count games, not the study
-      .catch(() => setGames([]))
-
     return () => {
       live = false
     }
@@ -290,7 +283,20 @@ function StudyDocBody({
   }, [unsaved])
 
   const tree = useMemo(() => buildOpeningTree(openings), [openings])
-  const positionKeys = useMemo(() => positionKeyMap(games ?? []), [games])
+  // the games only once the study covers a line — see `StudyComposer`
+  const covers = (study?.openingIds.length ?? 0) > 0
+  useEffect(() => {
+    if (!covers || games !== null) return
+    let live = true
+    getGames(userId)
+      .then(loaded => live && setGames(loaded))
+      // a failed game read costs the panels that count games, not the study
+      .catch(() => live && setGames([]))
+    return () => {
+      live = false
+    }
+  }, [covers, games, userId])
+  const positionKeys = useMemo(() => positionKeyMap(covers ? (games ?? []) : []), [covers, games])
 
   /**
    * Every game that reached any of the saved lines this study covers.
