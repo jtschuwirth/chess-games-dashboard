@@ -6,7 +6,8 @@ import EntryQuestions, { EntryLabel } from '@/components/EntryQuestions'
 import MoveLinks from '@/components/MoveLinks'
 import ProposedMoves, { EMPTY_ROW, type ProposedRow } from '@/components/ProposedMoves'
 import TagPicker from '@/components/TagPicker'
-import { parseLine } from '@/lib/board'
+import { parseLine, playMove } from '@/lib/board'
+import RefutationWalk from '@/components/RefutationWalk'
 import { lineSteps, verdictKey } from '@/lib/review'
 import { useLineVerdicts } from '@/lib/use-line-verdicts'
 import { saveReviewEntry } from '@/lib/firestore'
@@ -140,6 +141,9 @@ export default function DrillReview({
     [open, draft.better, fen],
   )
   const verdicts = useLineVerdicts(checks)
+  /* you are the side to move in the position before your move */
+  const mover = fen.split(' ')[1] === 'b' ? 'black' : 'white'
+  const after = useMemo(() => playMove(fen, san)?.fen ?? null, [fen, san])
 
   const patch = (changes: Partial<Draft>) => setDraft(current => ({ ...current, ...changes }))
 
@@ -254,6 +258,7 @@ export default function DrillReview({
             cause={draft.cause}
             signal={draft.signal}
             onChange={changes => patch(changes)}
+            afterCause={after && <RefutationWalk ply={ply} fenAfter={after} color={mover} />}
           />
         )}
 
@@ -262,7 +267,7 @@ export default function DrillReview({
           ply={ply}
           rows={draft.better}
           fenBefore={fen}
-          color={fen.split(' ')[1] === 'b' ? 'black' : 'white'}
+          color={mover}
           verdicts={verdicts}
           onChange={better => patch({ better })}
           linePlaceholder="Nd5 Bxe7 Qxe7"

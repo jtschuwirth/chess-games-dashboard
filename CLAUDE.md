@@ -1525,8 +1525,8 @@ src/
   *would play* / *ruled out*, both drawn by the game view and by this form, so the two
   cannot drift. Both read every ply of a line with `useLineVerdicts`, the one debounced
   engine pass over the lines, so a line gets the same readings in a drill as on the game.
-  `ProposedMoves` offers *engine's choice* only when handed `onAsk`, which this form does
-  not.
+  *Engine's choice* lives inside `ProposedMoves` and the *what do they play?* walk is
+  `RefutationWalk`, each owning its own state, so both forms offer both.
 
   It is deliberately **not** the review form — no repeats, no refutation walk, no engine
   reading under each line, because those belong to a screen where you are going over a

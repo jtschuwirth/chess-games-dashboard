@@ -48,9 +48,6 @@ export default function MoveNoteCard({
   verdicts,
   patternTags,
   tagGroups,
-  asking,
-  onAsk,
-  engineAnswer,
   boardLine,
   live,
 }: {
@@ -71,9 +68,6 @@ export default function MoveNoteCard({
   verdicts: Record<string, Verdict>
   patternTags: string[]
   tagGroups: TagGroup[]
-  asking: boolean
-  onAsk: () => void
-  engineAnswer?: string
   /** The line played out on the game's board from this move, if it is on one. */
   boardLine?: string[]
   /** The engine's reading of the move you played, once it has one. */
@@ -181,9 +175,6 @@ export default function MoveNoteCard({
             linePlaceholder="Nd5 Bxe7 Qxe7"
             whyPlaceholder="Wins the bishop pair but gives up the outpost — I went the other way."
             addLabel="+ another move"
-            asking={asking}
-            onAsk={onAsk}
-            engineAnswer={engineAnswer}
             boardLine={boardLine}
           />
 

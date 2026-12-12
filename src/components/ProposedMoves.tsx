@@ -1,6 +1,10 @@
 'use client'
 
+import { useState } from 'react'
 import Chip from '@/components/Chip'
+import { analyzePosition } from '@/lib/engine'
+import { sanFromUci } from '@/lib/board'
+import { fromMover } from '@/lib/review'
 import { lineSteps, verdictKey } from '@/lib/review'
 import { MAX_LINE_PLIES, lineTokens, parseLine } from '@/lib/board'
 import { ENGINE_DEPTH, type MoveTag } from '@/lib/analysis'
@@ -60,9 +64,6 @@ export default function ProposedMoves({
   linePlaceholder,
   whyPlaceholder,
   addLabel,
-  asking,
-  onAsk,
-  engineAnswer,
   boardLine,
 }: {
   label: string
@@ -79,17 +80,35 @@ export default function ProposedMoves({
   linePlaceholder: string
   whyPlaceholder: string
   addLabel: string
-  asking?: boolean
-  /** Asks the engine for its own move; without it the control is not drawn. */
-  onAsk?: () => void
-  /** The engine's own move, once asked for. */
-  engineAnswer?: string
   /**
    * The line currently played out on the game's board, starting from this entry's
    * move. Empty when the board is somewhere else.
    */
   boardLine?: string[]
 }) {
+  /*
+   * The engine's own move here, on demand — after you have committed to yours, which is
+   * the point of writing it down first. Owned here, so every form with lines offers it.
+   */
+  const [engineAnswer, setEngineAnswer] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
+  async function onAsk() {
+    if (!fenBefore || asking) return
+    setAsking(true)
+    try {
+      const evaluation = await analyzePosition(fenBefore, ENGINE_DEPTH)
+      const san = sanFromUci(fenBefore, evaluation.bestMoveUci)
+      // scored for the side to move, which is you on your move and them on theirs
+      const mover: Color = fenBefore.split(' ')[1] === 'b' ? 'black' : 'white'
+      const cp = fromMover(evaluation.cp, mover === color)
+      setEngineAnswer(`${san ?? evaluation.bestMoveUci} (${formatEval(cp, color)})`)
+    } catch {
+      setEngineAnswer('the engine did not answer')
+    } finally {
+      setAsking(false)
+    }
+  }
+
   const setRow = (index: number, changes: Partial<ProposedRow>) =>
     onChange(rows.map((row, at) => (at === index ? { ...row, ...changes } : row)))
 
@@ -267,7 +286,7 @@ export default function ProposedMoves({
             ← take the line from the board
           </button>
         )}
-        {onAsk && <button
+        {fenBefore && <button
           type="button"
           onClick={onAsk}
           disabled={asking}
