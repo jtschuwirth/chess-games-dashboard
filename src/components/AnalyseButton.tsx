@@ -80,7 +80,7 @@ export default function AnalyseButton({
         onClick={() => stop(game.id)}
         title="Stop analysing this game — the rest of the queue carries on"
         aria-label={`Being analysed now: ${place.done} of ${place.total} positions. Press to stop.`}
-        className={`inline-flex items-center gap-1.5 text-xs font-mono text-violet-300 hover:text-violet-100 transition-colors shrink-0 ${className}`}
+        className={`inline-flex items-center justify-center gap-1.5 h-8 min-w-24 px-3 rounded-lg border text-xs transition-colors shrink-0 font-mono border-violet-500/40 bg-violet-500/10 text-violet-300 hover:border-violet-400 hover:text-violet-100 ${className}`}
       >
         <Spinner size="w-3 h-3" />
         d{ENGINE_DEPTH} {place.done}/{place.total}
@@ -95,7 +95,7 @@ export default function AnalyseButton({
         onClick={() => stop(game.id)}
         title={`${place.ahead} game${place.ahead === 1 ? '' : 's'} to go first — press to take this one out of the queue`}
         aria-label={`Waiting to be analysed, ${place.ahead} ahead of it. Press to take it out of the queue.`}
-        className={`text-xs text-violet-400/70 hover:text-violet-200 transition-colors shrink-0 ${className}`}
+        className={`inline-flex items-center justify-center gap-1.5 h-8 min-w-24 px-3 rounded-lg border text-xs transition-colors shrink-0 border-violet-500/30 text-violet-400/80 hover:border-violet-400 hover:text-violet-200 ${className}`}
       >
         queued · {place.ahead} ahead
       </button>
@@ -120,8 +120,10 @@ export default function AnalyseButton({
           ? `The engine has not analysed this game: ${failed} Press to try again.`
           : `The engine has never looked at this game. Press to analyse it at depth ${ENGINE_DEPTH}.`
       }
-      className={`text-xs transition-colors shrink-0 ${
-        failed ? 'text-red-400 hover:text-red-300' : 'text-zinc-500 hover:text-violet-300'
+      className={`inline-flex items-center justify-center gap-1.5 h-8 min-w-24 px-3 rounded-lg border text-xs transition-colors shrink-0 ${
+        failed
+          ? 'border-red-500/40 text-red-400 hover:border-red-400 hover:text-red-300'
+          : 'border-zinc-700 text-zinc-300 hover:border-violet-400 hover:text-violet-200'
       } ${className}`}
     >
       {failed ? '⚙ failed — try again' : busy ? '⚙ queue' : '⚙ analyse'}

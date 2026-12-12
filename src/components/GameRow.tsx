@@ -179,16 +179,21 @@ export default function GameRow({
         Outside the link, because a button inside an anchor is both invalid and
         unusable — the click would navigate rather than start anything.
       */}
-      <div className="flex flex-col items-end gap-1 shrink-0">
+      <div className="flex flex-col items-end gap-2 shrink-0">
         {!game.analysis && <AnalyseButton userId={userId} game={game} />}
-        <a
-          href={game.url}
-          target="_blank"
-          rel="noreferrer"
-          className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
-        >
-          View ↗
-        </a>
+        {/* always a new tab, so a running analysis on this page is never left behind;
+            an uploaded game has no site page to open */}
+        {game.url && (
+          <a
+            href={game.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Open on the site, in a new tab"
+            className="inline-flex items-center justify-center h-8 min-w-24 px-3 rounded-lg border border-zinc-800 text-xs text-zinc-500 hover:border-zinc-600 hover:text-zinc-200 transition-colors"
+          >
+            View ↗
+          </a>
+        )}
       </div>
     </div>
   )
