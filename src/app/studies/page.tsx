@@ -34,9 +34,9 @@ import {
   type StudyFilters,
 } from '@/lib/studies'
 import type { StudyRecord } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import Button from '@/components/Button'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 /**
  * Which list is showing.
@@ -273,12 +273,12 @@ function StudiesBody({ userId }: { userId: string }) {
             Section templates
           </Link>
           {!adding && (
-            <button
+            <Button
               onClick={() => setAdding(true)}
-              className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors"
+              
             >
               New study
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -308,13 +308,13 @@ function StudiesBody({ userId }: { userId: string }) {
           {error && <p className="text-xs text-red-400">{error}</p>}
 
           <div className="flex items-center gap-3">
-            <button
+            <Button
+              busy={busy}
               onClick={create}
               disabled={busy || name.trim().length === 0}
-              className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
             >
-              {busy ? 'Saving…' : 'Create study'}
-            </button>
+              Create study
+            </Button>
             <button
               onClick={() => setAdding(false)}
               className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"

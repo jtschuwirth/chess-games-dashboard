@@ -23,18 +23,11 @@ import type {
   PatternEssentials,
   PatternLine,
 } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import Button from '@/components/Button'
+import { Caption as Label } from '@/components/Label'
 
-function Label({ children, hint }: { children: React.ReactNode; hint?: string }) {
-  return (
-    <span className="text-xs uppercase tracking-wide text-zinc-500">
-      {children}
-      {hint && <span className="normal-case tracking-normal text-zinc-700"> — {hint}</span>}
-    </span>
-  )
-}
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 /**
  * Every saved opening in tree order, each knowing what it hangs under.
@@ -527,14 +520,13 @@ export default function PatternForm({
       {error && <p className="text-xs text-red-400">{error}</p>}
 
       <div className="flex items-center gap-2">
-        <button
-          type="button"
+        <Button
           onClick={submit}
           disabled={busy}
-          className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
+          size="md"
         >
           {busy ? 'Saving…' : initial ? 'Save changes' : 'Create pattern'}
-        </button>
+        </Button>
         {onCancel && (
           <button
             type="button"

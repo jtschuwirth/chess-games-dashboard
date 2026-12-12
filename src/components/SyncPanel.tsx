@@ -10,6 +10,7 @@ import { saveGames, saveProfile } from '@/lib/firestore'
 import { fetchProviderGames } from '@/lib/sync'
 import { SOURCE_LABEL, TIME_CLASSES } from '@/types/chess'
 import type { GameRecord, ProviderSource, SyncedGame, TimeClass, UserProfile } from '@/types/chess'
+import Button from '@/components/Button'
 
 /**
  * Ten is there because it is what a routine sync actually needs.
@@ -165,14 +166,14 @@ export default function SyncPanel({
       </div>
 
       <div className="flex items-center gap-3">
-        <button
+        <Button
           onClick={handleSync}
           disabled={!canSync}
           title="Games already stored are rewritten, so a re-sync also backfills anything added since"
-          className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          size="md"
         >
           {running ? 'Syncing…' : 'Sync games'}
-        </button>
+        </Button>
         {running && <Spinner size="w-4 h-4" />}
         {!running && active.length === 0 && (
           <span className="text-xs text-zinc-500">

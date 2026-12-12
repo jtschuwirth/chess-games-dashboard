@@ -7,6 +7,7 @@ import PlanForm from '@/components/PlanForm'
 import { getPlans, savePlan } from '@/lib/firestore'
 import { buildPlan, planProgress, planRange, todayPosition, weekLabel } from '@/lib/plan'
 import type { StudyPlan } from '@/types/chess'
+import Button from '@/components/Button'
 
 
 function PlansBody({ userId }: { userId: string }) {
@@ -61,12 +62,12 @@ function PlansBody({ userId }: { userId: string }) {
           the games you played that day, so the plan and the work end up in the same place.
         </p>
         {!adding && (
-          <button
+          <Button
             onClick={() => setAdding(true)}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors shrink-0"
+            className="shrink-0"
           >
             New plan
-          </button>
+          </Button>
         )}
       </div>
 

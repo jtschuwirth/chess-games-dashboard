@@ -9,6 +9,7 @@ import { formatDelta } from '@/lib/rating-change'
 import { endingOf } from '@/lib/termination'
 import { isUnnamed, uploadForm, uploadPatch, type UploadForm, type UploadPatch } from '@/lib/upload'
 import type { GameRecord, GameResult } from '@/types/chess'
+import Button from '@/components/Button'
 
 const RESULTS: { value: GameResult; label: string }[] = [
   { value: 'win', label: 'Win' },
@@ -187,13 +188,13 @@ export default function UploadDetails({
       </div>
 
       <div className="flex items-center gap-3 flex-wrap">
-        <button
+        <Button
           onClick={save}
           disabled={saving || unchanged || checked.patch === null}
-          className="px-4 py-1.5 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          size="md"
         >
           Save
-        </button>
+        </Button>
         <button
           onClick={() => setForm(null)}
           disabled={saving}

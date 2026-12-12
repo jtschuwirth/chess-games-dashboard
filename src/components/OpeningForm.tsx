@@ -10,6 +10,7 @@ import {
   openingLabel,
 } from '@/lib/opening'
 import { COLOR_LABEL, type NewOpeningLine, type OpeningColor, type OpeningLine } from '@/types/chess'
+import Button from '@/components/Button'
 
 const COLORS: { value: OpeningColor; label: string }[] = (
   ['any', 'white', 'black'] as OpeningColor[]
@@ -284,13 +285,13 @@ export default function OpeningForm({
       {error && <p className="text-sm text-red-400">{error}</p>}
 
       <div className="flex items-center gap-3">
-        <button
+        <Button
           onClick={handleSubmit}
           disabled={!canSave}
-          className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          size="md"
         >
           {saving ? 'Saving…' : initial ? 'Save changes' : 'Save opening'}
-        </button>
+        </Button>
         {onCancel && (
           <button
             onClick={onCancel}

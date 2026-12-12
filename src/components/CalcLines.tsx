@@ -3,9 +3,8 @@
 import { useState } from 'react'
 import { insertCalcLineAfter, newCalcLine, withCalcLine } from '@/lib/daily'
 import type { CalcLine, CalcVerdict } from '@/types/chess'
+import { INPUT_TIGHT as INPUT } from '@/components/ui'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 /** The rule down the left of a line, which says what you concluded about it. */
 const RULE: Record<CalcVerdict | 'open', string> = {

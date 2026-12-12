@@ -9,7 +9,6 @@ import type { DaySave } from '@/components/PlanDayCard'
 import PlanTemplateCard from '@/components/PlanTemplateCard'
 import PlanWeekCard from '@/components/PlanWeekCard'
 import BackLink from '@/components/BackLink'
-import { formatMoment } from '@/lib/days'
 import { deletePlan, getGames, getOpenings, getPlans, getRatingHistory, updatePlan } from '@/lib/firestore'
 import GameRow from '@/components/GameRow'
 import { withFrom } from '@/lib/nav'
@@ -37,6 +36,8 @@ import {
 import type { RatingHistory } from '@/lib/rating-history'
 import { ghostTarget, useTaskDrag } from '@/lib/use-task-drag'
 import type { GameRecord, NewStudyPlan, OpeningLine, StudyPlan } from '@/types/chess'
+import Button from '@/components/Button'
+import DraftBanner from '@/components/DraftBanner'
 
 /**
  * Which week to open on arrival: the one today falls in, or failing that the first with
@@ -395,7 +396,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
 
           {/* always here rather than appearing with the first edit, so it is a thing you
               know is there and reach for, and its label is the state of the plan */}
-          <button
+          <Button
             onClick={commit}
             disabled={!unsaved || saving !== null}
             title={
@@ -403,10 +404,9 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
                 ? 'Write every change since the last save, in one go'
                 : 'Everything here is saved'
             }
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:hover:bg-zinc-100"
           >
             {saving === 'plan' ? 'Saving…' : unsaved ? 'Save changes' : 'Saved'}
-          </button>
+          </Button>
 
           <button
             onClick={remove}
@@ -417,12 +417,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
         </div>
       </div>
 
-      {restored !== null && unsaved && (
-        <p className="text-xs text-amber-400">
-          Unsaved changes from {formatMoment(restored)} were picked up from this device.
-          Save them, or discard to go back to the stored plan.
-        </p>
-      )}
+      {restored !== null && unsaved && <DraftBanner at={restored} what="plan" discard />}
 
       {error && <p className="text-xs text-red-400">{error}</p>}
 

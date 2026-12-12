@@ -21,6 +21,7 @@ import { gamesTagged, lineHasContent, normalizePattern } from '@/lib/pattern'
 import { orderedStudyTags, studyTagName, studyTagPill, type StudyTag } from '@/lib/study-tags'
 import { trainableMistakes } from '@/lib/review'
 import type { GameRecord, NewPattern, OpeningLine, PatternRecord } from '@/types/chess'
+import ConfirmDelete from '@/components/ConfirmDelete'
 
 function PatternBody({ userId, patternId }: { userId: string; patternId: string }) {
   const router = useRouter()
@@ -32,7 +33,6 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   /** Whether Delete has been pressed once and is waiting to be meant. */
-  const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
 
@@ -88,18 +88,12 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
    * which keeps it one control rather than a modal to dismiss.
    */
   async function handleDelete() {
-    if (!confirming) {
-      setConfirming(true)
-      return
-    }
-
     setBusy(true)
     try {
       await deletePattern(userId, patternId)
       router.push('/patterns')
     } catch (caught) {
       setError(errorText(caught, 'Could not delete that pattern.'))
-      setConfirming(false)
       setBusy(false)
     }
   }
@@ -194,24 +188,7 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
             >
               Edit
             </button>
-            <button
-              onClick={handleDelete}
-              disabled={busy}
-              title={confirming ? 'This cannot be undone' : undefined}
-              className={`text-xs transition-colors disabled:opacity-40 ${
-                confirming ? 'text-red-400 font-medium' : 'text-zinc-600 hover:text-red-400'
-              }`}
-            >
-              {confirming ? 'Really delete?' : 'Delete'}
-            </button>
-            {confirming && (
-              <button
-                onClick={() => setConfirming(false)}
-                className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-              >
-                Keep
-              </button>
-            )}
+            <ConfirmDelete onConfirm={handleDelete} disabled={busy} />
           </div>
         </div>
 

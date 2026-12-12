@@ -21,6 +21,7 @@ import {
 } from '@/lib/review'
 import { tagName, type TagGroup } from '@/lib/tags'
 import type { Color, MistakeRepeat, ProposedMove, ReviewedMistake } from '@/types/chess'
+import { Label } from '@/components/Label'
 
 /** One mistake's write-up, in the shape the card edits. */
 export interface EntryDraft {
@@ -136,14 +137,6 @@ export function entryOf(draft: EntryDraft, fenBefore: string | null): ReviewedMi
   }
 }
 
-function Label({ children, hint }: { children: React.ReactNode; hint?: string }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <span className="text-xs font-medium text-zinc-300">{children}</span>
-      {hint && <span className="text-xs text-zinc-600">{hint}</span>}
-    </div>
-  )
-}
 
 /**
  * One mistake taken apart: the game view's review card, and the write-up form the drill

@@ -51,9 +51,8 @@ import {
   type StudySection,
   type StudySectionTemplate,
 } from '@/types/chess'
+import { INPUT } from '@/components/ui'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 /** How many games a results section lists before handing you to the dashboard. */
 const SHOWN_GAMES = 8

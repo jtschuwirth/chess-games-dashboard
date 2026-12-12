@@ -7,6 +7,7 @@ import { plyLabel } from '@/lib/board'
 import { formatEval } from '@/lib/review'
 import { tagName, type TagGroup } from '@/lib/tags'
 import type { Color } from '@/types/chess'
+import { INPUT as FIELD } from '@/components/ui'
 
 /** A note being written. The editor's working shape, parsed into a `MoveNote` on save. */
 export interface NoteDraft {
@@ -20,8 +21,6 @@ export interface NoteDraft {
   cpAfter: number | null
 }
 
-const FIELD =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 /**
  * One move worth remembering, written up without the root-cause questions.

@@ -8,9 +8,10 @@ import { commentedNodes, fenIsValid, lineOrientation, parsePatternPgn } from '@/
 import { commentAt as setComment, moveLabel } from '@/lib/movetree'
 import { useLineEditor } from '@/lib/use-line-editor'
 import type { Exercise, PatternLine } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import { SaveOne, UnsavedDot } from '@/components/Unsaved'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 /**
  * One position to solve, with the board you solve it on.
@@ -75,7 +76,6 @@ export default function ExerciseCard({
    */
   const [fenError, setFenError] = useState<string | null>(null)
   const [pgnError, setPgnError] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState(false)
 
   const { line } = exercise
   const setLine = (next: PatternLine) => onChange({ ...exercise, line: next })
@@ -163,10 +163,7 @@ export default function ExerciseCard({
           which positions are still only on this device.
         */}
         {unsaved && (
-          <span
-            title="This exercise has changes that are not saved"
-            className="w-1.5 h-1.5 rounded-full bg-amber-400/80 shrink-0"
-          />
+          <UnsavedDot title="This exercise has changes that are not saved" />
         )}
 
         <div className="ml-auto flex items-center gap-3 shrink-0">
@@ -195,30 +192,17 @@ export default function ExerciseCard({
             Solved
           </label>
           {open && (
-            <button
-              type="button"
-              onClick={() => (confirming ? onRemove() : setConfirming(true))}
-              className={`text-xs transition-colors ${
-                confirming ? 'text-red-400' : 'text-zinc-600 hover:text-red-400'
-              }`}
-            >
-              {confirming ? 'Really remove?' : 'Remove'}
-            </button>
+            <ConfirmDelete onConfirm={onRemove} label="Remove" ask="Really remove?" />
           )}
 
           {open && (
-            <button
-              type="button"
-              onClick={onSave}
-              disabled={saving || !unsaved}
+            <SaveOne
+              onSave={onSave}
+              saving={saving}
+              disabled={!unsaved}
               title="Save this exercise, and leave the rest of the sheet as it is"
-              className="px-2.5 py-1 text-xs rounded-lg bg-zinc-100 text-zinc-900 font-medium hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {saving ? 'Saving…' : 'Save'}
-            </button>
-          )}
-          {open && justSaved && !unsaved && (
-            <span className="text-xs text-emerald-400">Saved</span>
+              saved={justSaved && !unsaved}
+            />
           )}
         </div>
       </div>

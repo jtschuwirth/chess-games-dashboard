@@ -16,6 +16,7 @@ import {
 } from '@/lib/plan'
 import { dropSlot, dropTarget, type TaskDragController } from '@/lib/use-task-drag'
 import type { GameRecord, PlanDay, PlanTask } from '@/types/chess'
+import { SaveOne, UnsavedDot } from '@/components/Unsaved'
 
 /**
  * Saving one day and leaving the rest of the plan alone.
@@ -535,33 +536,25 @@ export default function PlanDayCard({
           on this device.
         */}
         {unsaved && (
-          <span
-            title={
+          <UnsavedDot title={
               savable
                 ? 'This day has changes that are not saved'
                 : 'This day has changes that are not saved, and its week is new'
-            }
-            className="w-1.5 h-1.5 rounded-full bg-amber-400/80 shrink-0"
-          />
+            } />
         )}
 
         {open && (
-          <button
-            type="button"
-            onClick={() => save.save(week, index)}
-            disabled={!savable || saving || !unsaved}
+          <SaveOne
+            onSave={() => save.save(week, index)}
+            saving={saving}
+            disabled={!savable || !unsaved}
             title={
               savable
                 ? 'Save this day, and leave the rest of the plan as it is'
                 : 'This week has not been saved yet — press Save changes once, and days save on their own after that'
             }
-            className="px-2.5 py-1 text-xs rounded-lg bg-zinc-100 text-zinc-900 font-medium hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-          >
-            {saving ? 'Saving…' : 'Save'}
-          </button>
-        )}
-        {open && save.justSaved(week, index) && !unsaved && (
-          <span className="text-xs text-emerald-400 shrink-0">Saved</span>
+            saved={save.justSaved(week, index) && !unsaved}
+          />
         )}
       </div>
 

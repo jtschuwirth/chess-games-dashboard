@@ -20,9 +20,9 @@ import {
   STUDY_TAG_SWATCH,
   type StudyTag,
 } from '@/lib/study-tags'
+import { INPUT } from '@/components/ui'
+import Button from '@/components/Button'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 /**
  * A tag vocabulary as a list you maintain — the studies' at `/studies/tags`, the
@@ -194,13 +194,12 @@ export default function TagVocabularyEditor<T extends { id: string; tags: string
               </span>
             }
             actions={
-              <button
+              <Button
                 onClick={save}
                 disabled={!unsaved || busy}
-                className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:hover:bg-zinc-100"
               >
                 {busy ? 'Saving…' : unsaved ? 'Save' : 'Saved'}
-              </button>
+              </Button>
             }
           >
             {working.length === 0 ? (

@@ -14,9 +14,9 @@ import {
   type TagGroup,
 } from '@/lib/tags'
 import type { GameRecord } from '@/types/chess'
+import { INPUT_SM as INPUT } from '@/components/ui'
+import ConfirmDelete from '@/components/ConfirmDelete'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 /**
  * Where the tag vocabulary is kept.
@@ -50,7 +50,6 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
   const [done, setDone] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** The tag or group whose removal is waiting for a second press. */
-  const [confirming, setConfirming] = useState<string | null>(null)
 
   /*
    * The same fold state the Panel keeps, read a second time so the panel knows whether
@@ -105,7 +104,6 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
   function edit(next: TagGroup[]) {
     setDraft(next)
     setDone(false)
-    setConfirming(null)
   }
 
   /*
@@ -228,26 +226,14 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
                     aria-label="Group name"
                     className={`${INPUT} flex-1 uppercase tracking-wide`}
                   />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      confirming === group.id
-                        ? edit(draft.filter((_, index) => index !== groupIndex))
-                        : setConfirming(group.id)
-                    }
-                    className={`text-xs transition-colors shrink-0 ${
-                      confirming === group.id
-                        ? 'text-red-400 hover:text-red-300'
-                        : 'text-zinc-600 hover:text-zinc-300'
-                    }`}
-                    title={
-                      confirming === group.id
-                        ? 'Removes the group and every tag in it'
-                        : 'Remove this group'
-                    }
-                  >
-                    {confirming === group.id ? 'Really remove?' : '✕'}
-                  </button>
+                  <ConfirmDelete
+                    onConfirm={() => edit(draft.filter((_, index) => index !== groupIndex))}
+                    label="✕"
+                    ask="Really remove?"
+                    title="Remove this group"
+                    warning="Removes the group and every tag in it."
+                    className="shrink-0"
+                  />
                 </div>
 
                 <div className="flex flex-col gap-1">
@@ -315,11 +301,9 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
                           )}
                         </select>
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            confirming === tag.id
-                              ? edit(
+                        <ConfirmDelete
+                          onConfirm={() =>
+                            edit(
                                   draft.map((entry, index) =>
                                     index === groupIndex
                                       ? {
@@ -329,13 +313,9 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
                                       : entry,
                                   ),
                                 )
-                              : setConfirming(tag.id)
                           }
-                          className={`text-xs transition-colors shrink-0 ${
-                            confirming === tag.id
-                              ? 'text-red-400 hover:text-red-300'
-                              : 'text-zinc-600 hover:text-zinc-300'
-                          }`}
+                          label="✕"
+                          ask={footprint.entries === 0 ? 'Remove?' : `Remove from ${footprint.entries}?`}
                           title={
                             footprint.entries === 0
                               ? 'Remove this tag — it is on no reviews'
@@ -343,13 +323,8 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
                                   footprint.entries === 1 ? 'entry' : 'entries'
                                 } in ${footprint.games} ${footprint.games === 1 ? 'game' : 'games'}`
                           }
-                        >
-                          {confirming === tag.id
-                            ? footprint.entries === 0
-                              ? 'Remove?'
-                              : `Remove from ${footprint.entries}?`
-                            : '✕'}
-                        </button>
+                          className="shrink-0"
+                        />
                       </div>
                     )
                   })}
@@ -497,7 +472,6 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
                 type="button"
                 onClick={() => {
                   setDraft(saved)
-                  setConfirming(null)
                   setDone(false)
                 }}
                 className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"

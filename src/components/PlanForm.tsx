@@ -6,9 +6,9 @@ import TemplateEditor from '@/components/TemplateEditor'
 import { formatDay } from '@/lib/days'
 import { buildPlan, dateAt, parseTaskLine, startOfDay } from '@/lib/plan'
 import type { PlanTask, PlanTemplateDay } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import Button from '@/components/Button'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 const LENGTHS = [1, 2, 4, 8, 12]
 
@@ -152,13 +152,13 @@ export default function PlanForm({
       {error && <p className="text-xs text-red-400">{error}</p>}
 
       <div className="flex items-center gap-2">
-        <button
+        <Button
           onClick={submit}
           disabled={busy}
-          className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
+          size="md"
         >
           {busy ? 'Creating…' : 'Create plan'}
-        </button>
+        </Button>
         <button
           onClick={onCancel}
           className="text-sm text-zinc-500 hover:text-zinc-200 transition-colors"

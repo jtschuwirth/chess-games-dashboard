@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import MoveNoteCard, { type NoteDraft } from '@/components/MoveNoteCard'
 import { EMPTY_ROW, type ProposedRow } from '@/components/ProposedMoves'
 import MistakeEntryCard, { entryDraft, entryOf, toProposed, type EntryDraft } from '@/components/MistakeEntryCard'
@@ -28,6 +28,11 @@ import type {
   MoveNote,
   ReviewedMistake,
 } from '@/types/chess'
+import { INPUT as FIELD } from '@/components/ui'
+import Button from '@/components/Button'
+import { Label } from '@/components/Label'
+import { SaveOne, UnsavedDot } from '@/components/Unsaved'
+import Modal from '@/components/Modal'
 
 /** A note loaded from a saved review, in the shape the form edits. */
 function noteDraftFrom(note: MoveNote): NoteDraft {
@@ -50,20 +55,10 @@ function noteDraftFrom(note: MoveNote): NoteDraft {
 type Draft = EntryDraft
 const draftFrom = entryDraft
 
-function Label({ children, hint }: { children: React.ReactNode; hint?: string }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <span className="text-xs font-medium text-zinc-300">{children}</span>
-      {hint && <span className="text-xs text-zinc-600">{hint}</span>}
-    </div>
-  )
-}
 
 const DIALOG_CHOICE =
   'text-left px-4 py-3 rounded-xl border border-zinc-800 bg-zinc-950/60 text-sm font-medium text-zinc-100 hover:border-zinc-600 transition-colors'
 
-const FIELD =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 /**
  * Root-cause analysis of one game: pick the moves that decided it, say why each went
  * wrong, what was there to see, and what you would play instead. The tags are what
@@ -153,14 +148,6 @@ export default function ReviewEditor({
     moveNotesOf(game.review).map(noteDraftFrom),
   )
   const [notes, setNotes] = useState(game.review?.notes ?? '')
-  const dialogRef = useRef<HTMLDialogElement>(null)
-  // the dialog follows `asked`: a DOM call to keep in step, not state to set
-  useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-    if (asked !== null && !dialog.open) dialog.showModal()
-    if (asked === null && dialog.open) dialog.close()
-  }, [asked])
   const [saving, setSaving] = useState(false)
   /**
    * The review as Firestore last confirmed it, which is what one move is saved against.
@@ -529,19 +516,13 @@ export default function ReviewEditor({
 
     return (
       <span className="flex items-center gap-2">
-        <span
-          title="This move has changes that are only on this device"
-          className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
-        />
-        <button
-          type="button"
-          onClick={() => saveMove(ply, kind)}
+        <UnsavedDot title="This move has changes that are only on this device" />
+        <SaveOne
+          onSave={() => saveMove(ply, kind)}
+          saving={savingPly === ply}
           disabled={savingPly !== null || saving || blocked !== null}
           title={blocked ?? 'Save this move, and leave the rest of the review as it is'}
-          className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          {savingPly === ply ? 'Saving…' : 'Save'}
-        </button>
+        />
       </span>
     )
   }
@@ -636,18 +617,7 @@ export default function ReviewEditor({
 
   return (
     <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-4">
-      {/*
-        A native dialog: Escape, the backdrop and focus are the browser's, so the three
-        ways anyone tries to close a box all work without a line of ours.
-      */}
-      <dialog
-        ref={dialogRef}
-        onClose={() => onAsked?.(null)}
-        onClick={event => {
-          if (event.target === event.currentTarget) event.currentTarget.close()
-        }}
-        className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-zinc-800 bg-zinc-900 p-0 text-zinc-100 backdrop:bg-black/60"
-      >
+      <Modal open={asked !== null} onClose={() => onAsked?.(null)}>
         {askedMove && (
           <div className="flex flex-col gap-4 p-5">
             <div className="flex flex-col gap-0.5">
@@ -691,14 +661,14 @@ export default function ReviewEditor({
             </div>
             <button
               type="button"
-              onClick={() => dialogRef.current?.close()}
+              onClick={() => onAsked?.(null)}
               className="self-end text-[13px] text-zinc-400 hover:text-zinc-100 transition-colors"
             >
               Cancel
             </button>
           </div>
         )}
-      </dialog>
+      </Modal>
 
       <div>
         <h2 className="font-semibold text-sm">Your review</h2>
@@ -954,13 +924,13 @@ export default function ReviewEditor({
       {error && <p className="text-sm text-red-400">{error}</p>}
 
       <div className="flex items-center gap-3 flex-wrap">
-        <button
+        <Button
           onClick={save}
           disabled={saving || savingPly !== null || !saveable || problems.length > 0 || !dirty}
-          className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          size="md"
         >
           {saving ? 'Saving…' : dirty ? 'Save review' : 'Saved'}
-        </button>
+        </Button>
 
         {game.review && (
           <button

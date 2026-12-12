@@ -5,6 +5,7 @@ import TemplateEditor from '@/components/TemplateEditor'
 import { DAYS_PER_WEEK, dayDate, templateFor } from '@/lib/plan'
 import { formatDay } from '@/lib/days'
 import type { StudyPlan } from '@/types/chess'
+import { SaveOne, UnsavedDot } from '@/components/Unsaved'
 
 /**
  * The week every other week is shown through.
@@ -74,10 +75,7 @@ export default function PlanTemplateCard({
           folded, because that is when you need telling there is something here to save.
         */}
         {unsaved && (
-          <span
-            className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
-            title="Only on this device"
-          />
+          <UnsavedDot title="Only on this device" />
         )}
 
         {/*
@@ -85,16 +83,7 @@ export default function PlanTemplateCard({
           one up is what you do before there is anything to tick, so being made to commit
           a half-written week of days to keep it is the wrong unit.
         */}
-        {(unsaved || saving) && (
-          <button
-            type="button"
-            onClick={onSave}
-            disabled={saving}
-            className="px-2 py-1 text-xs rounded-md border border-zinc-700 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors disabled:opacity-40 shrink-0"
-          >
-            {saving ? 'Saving…' : 'Save'}
-          </button>
-        )}
+        {(unsaved || saving) && <SaveOne onSave={onSave} saving={saving} />}
         {justSaved && !unsaved && <span className="text-xs text-emerald-400 shrink-0">Saved</span>}
 
         <button

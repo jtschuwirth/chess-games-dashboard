@@ -7,9 +7,9 @@ import StarToggle from '@/components/StarToggle'
 import { getGuides, saveGuide, setGuideStarred } from '@/lib/firestore'
 import { guideProgress } from '@/lib/exercise'
 import type { ExerciseGuide } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import Button from '@/components/Button'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 function GuidesBody({ userId }: { userId: string }) {
   const [guides, setGuides] = useState<ExerciseGuide[] | null>(null)
@@ -93,12 +93,12 @@ function GuidesBody({ userId }: { userId: string }) {
           what each move is for.
         </p>
         {!adding && (
-          <button
+          <Button
             onClick={() => setAdding(true)}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors shrink-0"
+            className="shrink-0"
           >
             New guide
-          </button>
+          </Button>
         )}
       </div>
 

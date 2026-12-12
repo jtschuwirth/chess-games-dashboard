@@ -19,6 +19,7 @@ import {
   type UploadSide,
 } from '@/lib/upload'
 import type { Color, GameRecord, SyncedGame, UserProfile } from '@/types/chess'
+import Button from '@/components/Button'
 
 const SIDES: { value: UploadSide; label: string }[] = [
   { value: 'detect', label: 'Work it out' },
@@ -220,13 +221,13 @@ export default function UploadPanel({
           </div>
 
           <div>
-            <button
+            <Button
               onClick={read}
               disabled={pgn.trim().length === 0}
-              className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              size="md"
             >
               Read
-            </button>
+            </Button>
           </div>
         </>
       ) : (
@@ -358,13 +359,13 @@ export default function UploadPanel({
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
-            <button
+            <Button
               onClick={importKept}
               disabled={running || kept.length === 0 || badClock.length > 0 || badRound.length > 0}
-              className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              size="md"
             >
               {running ? 'Importing…' : `Import ${kept.length} game${kept.length === 1 ? '' : 's'}`}
-            </button>
+            </Button>
             <button onClick={() => setRows(null)} disabled={running} className="text-sm text-zinc-400 hover:text-zinc-200">
               Back to the PGN
             </button>

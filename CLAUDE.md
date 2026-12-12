@@ -229,7 +229,8 @@ src/
 │       ├── lichess/games/route.ts
 │       └── export/route.ts     # read-only JSON export, API-key gated
 ├── components/                 # PageShell, SyncPanel, OpeningForm, StatBlockCard,
-│                               # AnalyseButton,
+│                               # AnalyseButton, Button, ConfirmDelete, DraftBanner, Label,
+│                               # Modal, Unsaved, ui.ts (field classes), MistakeEntryCard,
 │                               # VariationTable, EloPanel, GameRow, OpeningRoute, Chip, Board,
 │                               # PieceSprites,
 │                               # MoveList, ReviewEditor, ReviewPanel, DrillCard,
@@ -3825,6 +3826,17 @@ src/
   weeks later as a hole in the data; with it, the sync tells you to run a larger one.
   The test is `added.length === fetched.length` rather than anything about the count,
   which is why it holds for 1000 as well as for 10.
+- **A form control is drawn by a shared piece, never by its own class string.** Twenty-five
+  files each spelled the same text-box classes and forty buttons spelled the same white
+  button nine slightly different ways, which only stayed alike by luck. So: `ui.ts` holds
+  the field looks (`INPUT`, `INPUT_TIGHT`, `INPUT_SM`, `TEXTAREA`); `Button` is the one
+  primary button, two sizes, with `busy` for `Saving…`; `Label` and `Caption` are the two
+  kinds of field heading; `ConfirmDelete` is the delete that asks once inline, holding its
+  own flag; `UnsavedDot` and `SaveOne` are the amber dot and the small Save for one piece
+  of a larger document; `DraftBanner` is the line a page shows when it opened on work the
+  device had not saved; and `Modal` is the native `<dialog>` that follows an `open` prop.
+  A new screen reaches for these, and a change to how any of them looks is one file.
+
 - **Every dashboard panel folds, and stays folded.** The page is long and most visits are about
   one thing, so each panel carries the same `+`/`−` a review entry has. One difference decides the
   implementation: a review is a form you fill once, while the dashboard is a page you open daily,

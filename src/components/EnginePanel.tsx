@@ -24,6 +24,7 @@ import {
   verdictsOf,
 } from '@/lib/verdict'
 import type { Color, GameRecord, MoveVerdict } from '@/types/chess'
+import Button from '@/components/Button'
 
 /**
  * Everything the engine does to this one game, in one place: what it found, where it
@@ -131,7 +132,7 @@ export default function EnginePanel({
           )}
         </div>
 
-        <button
+        <Button
           onClick={() => (place.kind === 'idle' ? enqueue(userId, game) : stop(game.id))}
           title={
             place.kind === 'waiting'
@@ -140,7 +141,7 @@ export default function EnginePanel({
                 ? 'Stop here — nothing is written until a game is finished'
                 : undefined
           }
-          className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors shrink-0"
+          className="shrink-0"
         >
           {place.kind === 'running'
             ? 'Stop analysing'
@@ -149,7 +150,7 @@ export default function EnginePanel({
               : analysed
                 ? `Re-analyse at depth ${ENGINE_DEPTH}`
                 : `Analyse at depth ${ENGINE_DEPTH}`}
-        </button>
+        </Button>
       </div>
 
       {shallower && place.kind === 'idle' && (

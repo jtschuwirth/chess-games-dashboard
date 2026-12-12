@@ -46,6 +46,7 @@ import {
 import { saveDrillResult, saveExerciseDrill } from '@/lib/firestore'
 import type { TagGroup } from '@/lib/tags'
 import type { DrillStat, GameReview, StoredAnalysis } from '@/types/chess'
+import Button from '@/components/Button'
 
 type Tone = 'good' | 'ok' | 'bad' | 'none'
 
@@ -1131,13 +1132,13 @@ export default function DrillCardView({
               )}
 
               <div className="flex items-center gap-3 flex-wrap">
-                <button
+                <Button
                   onClick={onNext}
                   autoFocus={!held}
-                  className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors"
+                  size="md"
                 >
                   Next position
-                </button>
+                </Button>
                 {card.from === 'exercise' && card.origin ? (
                   <>
                     <Link

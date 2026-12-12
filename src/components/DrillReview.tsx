@@ -17,6 +17,7 @@ import {
 import { tagName, type TagGroup } from '@/lib/tags'
 import { useLineVerdicts } from '@/lib/use-line-verdicts'
 import type { Color, GameReview, ReviewedMistake, StoredAnalysis } from '@/types/chess'
+import Button from '@/components/Button'
 
 /**
  * The same four questions the review form asks, asked where the position is.
@@ -222,14 +223,14 @@ export default function DrillReview({
         />
 
         <div className="flex items-center gap-3 flex-wrap">
-          <button
+          <Button
+            busy={saving}
             onClick={save}
             disabled={saving || blocked !== null}
             title={blocked ?? undefined}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            {saving ? 'Saving…' : 'Save this move'}
-          </button>
+            Save this move
+          </Button>
           {/* the refusal is said rather than hidden, so the button is not merely dead */}
           {blocked && <span className="text-xs text-zinc-600">{blocked}</span>}
           <button

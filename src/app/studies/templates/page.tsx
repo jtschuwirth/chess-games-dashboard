@@ -30,9 +30,10 @@ import type {
   StudySectionKind,
   StudySectionTemplate,
 } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import Button from '@/components/Button'
+import ConfirmDelete from '@/components/ConfirmDelete'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 /**
  * The sections a study can be made of, as documents you edit.
@@ -181,15 +182,15 @@ function TemplatesBody({ userId }: { userId: string }) {
           reworded here is reworded on every study already carrying it.
         </p>
         {!adding && (
-          <button
+          <Button
             onClick={() => {
               setAdding(true)
               setDraft(newSectionTemplate('prose', Date.now()))
             }}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors shrink-0"
+            className="shrink-0"
           >
             New section
-          </button>
+          </Button>
         )}
       </div>
 
@@ -203,13 +204,12 @@ function TemplatesBody({ userId }: { userId: string }) {
           />
           {error && <p className="text-xs text-red-400">{error}</p>}
           <div className="flex items-center gap-3">
-            <button
+            <Button
               onClick={create}
               disabled={busy !== null || draft.title.trim().length === 0}
-              className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
             >
               {busy === 'new' ? 'Saving…' : 'Create section'}
-            </button>
+            </Button>
             <button
               onClick={() => {
                 setAdding(false)
@@ -242,13 +242,12 @@ function TemplatesBody({ userId }: { userId: string }) {
             overview, boards, plans for both sides, patterns, the studies it leads into,
             model games, openings, your games there, line studies and references.
           </p>
-          <button
+          <Button
             onClick={addStarterSet}
             disabled={busy !== null}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
           >
             {busy === 'starter' ? 'Adding…' : 'Add the starter set'}
-          </button>
+          </Button>
         </div>
       ) : (
         templates.map(template => (
@@ -302,7 +301,6 @@ function TemplateCard({
   onRemove: () => void
 }) {
   const [working, setWorking] = useState(template)
-  const [confirming, setConfirming] = useState(false)
 
   const unsaved = sectionTemplateChanged(working, template)
 
@@ -334,27 +332,21 @@ function TemplateCard({
             rather than disappearing: deleting it would leave those studies holding prose
             with no editor behind it. Take it off the studies first.
           */}
-          <button
-            onClick={() => (confirming ? onRemove() : setConfirming(true))}
+          <ConfirmDelete
+            onConfirm={onRemove}
             disabled={busy || usedBy > 0}
             title={
               usedBy > 0
                 ? `${usedBy} stud${usedBy === 1 ? 'y' : 'ies'} still use this section — take it off them first`
                 : 'Delete this section'
             }
-            className={`text-xs transition-colors disabled:opacity-30 ${
-              confirming ? 'text-red-400' : 'text-zinc-600 hover:text-red-400'
-            }`}
-          >
-            {confirming ? 'Really delete?' : 'Delete'}
-          </button>
-          <button
+          />
+          <Button
             onClick={() => onSave(working)}
             disabled={!unsaved || busy}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:hover:bg-zinc-100"
           >
             {busy ? 'Saving…' : unsaved ? 'Save' : 'Saved'}
-          </button>
+          </Button>
         </>
       }
     >

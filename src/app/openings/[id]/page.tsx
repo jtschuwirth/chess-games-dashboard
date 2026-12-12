@@ -17,6 +17,7 @@ import {
   newStudy,
 } from '@/lib/studies'
 import { COLOR_LABEL, type OpeningLine, type StudyRecord } from '@/types/chess'
+import Button from '@/components/Button'
 
 /**
  * One saved line: its moves, its other ways in, and the lines saved under it.
@@ -230,13 +231,12 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
         title="Studies"
         meta={studiesHere.length > 0 ? `${studiesHere.length} here` : undefined}
         actions={
-          <button
+          <Button
             onClick={startStudy}
             disabled={busy}
-            className="px-2.5 py-1 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
           >
             {busy ? 'Starting…' : 'New study'}
-          </button>
+          </Button>
         }
       >
         {studiesHere.length === 0 ? (

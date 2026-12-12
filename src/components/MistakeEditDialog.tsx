@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef } from 'react'
+import { useMemo } from 'react'
 import Board from '@/components/Board'
 import DrillReview from '@/components/DrillReview'
 import { replayGame } from '@/lib/board'
@@ -8,6 +8,7 @@ import { formatEval, markColor } from '@/lib/review'
 import type { MistakeRow } from '@/lib/mistakes'
 import type { TagGroup } from '@/lib/tags'
 import type { GameReview } from '@/types/chess'
+import Modal from '@/components/Modal'
 
 /**
  * One marked move's write-up, edited from the list it is in.
@@ -33,14 +34,6 @@ export default function MistakeEditDialog({
   onClose: () => void
   onReviewed: (gameId: string, review: GameReview | null) => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  // the dialog follows `row`: a DOM call to keep in step, not state to set
-  useEffect(() => {
-    const node = dialog.current
-    if (!node) return
-    if (row && !node.open) node.showModal()
-    if (!row && node.open) node.close()
-  }, [row])
 
   const moves = row?.game.moves
   const ply = row?.ply
@@ -50,14 +43,7 @@ export default function MistakeEditDialog({
   )
 
   return (
-    <dialog
-      ref={dialog}
-      onClose={onClose}
-      onClick={event => {
-        if (event.target === event.currentTarget) event.currentTarget.close()
-      }}
-      className="m-auto w-[min(40rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] rounded-2xl border border-zinc-800 bg-zinc-900 p-0 text-zinc-100 backdrop:bg-black/60"
-    >
+    <Modal open={row !== null} onClose={onClose} width="40rem">
       {row && fen && (
         <div className="flex flex-col gap-4 p-5">
           <div className="flex items-baseline justify-between gap-3">
@@ -71,7 +57,7 @@ export default function MistakeEditDialog({
             </h2>
             <button
               type="button"
-              onClick={() => dialog.current?.close()}
+              onClick={onClose}
               aria-label="Close"
               className="text-zinc-500 hover:text-zinc-100 transition-colors"
             >
@@ -106,6 +92,6 @@ export default function MistakeEditDialog({
           />
         </div>
       )}
-    </dialog>
+    </Modal>
   )
 }

@@ -31,9 +31,10 @@ import {
 import { moveIdTo } from '@/lib/reorder'
 import { LIFTED, useReorder } from '@/lib/use-reorder'
 import type { DailyGame, MoveStep, NewMoveStep } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import Button from '@/components/Button'
+import ConfirmDelete from '@/components/ConfirmDelete'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 /**
  * The move loop, as documents you edit.
@@ -293,13 +294,12 @@ function StepsBody({ userId }: { userId: string }) {
 
   const saveBar = working.length > 0 && (
     <div className="flex items-center gap-3 flex-wrap">
-      <button
+      <Button
         onClick={saveLoop}
         disabled={!unsaved || busy !== null || untitled}
-        className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
       >
         {busy === 'all' ? 'Saving…' : 'Save loop'}
-      </button>
+      </Button>
       {unsaved ? (
         <>
           <span className="text-xs text-amber-400">
@@ -331,15 +331,15 @@ function StepsBody({ userId }: { userId: string }) {
           played through it.
         </p>
         {!adding && (
-          <button
+          <Button
             onClick={() => {
               setAdding(true)
               setDraft(newMoveStep('text', nextOrder, Date.now()))
             }}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors shrink-0"
+            className="shrink-0"
           >
             New step
-          </button>
+          </Button>
         )}
       </div>
 
@@ -350,13 +350,12 @@ function StepsBody({ userId }: { userId: string }) {
           <Editor step={draft} onChange={setDraft} kindEditable />
           {error && <p className="text-xs text-red-400">{error}</p>}
           <div className="flex items-center gap-3">
-            <button
+            <Button
               onClick={create}
               disabled={busy !== null || draft.title.trim().length === 0}
-              className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
             >
               {busy === 'new' ? 'Saving…' : 'Add the step'}
-            </button>
+            </Button>
             <button
               onClick={() => {
                 setAdding(false)
@@ -390,13 +389,12 @@ function StepsBody({ userId }: { userId: string }) {
             five evaluation points for a quiet position, and the commit pass — and change
             it from there.
           </p>
-          <button
+          <Button
             onClick={addStarterSet}
             disabled={busy !== null}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
           >
             {busy === 'starter' ? 'Adding…' : 'Start from that method'}
-          </button>
+          </Button>
         </div>
       ) : (
         <div className="flex flex-col gap-4">
@@ -482,7 +480,6 @@ function StepCard({
   onSave: () => void
   onRemove: () => void
 }) {
-  const [confirming, setConfirming] = useState(false)
 
   return (
     <Panel
@@ -508,43 +505,23 @@ function StepCard({
       <Editor step={step} onChange={onChange} />
 
       <div className="flex items-center gap-3 flex-wrap pt-1">
-        <button
+        <Button
           onClick={onSave}
           disabled={!unsaved || busy || step.title.trim().length === 0}
-          className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
         >
           {busy ? 'Saving…' : unsaved ? 'Save the step' : 'Saved'}
-        </button>
+        </Button>
 
-        {confirming ? (
-          <span className="flex items-center gap-2 text-xs">
-            <span className="text-zinc-400">
-              {usedBy > 0
-                ? `${usedBy} move${usedBy === 1 ? '' : 's'} wrote something under it, which stays on the game and stops being drawn.`
-                : 'Nothing is written under it.'}
-            </span>
-            <button
-              onClick={onRemove}
-              className="text-red-400 hover:text-red-300 transition-colors"
-            >
-              delete it
-            </button>
-            <button
-              onClick={() => setConfirming(false)}
-              className="text-zinc-500 hover:text-zinc-200 transition-colors"
-            >
-              keep it
-            </button>
-          </span>
-        ) : (
-          <button
-            onClick={() => setConfirming(true)}
-            disabled={busy}
-            className="text-xs text-zinc-600 hover:text-red-400 transition-colors"
-          >
-            ✕ remove
-          </button>
-        )}
+        <ConfirmDelete
+          onConfirm={onRemove}
+          disabled={busy}
+          label="✕ remove"
+          warning={
+            usedBy > 0
+              ? `${usedBy} move${usedBy === 1 ? '' : 's'} wrote something under it, which stays on the game and stops being drawn.`
+              : 'Nothing is written under it.'
+          }
+        />
       </div>
     </Panel>
   )

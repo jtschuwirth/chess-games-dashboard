@@ -57,6 +57,7 @@ import type {
   OpeningLine,
   PatternRecord,
 } from '@/types/chess'
+import Button from '@/components/Button'
 
 function pct(part: number, whole: number): string {
   return whole === 0 ? '—' : `${Math.round((part / whole) * 100)}%`
@@ -597,12 +598,12 @@ function LearnBody({ userId }: { userId: string }) {
               ? `You found something that holds in ${sessionCorrect} of ${answered.length}.`
               : 'Nothing attempted this time.'}
           </p>
-          <button
+          <Button
             onClick={restart}
-            className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors"
+            size="md"
           >
             Go round again
-          </button>
+          </Button>
         </section>
       )}
 

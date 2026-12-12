@@ -8,7 +8,6 @@ import { FilterGrid, FilterRow } from '@/components/FilterPanel'
 import { LoadError, Spinner, errorText } from '@/components/PageShell'
 import StudySectionCard, { type SectionData } from '@/components/StudySectionCard'
 import { DEFAULT_FILTERS } from '@/lib/dashboard-filters'
-import { formatMoment } from '@/lib/days'
 import { clearDraft, draftSuperseded, readDraft, writeDraft } from '@/lib/draft'
 import {
   deleteStudyRecord,
@@ -44,9 +43,11 @@ import type {
   StudySection,
   StudySectionTemplate,
 } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import Button from '@/components/Button'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import DraftBanner from '@/components/DraftBanner'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 /** A shape that is not a study is not worth restoring, and must not throw later. */
 function isStudy(body: unknown): boolean {
@@ -98,7 +99,6 @@ export default function StudyComposer({
   const [games, setGames] = useState<GameRecord[] | null>(null)
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [confirming, setConfirming] = useState(false)
   const [adding, setAdding] = useState(false)
   const [restored, setRestored] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -416,14 +416,7 @@ export default function StudyComposer({
 
         <div className="flex items-center gap-x-3 gap-y-2 flex-wrap justify-end">
           {editing && (
-            <button
-              onClick={() => (confirming ? remove() : setConfirming(true))}
-              className={`text-xs transition-colors ${
-                confirming ? 'text-red-400' : 'text-zinc-600 hover:text-red-400'
-              }`}
-            >
-              {confirming ? 'Really delete?' : 'Delete'}
-            </button>
+            <ConfirmDelete onConfirm={remove} />
           )}
 
           <button
@@ -448,7 +441,7 @@ export default function StudyComposer({
             </button>
           )}
 
-          <button
+          <Button
             onClick={commit}
             disabled={!unsaved || saving}
             title={
@@ -456,10 +449,9 @@ export default function StudyComposer({
                 ? 'Write every change since the last save, in one go'
                 : 'Everything here is saved'
             }
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:hover:bg-zinc-100"
           >
             {saving ? 'Saving…' : unsaved ? 'Save changes' : 'Saved'}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -524,12 +516,7 @@ export default function StudyComposer({
         )
       )}
 
-      {restored !== null && (
-        <p className="text-xs text-amber-400">
-          Unsaved changes from {formatMoment(restored)} were picked up from this device. Save them,
-          or discard to go back to the stored study.
-        </p>
-      )}
+      {restored !== null && <DraftBanner at={restored} what="study" discard />}
 
       {error && <p className="text-xs text-red-400">{error}</p>}
 

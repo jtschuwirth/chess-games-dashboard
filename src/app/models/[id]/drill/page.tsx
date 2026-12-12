@@ -28,6 +28,7 @@ import {
 import { withFrom } from '@/lib/nav'
 import { moveNumberAt } from '@/lib/movetree'
 import type { ModelGame } from '@/types/chess'
+import Button from '@/components/Button'
 
 /** What happened to the move you were just asked for. */
 type Outcome = 'right' | 'missed' | 'shown'
@@ -323,12 +324,12 @@ function DrillBody({ userId, gameId }: { userId: string; gameId: string }) {
               )}
 
               <div className="flex items-center gap-3 flex-wrap">
-                <button
+                <Button
                   onClick={() => setRound(count => count + 1)}
-                  className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors"
+                  
                 >
                   Again
-                </button>
+                </Button>
                 <Link
                   href={withFrom(`/models/${gameId}`, here)}
                   className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
@@ -365,13 +366,13 @@ function DrillBody({ userId, gameId }: { userId: string; gameId: string }) {
                 </p>
               )}
 
-              <button
+              <Button
                 onClick={() => advance(drill, showing.index)}
                 autoFocus
-                className="self-start px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors"
+                className="self-start"
               >
                 Carry on
-              </button>
+              </Button>
             </div>
           ) : (
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-3">

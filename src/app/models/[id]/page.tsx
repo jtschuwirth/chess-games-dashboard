@@ -7,7 +7,6 @@ import BackLink from '@/components/BackLink'
 import Chip from '@/components/Chip'
 import MoveTreeBoard from '@/components/MoveTreeBoard'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
-import { formatMoment } from '@/lib/days'
 import { clearDraft, draftSuperseded, readDraft, writeDraft } from '@/lib/draft'
 import { deleteModelGame, getModelGames, updateModelGame } from '@/lib/firestore'
 import { commentAt as setComment, moveLabel } from '@/lib/movetree'
@@ -27,9 +26,12 @@ import {
   plyLabel,
 } from '@/lib/model-game'
 import type { DrillStat, ModelGame, NewModelGame, PatternLine } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import Button from '@/components/Button'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import { UnsavedDot } from '@/components/Unsaved'
+import DraftBanner from '@/components/DraftBanner'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 /** A shape that is not a model game is not worth restoring, and must not throw later. */
 function isModelGame(body: unknown): boolean {
@@ -54,7 +56,6 @@ function GameBody({ userId, gameId, openPly }: { userId: string; gameId: string;
   const [error, setError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const [confirming, setConfirming] = useState(false)
   const [restored, setRestored] = useState<number | null>(null)
   const [reload, setReload] = useState(0)
 
@@ -189,10 +190,7 @@ function GameBody({ userId, gameId, openPly }: { userId: string; gameId: string;
             {modelGameLabel(game)}
           </h2>
           {unsaved && (
-            <span
-              title="This game has changes that are not saved"
-              className="w-1.5 h-1.5 rounded-full bg-amber-400/80"
-            />
+            <UnsavedDot title="This game has changes that are not saved" />
           )}
         </div>
 
@@ -211,30 +209,17 @@ function GameBody({ userId, gameId, openPly }: { userId: string; gameId: string;
               Guess the moves
             </Link>
           )}
-          <button
-            onClick={() => (confirming ? remove() : setConfirming(true))}
-            className={`text-xs transition-colors ${
-              confirming ? 'text-red-400' : 'text-zinc-600 hover:text-red-400'
-            }`}
-          >
-            {confirming ? 'Really delete?' : 'Delete'}
-          </button>
-          <button
+          <ConfirmDelete onConfirm={remove} />
+          <Button
             onClick={commit}
             disabled={!unsaved || saving}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:hover:bg-zinc-100"
           >
             {saving ? 'Saving…' : unsaved ? 'Save changes' : 'Saved'}
-          </button>
+          </Button>
         </div>
       </div>
 
-      {restored !== null && (
-        <p className="text-xs text-amber-400">
-          Unsaved changes from {formatMoment(restored)} were picked up from this device. Save
-          them, or reload the page to go back to the stored game.
-        </p>
-      )}
+      {restored !== null && <DraftBanner at={restored} what="game" />}
 
       {error && <p className="text-xs text-red-400">{error}</p>}
 

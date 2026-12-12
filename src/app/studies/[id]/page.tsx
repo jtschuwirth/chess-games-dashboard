@@ -17,7 +17,6 @@ import StudyComposer from '@/components/StudyComposer'
 import StudyIdeaList from '@/components/StudyIdeaList'
 import StudyLinks from '@/components/StudyLinks'
 import { DEFAULT_FILTERS } from '@/lib/dashboard-filters'
-import { formatMoment } from '@/lib/days'
 import { clearDraft, draftSuperseded, readDraft, writeDraft } from '@/lib/draft'
 import {
   deleteStudyRecord,
@@ -81,12 +80,14 @@ import {
   type StudyIdea,
   type StudyRecord,
 } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import Button from '@/components/Button'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import DraftBanner from '@/components/DraftBanner'
 
 /** How many games the panel lists before handing you to the dashboard for the rest. */
 const SHOWN_GAMES = 8
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 const COLORS: OpeningColor[] = ['any', 'white', 'black']
 
@@ -149,7 +150,6 @@ function StudyDocBody({
   const [missing, setMissing] = useState(false)
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [confirming, setConfirming] = useState(false)
   const [restored, setRestored] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -478,14 +478,7 @@ function StudyDocBody({
 
         <div className="flex items-center gap-x-3 gap-y-2 flex-wrap justify-end">
           {editing && (
-            <button
-              onClick={() => (confirming ? remove() : setConfirming(true))}
-              className={`text-xs transition-colors ${
-                confirming ? 'text-red-400' : 'text-zinc-600 hover:text-red-400'
-              }`}
-            >
-              {confirming ? 'Really delete?' : 'Delete'}
-            </button>
+            <ConfirmDelete onConfirm={remove} />
           )}
 
           <button
@@ -510,7 +503,7 @@ function StudyDocBody({
             </button>
           )}
 
-          <button
+          <Button
             onClick={commit}
             disabled={!unsaved || saving}
             title={
@@ -518,19 +511,13 @@ function StudyDocBody({
                 ? 'Write every change since the last save, in one go'
                 : 'Everything here is saved'
             }
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40 disabled:hover:bg-zinc-100"
           >
             {saving ? 'Saving…' : unsaved ? 'Save changes' : 'Saved'}
-          </button>
+          </Button>
         </div>
       </div>
 
-      {restored !== null && (
-        <p className="text-xs text-amber-400">
-          Unsaved changes from {formatMoment(restored)} were picked up from this device. Save
-          them, or discard to go back to the stored study.
-        </p>
-      )}
+      {restored !== null && <DraftBanner at={restored} what="study" discard />}
 
       {error && <p className="text-xs text-red-400">{error}</p>}
 

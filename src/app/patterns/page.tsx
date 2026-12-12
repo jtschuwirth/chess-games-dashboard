@@ -34,6 +34,7 @@ import type {
   OpeningLine,
   PatternRecord,
 } from '@/types/chess'
+import Button from '@/components/Button'
 
 /** One row of the list: the write-up and the figures read off it. */
 interface Row {
@@ -312,12 +313,12 @@ function PatternsBody({ userId }: { userId: string }) {
             >
               Tags
             </Link>
-            <button
+            <Button
               onClick={() => setAdding(true)}
-              className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors"
+              
             >
               New pattern
-            </button>
+            </Button>
           </div>
         )}
       </div>

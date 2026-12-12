@@ -19,18 +19,10 @@ import {
   parsePatternPgn,
 } from '@/lib/pattern'
 import type { PatternLine } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import { Caption as Label } from '@/components/Label'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
-function Label({ children, hint }: { children: React.ReactNode; hint?: string }) {
-  return (
-    <span className="text-xs uppercase tracking-wide text-zinc-500">
-      {children}
-      {hint && <span className="normal-case tracking-normal text-zinc-600"> — {hint}</span>}
-    </span>
-  )
-}
 
 /**
  * Writing one line up on a board: the moves, the position it plays from, and what each

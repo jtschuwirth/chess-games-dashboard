@@ -9,6 +9,7 @@ import TagGroupsPanel from '@/components/TagGroupsPanel'
 import { getProfile, getSettings, saveProfile } from '@/lib/firestore'
 import { DEFAULT_SETTINGS, type AnalysisSettings } from '@/lib/settings'
 import type { UserProfile } from '@/types/chess'
+import Button from '@/components/Button'
 
 function ProfileBody({ userId }: { userId: string }) {
   const [profile, setProfile] = useState<UserProfile | null>(null)
@@ -108,13 +109,14 @@ function ProfileBody({ userId }: { userId: string }) {
         </label>
 
         <div className="flex items-center gap-3">
-          <button
+          <Button
+            busy={saving}
             onClick={handleSaveUsernames}
             disabled={saving}
-            className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
+            size="md"
           >
-            {saving ? 'Saving…' : 'Save usernames'}
-          </button>
+            Save usernames
+          </Button>
           {saved && <span className="text-xs text-emerald-400">Saved</span>}
           {error && <span className="text-xs text-red-400">{error}</span>}
           <Link href="/dashboard" className="text-xs text-zinc-500 hover:text-zinc-200 ml-auto">

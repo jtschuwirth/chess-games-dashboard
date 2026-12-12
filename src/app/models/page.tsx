@@ -15,9 +15,9 @@ import {
   sortModelGames,
 } from '@/lib/model-game'
 import type { ModelGame } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import Button from '@/components/Button'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 function ModelsBody({ userId }: { userId: string }) {
   const [games, setGames] = useState<ModelGame[] | null>(null)
@@ -89,12 +89,12 @@ function ModelsBody({ userId }: { userId: string }) {
           appears on. They are reference material, so they stay out of your own results.
         </p>
         {!adding && (
-          <button
+          <Button
             onClick={() => setAdding(true)}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors shrink-0"
+            className="shrink-0"
           >
             Add a game
-          </button>
+          </Button>
         )}
       </div>
 
@@ -117,13 +117,13 @@ function ModelsBody({ userId }: { userId: string }) {
           {error && <p className="text-xs text-red-400">{error}</p>}
 
           <div className="flex items-center gap-3">
-            <button
+            <Button
+              busy={busy}
               onClick={create}
               disabled={busy || pgn.trim().length === 0}
-              className="px-3 py-1.5 text-xs font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
             >
-              {busy ? 'Saving…' : 'Bring it in'}
-            </button>
+              Bring it in
+            </Button>
             <button
               onClick={() => setAdding(false)}
               className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"

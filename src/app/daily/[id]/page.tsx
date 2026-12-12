@@ -46,9 +46,10 @@ import {
   START_FEN,
 } from '@/lib/movetree'
 import type { DailyGame, GameRecord, GameResult, MoveLog, MoveStep } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import DraftBanner from '@/components/DraftBanner'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 const RESULTS: GameResult[] = ['win', 'draw', 'loss']
 
@@ -60,7 +61,6 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState(false)
   const [restored, setRestored] = useState<number | null>(null)
   /** The game as the server last had it, for what "unsaved" means. */
   const [savedGame, setSavedGame] = useState<DailyGame | null>(null)
@@ -210,10 +210,6 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
   }
 
   async function remove() {
-    if (!confirming) {
-      setConfirming(true)
-      return
-    }
     setSaving(true)
     try {
       await deleteDailyGame(userId, gameId)
@@ -281,23 +277,7 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
             <span className="text-xs text-zinc-500">
               {progress.logged} of {progress.moves} written up
             </span>
-            <button
-              onClick={remove}
-              disabled={saving}
-              className={`text-xs transition-colors disabled:opacity-40 ${
-                confirming ? 'text-red-400 font-medium' : 'text-zinc-600 hover:text-red-400'
-              }`}
-            >
-              {confirming ? 'Really delete?' : 'Delete'}
-            </button>
-            {confirming && (
-              <button
-                onClick={() => setConfirming(false)}
-                className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-              >
-                Keep
-              </button>
-            )}
+            <ConfirmDelete onConfirm={remove} disabled={saving} />
           </div>
         </div>
 
@@ -338,12 +318,7 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
         </div>
       </div>
 
-      {restored !== null && (
-        <p className="text-xs text-amber-400/90">
-          Restored what you had not saved on this device, from{' '}
-          {new Date(restored).toLocaleString()}.
-        </p>
-      )}
+      {restored !== null && <DraftBanner at={restored} what="game" />}
 
       <div className="grid gap-5 lg:grid-cols-[26rem_minmax(0,1fr)] items-start">
         <div className="flex flex-col gap-3 lg:sticky lg:top-4">

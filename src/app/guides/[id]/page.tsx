@@ -17,9 +17,10 @@ import {
 } from '@/lib/exercise'
 import { deleteGuide, getGuides, updateGuide } from '@/lib/firestore'
 import type { ExerciseGuide } from '@/types/chess'
+import { INPUT } from '@/components/ui'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import DraftBanner from '@/components/DraftBanner'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
   const router = useRouter()
@@ -29,7 +30,6 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState(false)
   /** Which exercise is open. One at a time: twelve boards at once is a page to scroll. */
   const [openId, setOpenId] = useState<string | null>(null)
   /** When this device last wrote a draft, so the page can say what it restored. */
@@ -201,10 +201,6 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
   }
 
   async function remove() {
-    if (!confirming) {
-      setConfirming(true)
-      return
-    }
     setSaving(true)
     try {
       await deleteGuide(userId, guideId)
@@ -248,23 +244,7 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
                 <span className="text-zinc-600"> · {progress.attempted} started</span>
               )}
             </span>
-            <button
-              onClick={remove}
-              disabled={saving}
-              className={`text-xs transition-colors disabled:opacity-40 ${
-                confirming ? 'text-red-400 font-medium' : 'text-zinc-600 hover:text-red-400'
-              }`}
-            >
-              {confirming ? 'Really delete?' : 'Delete'}
-            </button>
-            {confirming && (
-              <button
-                onClick={() => setConfirming(false)}
-                className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-              >
-                Keep
-              </button>
-            )}
+            <ConfirmDelete onConfirm={remove} disabled={saving} />
           </div>
         </div>
 
@@ -278,12 +258,7 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
         />
       </div>
 
-      {restored !== null && (
-        <p className="text-xs text-amber-400/90">
-          Restored what you had not saved on this device, from{' '}
-          {new Date(restored).toLocaleString()}.
-        </p>
-      )}
+      {restored !== null && <DraftBanner at={restored} what="guide" />}
 
       <div className="flex flex-col gap-3">
         {guide.exercises.map((exercise, index) => (

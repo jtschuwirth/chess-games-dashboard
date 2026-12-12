@@ -33,6 +33,7 @@ import {
   type Severity,
 } from '@/lib/settings'
 import { gamePhases } from '@/lib/clocks'
+import Button from '@/components/Button'
 
 /** In pawns on screen, in centipawns underneath. Nobody thinks in centipawns. */
 function pawns(cp: number): string {
@@ -673,13 +674,14 @@ export default function AnalysisSettingsPanel({
       </div>
 
       <div className="flex items-center gap-3">
-        <button
+        <Button
+          busy={saving}
           onClick={save}
           disabled={saving}
-          className="px-4 py-2 text-sm font-medium bg-zinc-100 text-zinc-900 rounded-lg hover:bg-white transition-colors disabled:opacity-40"
+          size="md"
         >
-          {saving ? 'Saving…' : 'Save settings'}
-        </button>
+          Save settings
+        </Button>
         {saved && <span className="text-xs text-emerald-400">Saved</span>}
         {error && <span className="text-xs text-red-400">{error}</span>}
         <button

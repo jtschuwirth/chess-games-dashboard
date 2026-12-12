@@ -1,12 +1,9 @@
 'use client'
+import { TEXTAREA as FIELD } from '@/components/ui'
+import { Label } from '@/components/Label'
 
-const FIELD =
-  'w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600 resize-y'
 
 /** A question's heading, the one shape every part of a write-up is labelled in. */
-export function EntryLabel({ children }: { children: React.ReactNode }) {
-  return <span className="text-xs font-medium text-zinc-300">{children}</span>
-}
 
 /**
  * The three written questions of a write-up, as the game view, the drill and the
@@ -30,7 +27,7 @@ export default function EntryQuestions({
   return (
     <>
       <label className="flex flex-col gap-1.5">
-        <EntryLabel>Why did I play it?</EntryLabel>
+        <Label>Why did I play it?</Label>
         <textarea
           value={intent}
           onChange={event => onChange({ intent: event.target.value })}
@@ -42,7 +39,7 @@ export default function EntryQuestions({
 
       <div className="flex flex-col gap-1.5">
         <label className="flex flex-col gap-1.5">
-          <EntryLabel>Why is it a mistake?</EntryLabel>
+          <Label>Why is it a mistake?</Label>
           <textarea
             value={cause}
             onChange={event => onChange({ cause: event.target.value })}
@@ -55,7 +52,7 @@ export default function EntryQuestions({
       </div>
 
       <label className="flex flex-col gap-1.5">
-        <EntryLabel>What could I have seen or worked out?</EntryLabel>
+        <Label>What could I have seen or worked out?</Label>
         <textarea
           value={signal}
           onChange={event => onChange({ signal: event.target.value })}

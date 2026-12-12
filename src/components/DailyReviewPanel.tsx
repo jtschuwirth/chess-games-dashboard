@@ -11,9 +11,8 @@ import { STANDING_INK } from '@/lib/verdict'
 import { withFrom } from '@/lib/nav'
 import type { Calibration } from '@/lib/daily-review'
 import type { DailyGame, GameRecord, MoveFailureId, MoveLog, MoveStep } from '@/types/chess'
+import { INPUT_SM as INPUT } from '@/components/ui'
 
-const INPUT =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
 /** A centipawn gap written as pawns, which is how every other figure here reads. */
 function pawns(cp: number): string {
