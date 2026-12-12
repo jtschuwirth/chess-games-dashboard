@@ -10,6 +10,8 @@ import {
   addLine,
   emptyTree,
   fenAt,
+  mainLineFrom,
+  nodeAt,
   plyCount,
   sansAlong,
   type MoveTree,
@@ -286,6 +288,8 @@ export default function DrillCardView({
    * is on the record; a retry is practice, so neither a find nor a second miss is saved.
    */
   const [retry, setRetry] = useState(false)
+  /** A line double-clicked in the move list, for the write-up to ask about. */
+  const [asked, setAsked] = useState<string[] | null>(null)
 
   const step = steps[stepIndex]
   const fen = step.fen
@@ -710,6 +714,8 @@ export default function DrillCardView({
           }
   /** A miss keeps the answer back until it is asked for; anything else shows it. */
   const held = outcome?.tone === 'bad' && !revealed
+  /** An exercise came off a sheet, so there is no game's review to write into. */
+  const canReview = card.from !== 'exercise' && onReviewed
 
   /** The engine's first choice where the card started, for the comparison below. */
   const startBest = sequence[0]?.best ?? answer?.best ?? null
@@ -789,6 +795,20 @@ export default function DrillCardView({
                 setPath(at)
               }}
               orientation={card.color}
+              /*
+                The whole line the move is on, down to its end. Only once the answer is
+                shown, because the write-up it goes into is not on screen before that.
+              */
+              onOpen={
+                canReview && !held
+                  ? at => {
+                      const node = nodeAt(board, at)
+                      if (!node) return
+                      const rest = mainLineFrom(node).slice(1).map(next => next.san)
+                      setAsked([...sansAlong(board, at), ...rest])
+                    }
+                  : undefined
+              }
             />
           ) : (
           <>
@@ -1084,7 +1104,7 @@ export default function DrillCardView({
                   at the one moment the position is still in front of you — which is the
                   moment the review form has always had to reconstruct days later.
                 */}
-                {card.from !== 'exercise' && onReviewed && (
+                {canReview && (
                   <DrillReview
                     userId={userId}
                     gameId={card.gameId}
@@ -1100,6 +1120,8 @@ export default function DrillCardView({
                     suggested={answer.san || undefined}
                     color={card.color}
                     analysis={analysis}
+                    asked={asked}
+                    onAsked={setAsked}
                     onChange={onReviewed}
                   />
                 )}

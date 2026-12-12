@@ -3,6 +3,7 @@ import { classifyMove } from './analysis'
 import { alignClocks, parseControlInput, timeControlKey } from './clocks'
 import { DEFAULT_FILTERS, readFilters, writeFilters, type Filters } from './dashboard-filters'
 import { normalizePlan, planBody } from './plan'
+import { withLine } from './review'
 import { DEFAULT_SETTINGS } from './settings'
 import { parseUsername } from './providers/shared'
 import type { StudyPlan } from '@/types/chess'
@@ -98,5 +99,20 @@ describe('provider usernames', () => {
   it('refuses anything that could leave the path segment', () => {
     expect(() => parseUsername('../admin')).toThrow()
     expect(parseUsername(' magnus ')).toBe('magnus')
+  })
+})
+
+describe('a line added to a write-up', () => {
+  const row = (input: string, rejected = false) => ({ input, why: 'because', rejected })
+
+  it('fills the empty row before adding one', () => {
+    expect(withLine([{ input: '', why: '' }], 'Kf5 Kc5')).toEqual([
+      { input: 'Kf5 Kc5', why: '', rejected: false },
+    ])
+    expect(withLine([row('Nf3')], 'Kf5')).toHaveLength(2)
+  })
+
+  it('changes the kind of a line already there, and keeps its reason', () => {
+    expect(withLine([row('45. Kf5 Kc5')], 'Kf5 Kc5', true)).toEqual([row('45. Kf5 Kc5', true)])
   })
 })

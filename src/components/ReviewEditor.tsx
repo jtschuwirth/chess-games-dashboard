@@ -27,7 +27,7 @@ import type {
   MoveNote,
   ReviewedMistake,
 } from '@/types/chess'
-import { INPUT as FIELD } from '@/components/ui'
+import { DIALOG_CHOICE, INPUT as FIELD } from '@/components/ui'
 import Button from '@/components/Button'
 import { Label } from '@/components/Label'
 import { SaveOne, UnsavedDot } from '@/components/Unsaved'
@@ -54,9 +54,6 @@ function noteDraftFrom(note: MoveNote): NoteDraft {
 type Draft = EntryDraft
 const draftFrom = entryDraft
 
-
-const DIALOG_CHOICE =
-  'text-left px-4 py-3 rounded-xl border border-zinc-800 bg-zinc-950/60 text-sm font-medium text-zinc-100 hover:border-zinc-600 transition-colors'
 
 /**
  * Root-cause analysis of one game: pick the moves that decided it, say why each went

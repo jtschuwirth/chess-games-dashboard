@@ -61,6 +61,7 @@ export default function MoveTreeBoard({
   styleOf,
   badge,
   engine = true,
+  onOpen,
   /** Where `⏮` goes, for a line that does not start at move one. */
   home = [],
   footer,
@@ -101,6 +102,8 @@ export default function MoveTreeBoard({
    * you are choosing your move on is not an aid, it is the end of the game.
    */
   engine?: boolean
+  /** Double-clicking a move in the text, for a screen that can do something with its line. */
+  onOpen?: (path: Path) => void
   home?: Path
   /** Anything to show under the board, such as a clock or an evaluation. */
   footer?: React.ReactNode
@@ -234,7 +237,7 @@ export default function MoveTreeBoard({
         </div>
       )}
 
-      <MoveTreeText tree={tree} path={path} onPath={onPath} styleOf={styleOf} />
+      <MoveTreeText tree={tree} path={path} onPath={onPath} onOpen={onOpen} styleOf={styleOf} />
     </div>
   )
 }
@@ -292,6 +295,7 @@ export function MoveRun({
   numberNext,
   path,
   onPath,
+  onOpen,
   styleOf,
   depth = 0,
 }: {
@@ -304,6 +308,7 @@ export function MoveRun({
   numberNext: boolean
   path: Path
   onPath: (path: Path) => void
+  onOpen?: (path: Path) => void
   styleOf?: (node: MoveNode, path: Path) => BranchStyle | null
   /** How many branches deep this run is, which is what it is drawn from. */
   depth?: number
@@ -320,7 +325,8 @@ export function MoveRun({
       <button
         type="button"
         onClick={() => onPath(here)}
-        title={style?.label}
+        onDoubleClick={onOpen && (() => onOpen(here))}
+        title={style?.label ?? (onOpen && 'Double-click to add this line to the review')}
         className={`px-1 rounded font-mono transition-colors ${
           active
             ? 'bg-zinc-200 text-zinc-900'
@@ -347,6 +353,7 @@ export function MoveRun({
             numberNext
             path={path}
             onPath={onPath}
+            onOpen={onOpen}
             styleOf={styleOf}
             depth={depth + 1}
           />
@@ -360,6 +367,7 @@ export function MoveRun({
         numberNext={variations.length > 0}
         path={path}
         onPath={onPath}
+        onOpen={onOpen}
         styleOf={styleOf}
         depth={depth}
       />
@@ -376,11 +384,13 @@ export function MoveTreeText({
   tree,
   path,
   onPath,
+  onOpen,
   styleOf,
 }: {
   tree: MoveTree
   path: Path
   onPath: (path: Path) => void
+  onOpen?: (path: Path) => void
   styleOf?: (node: MoveNode, path: Path) => BranchStyle | null
 }) {
   if (tree.children.length === 0) {
@@ -406,6 +416,7 @@ export function MoveTreeText({
         numberNext
         path={path}
         onPath={onPath}
+        onOpen={onOpen}
         styleOf={styleOf}
       />
     </div>

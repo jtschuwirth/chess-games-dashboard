@@ -238,7 +238,7 @@ src/
 │                               # PatternStudy, ExerciseCard, FilterPanel, MistakeHeatmap,
 │                               # EnginePanel, PatternForm, TagGroupsPanel,
 │                               # StudyIdeaList, StudyIdeaRow, StudyLinks, LinkPicker,
-│                               # StudyComposer, StudySectionCard, DragHandle,
+│                               # StudyComposer, StudySectionCard, DragHandle, AddLineDialog,
 │                               # TagVocabularyEditor, TagPills,
 │                               # LineEditor, LineBoards,
 │                               # UploadPanel, AccuracyPanel, StatusTag, Section,
@@ -1617,6 +1617,19 @@ src/
 
   **Tags alone are a review**, unlike a star: they are what the Mistake database counts
   and the moves filter narrows by, so a tagged move reads as looked at.
+
+- **A line on the drill's board goes into the write-up by double-clicking it.** Once the
+  answer is shown, the board holds lines you have already played out, and writing one down
+  meant spelling it again in the box underneath. A double-click on any move in the list
+  opens `AddLineDialog` with the whole line that move is on, and **Would play** or **Ruled
+  out** adds it. Pressing a move in the dialog ends the line there, since the tail of a
+  line you were pushing around is often not part of the point.
+
+  With the form open it is one more row, saved with the rest; with it closed it saves on
+  the press, like the star. `withLine` in `lib/review.ts` is the one rule for every button
+  that adds a line: the first empty row or a new one, and a line already there is not
+  added twice but takes the kind it was just given. Not on an exercise, which has no
+  review, and not while a miss is still keeping its answer back.
 
 - **What is written is laid over the games, never into them.** Writing a review back into
   the page's `games` would rebuild the deal: a write-up is what puts a position in the

@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import AddLineDialog from '@/components/AddLineDialog'
 import MistakeEntryCard, { blankEntry, entryDraft, entryOf, type EntryDraft } from '@/components/MistakeEntryCard'
 import StarToggle from '@/components/StarToggle'
 import { parseLine, playMove } from '@/lib/board'
@@ -14,6 +15,7 @@ import {
   proposedText,
   repeatsOf,
   verdictKey,
+  withLine,
 } from '@/lib/review'
 import { tagName, type TagGroup } from '@/lib/tags'
 import { useLineVerdicts } from '@/lib/use-line-verdicts'
@@ -52,6 +54,8 @@ export default function DrillReview({
   startOpen = false,
   color,
   analysis,
+  asked = null,
+  onAsked,
   onChange,
 }: {
   userId: string
@@ -81,6 +85,9 @@ export default function DrillReview({
   color: Color
   /** The game's analysis, so the marked moves can be offered as repeats. */
   analysis?: StoredAnalysis
+  /** A line double-clicked under the caller's board, waiting to be told which kind it is. */
+  asked?: string[] | null
+  onAsked?: (line: string[] | null) => void
   onChange: (review: GameReview | null) => void
 }) {
   const entry = review?.mistakes.find(mistake => mistake.ply === ply) ?? null
@@ -153,6 +160,25 @@ export default function DrillReview({
   }
 
   /**
+   * A line off the board. With the form open it is one more row of what you are writing,
+   * saved with the rest of it; with it closed there is nothing else to wait for, so it
+   * saves on the press like the star.
+   */
+  async function addLine(line: string, rejected: boolean) {
+    if (open) {
+      setDraft(current => ({ ...current, better: withLine(current.better, line, rejected) }))
+      return
+    }
+    if (saving) return
+    const from = fresh()
+    await write(toEntry({ ...from, better: withLine(from.better, line, rejected) }))
+  }
+
+  const dialog = (
+    <AddLineDialog ply={ply} line={asked} onAdd={addLine} onClose={() => onAsked?.(null)} />
+  )
+
+  /**
    * The star writes on the press, like a sheet's, and needs nothing else written.
    *
    * It is a field on an entry, so on a move with none it writes an entry carrying the star
@@ -186,6 +212,7 @@ export default function DrillReview({
   if (open) {
     return (
       <div className="flex flex-col gap-3 border-t border-zinc-800 pt-3">
+        {dialog}
         <span className="text-xs uppercase tracking-wide text-zinc-500">
           {entry ? 'Edit this write-up' : 'Write this one up'}
         </span>
@@ -204,15 +231,7 @@ export default function DrillReview({
             suggested && (
               <button
                 type="button"
-                onClick={() => {
-                  const empty = draft.better.findIndex(row => row.input.trim().length === 0)
-                  patch({
-                    better:
-                      empty === -1
-                        ? [...draft.better, { input: suggested, why: '' }]
-                        : draft.better.map((row, at) => (at === empty ? { ...row, input: suggested } : row)),
-                  })
-                }}
+                onClick={() => patch({ better: withLine(draft.better, suggested) })}
                 className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
               >
                 use <span className="font-mono text-zinc-300">{suggested}</span>, the move you just played
@@ -258,6 +277,7 @@ export default function DrillReview({
 
   return (
     <div className="flex flex-col gap-2 border-t border-zinc-800 pt-3">
+      {dialog}
       {written && (
         <div className="flex flex-col gap-1 text-sm">
           {entry.intent && (

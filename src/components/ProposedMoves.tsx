@@ -5,7 +5,7 @@ import Chip from '@/components/Chip'
 import { analyzePosition } from '@/lib/engine'
 import { sanFromUci } from '@/lib/board'
 import { fromMover } from '@/lib/review'
-import { lineSteps, verdictKey } from '@/lib/review'
+import { lineSteps, verdictKey, withLine } from '@/lib/review'
 import { MAX_LINE_PLIES, lineTokens, parseLine } from '@/lib/board'
 import { ENGINE_DEPTH, type MoveTag } from '@/lib/analysis'
 import { formatEval, isFault, markColor } from '@/lib/review'
@@ -273,12 +273,7 @@ export default function ProposedMoves({
         {boardLine && boardLine.length > 0 && (
           <button
             type="button"
-            onClick={() => {
-              const line = boardLine.join(' ')
-              const empty = rows.findIndex(row => row.input.trim().length === 0)
-              if (empty === -1) onChange([...rows, { input: line, why: '' }])
-              else onChange(rows.map((row, at) => (at === empty ? { ...row, input: line } : row)))
-            }}
+            onClick={() => onChange(withLine(rows, boardLine.join(' ')))}
             title={`Take ${boardLine.join(' ')} from the board`}
             className="text-violet-300 hover:text-violet-100 transition-colors"
           >

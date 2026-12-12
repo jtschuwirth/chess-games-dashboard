@@ -554,3 +554,23 @@ export function formatEval(cp: number | null, color: Color): string {
   if (cp === null) return '—'
   return formatCp(color === 'white' ? cp : -cp)
 }
+
+/**
+ * A line put into the rows of a write-up: the first empty row, or a new one at the end.
+ *
+ * A line already there is not added twice. It takes the kind it was just given, which is
+ * how a line you would play becomes one you ruled out without finding its row.
+ */
+export function withLine<Row extends { input: string; why: string; rejected?: boolean }>(
+  rows: Row[],
+  line: string,
+  rejected = false,
+): (Row | { input: string; why: string; rejected: boolean })[] {
+  const moves = (input: string) => input.replace(/\d+\.+/g, ' ').trim().split(/[\s,]+/).join(' ')
+  const same = rows.findIndex(row => moves(row.input) === moves(line))
+  if (same !== -1) return rows.map((row, at) => (at === same ? { ...row, rejected } : row))
+
+  const empty = rows.findIndex(row => row.input.trim().length === 0)
+  if (empty === -1) return [...rows, { input: line, why: '', rejected }]
+  return rows.map((row, at) => (at === empty ? { ...row, input: line, rejected } : row))
+}
