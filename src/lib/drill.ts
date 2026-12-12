@@ -151,6 +151,23 @@ export interface DrillCard {
 }
 
 /**
+ * A card before its position is worked out. Finding the position means replaying the
+ * game, which over every game held the page for nine seconds, and nothing but the board
+ * reads it: the counts, the filters and the deal all work from this.
+ */
+export type UndealtCard = Omit<DrillCard, 'fen'>
+
+/**
+ * The card with its position, for the one on screen. Null when the game's moves do not
+ * play that far.
+ */
+export function dealCard(card: UndealtCard | DrillCard, game: GameRecord | undefined): DrillCard | null {
+  if ('fen' in card) return card
+  const fen = game && replayGame(game.moves).fens[card.ply]
+  return fen ? { ...card, fen } : null
+}
+
+/**
  * How likely a position is to come up, which is not the same as how badly you need it.
  *
  * Hardest-first was the rule and it had one failure mode that mattered: the order was a
@@ -206,7 +223,7 @@ function draw(key: string, seed: number): number {
  * rule the old sort already kept by being deterministic. A new seed is a new session,
  * which is what going round again asks for.
  */
-export function shuffleByWeight(cards: DrillCard[], seed: number): DrillCard[] {
+export function shuffleByWeight<T extends UndealtCard>(cards: T[], seed: number): T[] {
   return [...cards]
     .map(card => ({
       card,
@@ -228,26 +245,12 @@ export function shuffleByWeight(cards: DrillCard[], seed: number): DrillCard[] {
  * mark. In `all`, a position is worth drilling if the engine called it a blunder or a
  * mistake — the same two marks the rest of the app shows.
  */
-export function buildDrillCards(games: GameRecord[]): DrillCard[] {
-  return games.flatMap(game => {
-    let cards = built.get(game)
-    if (!cards) {
-      cards = cardsOf(game)
-      built.set(game, cards)
-    }
-    return cards
-  })
+export function buildDrillCards(games: GameRecord[]): UndealtCard[] {
+  return games.flatMap(cardsOf)
 }
 
-/**
- * Each game's cards, kept for as long as the game object is. Replaying a game is nearly all
- * the cost, and both a filter press and Apply ask for the same games again. A load hands
- * back new objects, so a synced, reviewed or re-read game is built again.
- */
-const built = new WeakMap<GameRecord, DrillCard[]>()
-
-function cardsOf(game: GameRecord): DrillCard[] {
-  const cards: DrillCard[] = []
+function cardsOf(game: GameRecord): UndealtCard[] {
+  const cards: UndealtCard[] = []
 
   const reviewed = new Map(
     (game.review?.mistakes ?? []).map(mistake => [mistake.ply, mistake] as const),
@@ -263,8 +266,6 @@ function cardsOf(game: GameRecord): DrillCard[] {
 
   if (plies.length === 0) return cards
 
-  // one replay per game, reused by every position drawn from it
-  const { fens } = replayGame(game.moves)
   const tags = new Map((game.analysis?.moves ?? []).map(move => [move.ply, move.tag]))
   const evals = new Map(
     (game.analysis?.moves ?? []).map(move => [move.ply, move] as const),
@@ -273,8 +274,7 @@ function cardsOf(game: GameRecord): DrillCard[] {
   const factsAt = gameFacts(game)
 
   for (const ply of plies.sort((a, b) => a - b)) {
-    const fen = fens[ply]
-    if (!fen) continue
+    if (ply >= game.moves.length) continue
 
     const mistake = reviewed.get(ply)
     const played = mistake?.san ?? game.moves[ply] ?? ''
@@ -283,7 +283,6 @@ function cardsOf(game: GameRecord): DrillCard[] {
       key: `${game.id}:${ply}`,
       gameId: game.id,
       ply,
-      fen,
       color: game.color,
       moveNumber: Math.floor(ply / 2) + 1,
       played,
@@ -597,7 +596,7 @@ export interface DrillProgress {
  * are the whole reason for writing reviews down: "I keep missing back-rank ideas" is
  * actionable in a way that "62%" is not.
  */
-export function drillProgress(cards: DrillCard[]): DrillProgress {
+export function drillProgress(cards: UndealtCard[]): DrillProgress {
   const byTag = new Map<string, TagScore>()
   let tried = 0
   let sticking = 0
@@ -656,7 +655,7 @@ export function drillProgress(cards: DrillCard[]): DrillProgress {
 export const DRILL_LINES = 3
 
 /** Whether a card survives the moves filter. An exercise has no facts, so none of it. */
-export function matchesDrill(card: DrillCard, filter: MistakeFilter): boolean {
+export function matchesDrill(card: UndealtCard, filter: MistakeFilter): boolean {
   return card.facts !== null && matchesMistake(card.facts, filter)
 }
 

@@ -20,19 +20,30 @@ import type { GameRecord } from '@/types/chess'
  */
 const replays = new Map<string, { moves: string; keys: GameKeys }>()
 
-/** Every position each game passed through, so repeated matching costs one replay. */
-export function positionKeyMap(games: GameRecord[]): Map<string, GameKeys> {
-  const map = new Map<string, GameKeys>()
-  for (const game of games) {
-    const moves = game.moves.join(' ')
-    let hit = replays.get(game.id)
-    if (!hit || hit.moves !== moves) {
-      hit = { moves, keys: gamePositionKeys(game.moves) }
-      replays.set(game.id, hit)
-    }
-    map.set(game.id, hit.keys)
+/** Looks up the positions a game passed through, by game id. */
+export interface PositionKeys {
+  get(id: string): GameKeys | undefined
+}
+
+/**
+ * Every position each game passed through. A game is replayed when it is first asked for
+ * and not before, so a page that only lists all games replays none of them.
+ */
+export function positionKeyMap(games: GameRecord[]): PositionKeys {
+  const byId = new Map(games.map(game => [game.id, game] as const))
+  return {
+    get(id) {
+      const game = byId.get(id)
+      if (!game) return undefined
+      const moves = game.moves.join(' ')
+      let hit = replays.get(id)
+      if (!hit || hit.moves !== moves) {
+        hit = { moves, keys: gamePositionKeys(game.moves) }
+        replays.set(id, hit)
+      }
+      return hit.keys
+    },
   }
-  return map
 }
 
 /**
@@ -75,14 +86,16 @@ export function matchesOpening(
 export function scopeGames(
   games: GameRecord[],
   tree: OpeningNode[],
-  keys: Map<string, GameKeys>,
+  keys: PositionKeys,
   filters: Filters,
   now: Date = new Date(),
 ): GameRecord[] {
   return games.filter(
     game =>
       matchesCriteria(game, filters, now) &&
-      matchesOpening(game, keys.get(game.id) ?? new Map(), tree, filters.opening, filters.arrival),
+      // checked here as well, because asking for a game's keys is what replays it
+      (filters.opening === ALL_OPENINGS ||
+        matchesOpening(game, keys.get(game.id) ?? new Map(), tree, filters.opening, filters.arrival)),
   )
 }
 
@@ -97,7 +110,7 @@ export function scopeGames(
 export function arrivalCounts(
   games: GameRecord[],
   tree: OpeningNode[],
-  keys: Map<string, GameKeys>,
+  keys: PositionKeys,
   filters: Filters,
   now: Date = new Date(),
 ): { played: number; transposed: number } | null {

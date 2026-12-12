@@ -36,6 +36,7 @@ import {
   DEFAULT_EXERCISE_FILTER,
   DRILL_PRESETS,
   buildDrillCards,
+  dealCard,
   buildExerciseCards,
   drillProgress,
   isDrillSource,
@@ -298,6 +299,9 @@ function LearnBody({ userId }: { userId: string }) {
     () => new Map((games ?? []).map(game => [game.id, game] as const)),
     [games],
   )
+  const next = cards[index] ?? null
+  // only the card on screen needs its position, so only its game is replayed
+  const current = useMemo(() => next && dealCard(next, gameById.get(next.gameId)), [next, gameById])
 
   /**
    * Everything a preset sets, in one press — see `DRILL_PRESETS`.
@@ -386,8 +390,6 @@ function LearnBody({ userId }: { userId: string }) {
       </div>
     )
   }
-
-  const current = cards[index] ?? null
 
   /** A sheet row: whether the sheet is starred, whether the exercise is ticked. */
   const exerciseRow = (row: keyof ExerciseFilter, label: string, yes: string, no: string) => (
@@ -552,7 +554,12 @@ function LearnBody({ userId }: { userId: string }) {
         }
       />
 
-      {!applied ? null : current ? (
+      {!applied ? null : next && !current ? (
+        <div className="flex items-center gap-3 text-sm text-zinc-500">
+          That game&apos;s moves could not be read.
+          <Button onClick={() => setIndex(prev => prev + 1)}>Next position</Button>
+        </div>
+      ) : current ? (
         <DrillCardView
           key={current.key}
           userId={userId}

@@ -1420,9 +1420,11 @@ src/
   deck held in state, which is one more copy of the truth to keep in step with the rows
   that produced it.
 
-  The second pass is free because `buildDrillCards` keeps each game's cards against the
-  game object: replaying was nearly all of it, and doing it again on Apply held the page
-  for 8.8 seconds over 1,794 games. Apply is also a transition, so the button spins and
+  The second pass is cheap because **a card has no position until it is on screen**.
+  `buildDrillCards` returns `UndealtCard`s and `dealCard` replays the one game behind the
+  card in front of you: the counts, the filters and the deal never read a position, and
+  replaying every game to give them one held the page for nine seconds over 1,794 games.
+  All 4,834 cards now build in 70 ms. Apply is also a transition, so the button spins and
   says `Dealing…` through whatever wait is left.
 
   **Nothing is dealt until Apply.** The page opens on the panel and its counts alone, with
@@ -1954,6 +1956,11 @@ src/
   the moves, so a game whose moves were corrected is replayed again: the second build took
   5 ms. And a study reads the games at all only once it covers an opening, which is the
   only thing that counts them — an endgame study opens without touching the collection.
+
+  **And a game is only replayed when something asks for its positions.** `positionKeyMap`
+  returns a lookup rather than a filled map, and `scopeGames` does not ask at *All games*,
+  so Learn and Mistakes open without replaying anything. Picking an opening still pays for
+  the games the other filters left, once per tab.
 
 - **The studies pages answer from the device and then from the server.** Reading fresh
   was right about correctness and cost a round trip per collection on every page: half a
