@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js'
 import { describe, expect, it } from 'vitest'
 import { fastPositionKeys } from './fast-replay'
-import { chessPositionKeys, gamePositionKeys } from './opening'
+import { chessPositionKeys, gamePositionKeys, piecesBefore } from './opening'
 
 /** A seeded random game, which reaches the pins, promotions and lost rights real ones rarely do. */
 function randomGame(seed: number): string[] {
@@ -34,6 +34,13 @@ describe('the fast replay', () => {
     const keys = fastPositionKeys(moves, 60)
     expect(keys).toHaveLength(moves.length)
     expect(keys).toEqual(chessPositionKeys(moves, 60))
+  })
+
+  it('says what is left on the board before each move', () => {
+    // the recapture on ply 7 takes the second queen
+    const moves = 'e4 e5 d4 exd4 Qxd4 Qf6 Qxf6 Nxf6 Nc3'.split(' ')
+    expect(piecesBefore(moves)[7]).toBe('pnbrq')
+    expect(piecesBefore(moves)[8]).toBe('pnbr')
   })
 
   it('hands a move it cannot read to chess.js, which keeps what came before it', () => {

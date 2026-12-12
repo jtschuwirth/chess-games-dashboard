@@ -72,6 +72,26 @@ export function gamePositionKeys(moves: string[], limitPly: number = MAX_OPENING
   return keys
 }
 
+const onBoard = new WeakMap<string[], string[]>()
+
+/**
+ * Which kinds of piece either side still has before each move, as letters: `prq` is pawns,
+ * rooks and queens. Kings are left out, since they never go. Kept per move list, because
+ * every filter press asks again.
+ */
+export function piecesBefore(moves: string[]): string[] {
+  let out = onBoard.get(moves)
+  if (!out) {
+    const keys = fastPositionKeys(moves, moves.length) ?? chessPositionKeys(moves, moves.length)
+    out = ['pnbrq', ...keys.map(key => {
+      const placement = key.slice(0, key.indexOf(' ')).toLowerCase()
+      return [...'pnbrq'].filter(piece => placement.includes(piece)).join('')
+    })]
+    onBoard.set(moves, out)
+  }
+  return out
+}
+
 /** The same list from chess.js: slower, and the answer for a move the fast one cannot read. */
 export function chessPositionKeys(moves: string[], limitPly: number): string[] {
   const chess = new Chess()

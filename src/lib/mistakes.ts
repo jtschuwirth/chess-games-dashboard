@@ -14,6 +14,7 @@
  */
 import { THINK_BANDS, thinkBandOf } from './accuracy'
 import { gamePhases, thinkPerPly, type GamePhase } from './clocks'
+import { piecesBefore } from './opening'
 import { breadthOf, standingOf, verdictsOf } from './verdict'
 import { BREADTHS, STANDINGS, type Breadth, type Standing } from './bands'
 import { isBlank, isFault, markBadge, moveNotesOf, repeatsOf } from './review'
@@ -27,6 +28,9 @@ const THINK_LABELS = THINK_BANDS.map(band => band.label)
 
 export const PIECES = ['p', 'n', 'b', 'r', 'q', 'k'] as const
 export type Piece = (typeof PIECES)[number]
+
+/** The pieces that can be gone from a board, which is every one but the king. */
+export const BOARD_PIECES = PIECES.filter(piece => piece !== 'k')
 
 export const PIECE_LABEL: Record<Piece, string> = {
   p: 'Pawn',
@@ -89,6 +93,8 @@ export interface MoveFacts {
   tag: string | null
   square: string | null
   piece: Piece | null
+  /** The kinds of piece either side had when it was played, as `piecesBefore` writes them. */
+  board: string
   phase: string | null
   thinkBand: string | null
   stood: Standing | null
@@ -113,6 +119,7 @@ export interface MoveFacts {
 export function gameFacts(game: GameRecord, config: AnalysisSettings = settings()) {
   const phases = gamePhases(config)
   const spent = thinkPerPly(game)
+  const boards = piecesBefore(game.moves)
   const verdicts = verdictsOf(game, config)
   const shape = shapeOf(game, config)
   const arc = shape ? arcOf(shape, game.result, config) : null
@@ -138,6 +145,7 @@ export function gameFacts(game: GameRecord, config: AnalysisSettings = settings(
       tag,
       square: landedOn(san, game.color),
       piece: san ? pieceMoved(san) : null,
+      board: boards[ply] ?? '',
       phase: phaseOfMove(Math.floor(ply / 2) + 1, phases),
       thinkBand: think === null ? null : thinkBandOf(think),
       stood: cpBefore === null ? null : standingOf(cpBefore, config),
@@ -299,6 +307,12 @@ export interface MistakeFilter {
   marks: string[]
   /** Pieces to keep. Empty means every piece. */
   pieces: Piece[]
+  /**
+   * What has to be on the board, and what must not: `r` is a rook somewhere, `-q` is no
+   * queen for either side. All of them have to be true, so `r`, `-q`, `-b`, `-n` is a rook
+   * endgame. Empty means whatever is on it.
+   */
+  board: string[]
   /** Phase labels to keep, as `gamePhases` writes them. Empty means anywhere. */
   phases: string[]
   /** Think-time band labels to keep. Empty means however long you took. */
@@ -331,6 +345,7 @@ export const TRIS: Tri[] = ['any', 'yes', 'no']
 export const NO_MISTAKE_FILTER: MistakeFilter = {
   marks: [],
   pieces: [],
+  board: [],
   phases: [],
   think: [],
   squares: [],
@@ -364,6 +379,9 @@ export function matchesMistake(row: MoveFacts, filter: MistakeFilter): boolean {
     return false
   }
   if (filter.pieces.length > 0 && (row.piece === null || !filter.pieces.includes(row.piece))) {
+    return false
+  }
+  if (!filter.board.every(want => (want[0] === '-' ? !row.board.includes(want[1]) : row.board.includes(want)))) {
     return false
   }
   if (filter.phases.length > 0 && (row.phase === null || !filter.phases.includes(row.phase))) {
@@ -438,6 +456,7 @@ export function toggleIn<T>(list: T[], value: T): T[] {
 const LIST_KEYS = {
   marks: 'mark',
   pieces: 'piece',
+  board: 'board',
   phases: 'played',
   think: 'think',
   squares: 'square',
@@ -472,6 +491,7 @@ export function readMoveFilter(params: URLSearchParams): MistakeFilter {
     // a mark is whatever the account shows, which is a setting rather than a fixed list
     marks: list('mark').filter(value => value === '??' || value === '?' || value === '?!'),
     pieces: known('piece', PIECES),
+    board: known('board', BOARD_PIECES.flatMap(piece => [piece, `-${piece}`])),
     // by shape, not against the phases in force: this is read at mount, before the
     // account's own phases have loaded, and checking then dropped every custom label
     phases: list('played').filter(value => /^\d+(-\d+|\+)$/.test(value)),

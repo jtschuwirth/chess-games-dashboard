@@ -843,6 +843,15 @@ src/
   is what makes the rows worth having: 1641 marked moves, 58 of them played past move 50,
   18 of those a king move — and the heatmap of those eighteen is a different board.
 
+- **What was on the board is a row of its own, and each piece is asked three ways.** The
+  piece row says what you *moved*, so "my rook endgames" had no answer on it. **On the
+  board** does: a press asks for positions with the piece, the next for positions without
+  it, the next for either, and all of them have to hold, so a rook and no queen, bishop or
+  knight is one slice. It is either side's pieces, since an endgame is named after what is
+  left and not whose it is. `board` is one list, `r` and `-q`, so it travels in the address
+  like the others. `piecesBefore` reads it off the fast replay, kept per game. The old row
+  is **Piece moved**.
+
 - **A chip also carries what its count is out of, and without that every one of them
   misleads.** `506` marked moves played in under five seconds against `5` played after a
   think over five minutes reads as a damning fact about moving fast. It is very nearly a

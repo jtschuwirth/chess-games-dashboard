@@ -7,6 +7,7 @@ import PieceSprites, { PieceIcon } from '@/components/PieceSprites'
 import { THINK_BANDS } from '@/lib/accuracy'
 import { gamePhases } from '@/lib/clocks'
 import {
+  BOARD_PIECES,
   BREADTHS_IN,
   PIECES,
   PIECE_LABEL,
@@ -191,7 +192,48 @@ export default function MoveFilterRows({
         })}
       </FilterRow>
 
-      <FilterRow label="Piece">
+      <FilterRow
+        label="On the board"
+        title="What either side still had. Press once for positions with the piece, again for positions without it, again for either"
+      >
+        {BOARD_PIECES.map(piece => {
+          const without = `-${piece}`
+          const others = filter.board.filter(want => want !== piece && want !== without)
+          const rest = facts.filter(fact => matchesMistake(fact, { ...filter, board: others }))
+          const has = rest.filter(fact => fact.board.includes(piece)).length
+          const lacks = rest.length - has
+          const state = filter.board.includes(piece) ? 'with' : filter.board.includes(without) ? 'without' : 'either'
+          // any, with, without and round again, stepping over one that would leave nothing
+          const next =
+            state === 'either' && has > 0 ? [piece] : state !== 'without' && lacks > 0 ? [without] : []
+          const name = PIECE_LABEL[piece].toLowerCase()
+          return (
+            <Chip
+              key={piece}
+              active={state === 'with'}
+              excluded={state === 'without'}
+              disabled={state === 'either' && rest.length === 0}
+              onClick={() => onChange(current => ({ ...current, board: [...others, ...next] }))}
+              title={`${
+                state === 'with' ? `With a ${name}` : state === 'without' ? `No ${name}s` : `With or without a ${name}`
+              } — ${plural(has)} with, ${lacks} without`}
+            >
+              <span className="relative inline-flex">
+                <span className={state === 'without' ? 'opacity-70' : ''}>
+                  <PieceIcon piece={piece} color="white" size="w-4 h-4" />
+                </span>
+                {state === 'without' && (
+                  <svg viewBox="0 0 16 16" className="absolute inset-0 w-4 h-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                    <path d="M2 14L14 2" />
+                  </svg>
+                )}
+              </span>
+            </Chip>
+          )
+        })}
+      </FilterRow>
+
+      <FilterRow label="Piece moved" title="The piece you played, not what was on the board">
         {PIECES.map(piece => {
           const chip = list('pieces', piece)
           return (

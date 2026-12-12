@@ -47,12 +47,14 @@ describe('the moves filter, asked of the drill', () => {
     expect(plies({ ...NO_MISTAKE_FILTER, hard: 'no' })).toEqual([2, 4])
     expect(plies({ ...NO_MISTAKE_FILTER, marks: ['??'], pieces: ['n'] })).toEqual([6])
     expect(plies({ ...NO_MISTAKE_FILTER, tags: ['drifted'] })).toEqual([2])
+    expect(plies({ ...NO_MISTAKE_FILTER, board: ['q', 'p'] })).toEqual([2, 4, 6])
+    expect(plies({ ...NO_MISTAKE_FILTER, board: ['q', '-r'] })).toEqual([])
     expect(plies({ ...NO_MISTAKE_FILTER, tags: ['-'] })).toEqual([4, 6])
     expect(plies({ ...NO_MISTAKE_FILTER, tags: ['drifted', '-'] })).toEqual([2, 4, 6])
   })
 
   it('travels in the path, and drops what no row holds', () => {
-    const filter = { ...NO_MISTAKE_FILTER, starred: 'no' as const, pieces: ['q' as const], phases: ['51+', '12-20'], tags: ['hung a piece', '-'] }
+    const filter = { ...NO_MISTAKE_FILTER, starred: 'no' as const, pieces: ['q' as const], board: ['r', '-q'], phases: ['51+', '12-20'], tags: ['hung a piece', '-'] }
     const query = new URLSearchParams({ ...writeMoveFilter(filter), piece: 'q,z', phase: '11-15' })
     expect(readMoveFilter(new URLSearchParams(query.toString()))).toEqual(filter)
   })
