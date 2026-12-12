@@ -1520,6 +1520,12 @@ src/
   the move and start again, and a write-up costing a page change is one that does not get
   made.
 
+  **Its boxes are the review form's boxes.** `EntryQuestions` is the three written
+  questions — labelled, multi-line and resizable — and `ProposedMoves` the line rows with
+  *would play* / *ruled out*, both drawn by the game view and by this form, so the two
+  cannot drift. `ProposedMoves` reads the engine only when handed `verdicts` and offers
+  *engine's choice* only when handed `onAsk`, which this form does not.
+
   It is deliberately **not** the review form — no repeats, no refutation walk, no engine
   reading under each line, because those belong to a screen where you are going over a
   whole game deciding which moves mattered. Here there is one move and it has been picked

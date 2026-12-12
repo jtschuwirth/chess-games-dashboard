@@ -8,6 +8,7 @@ import ProposedMoves, {
   type Verdict,
 } from '@/components/ProposedMoves'
 import StarToggle from '@/components/StarToggle'
+import EntryQuestions from '@/components/EntryQuestions'
 import MoveLinks from '@/components/MoveLinks'
 import TagPicker from '@/components/TagPicker'
 import { lineTokens, parseLine, playMove, plyLabel, sanFromUci, type Ply } from '@/lib/board'
@@ -1205,57 +1206,17 @@ export default function ReviewEditor({
               ) : (
                 <>
               {!draft.unreasonable && (
-                <>
-                  <div className="flex flex-col gap-1.5">
-                    <Label>
-                      Why did I play it?
-                    </Label>
-                    <textarea
-                      value={draft.intent}
-                      onChange={event => patch(draft.ply, { intent: event.target.value })}
-                      rows={3}
-                      placeholder="I thought it won the b2 pawn and I could get back in time…"
-                      className={`${FIELD} resize-y`}
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <Label>
-                      Why is it a mistake?
-                    </Label>
-                    <textarea
-                      value={draft.cause}
-                      onChange={event => patch(draft.ply, { cause: event.target.value })}
-                      rows={4}
-                      placeholder="It drops the h-pawn and opens a file at my king…"
-                      className={`${FIELD} resize-y`}
-                    />
-
-                    {/*
-                      What they have, a press at a time.
-
-                      The alternative was copying the position into another tab to find
-                      out, which is the one thing that reliably stops a review being
-                      written. It is behind a press and reveals one ply at a time so the
-                      answer is still yours to find: the first press is their reply and
-                      nothing else, which is usually the whole of it.
-                    */}
-                    {renderRefutation(draft.ply)}
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <Label>
-                      What could I have seen or worked out?
-                    </Label>
-                    <textarea
-                      value={draft.signal}
-                      onChange={event => patch(draft.ply, { signal: event.target.value })}
-                      rows={4}
-                      placeholder="Their rook was already on the open file, so any pawn move there needed a check…"
-                      className={`${FIELD} resize-y`}
-                    />
-                  </div>
-                </>
+                <EntryQuestions
+                  intent={draft.intent}
+                  cause={draft.cause}
+                  signal={draft.signal}
+                  onChange={changes => patch(draft.ply, changes)}
+                  /*
+                    What they have, a press at a time — behind a press and a ply at a
+                    time, so the answer is still yours to find.
+                  */
+                  afterCause={renderRefutation(draft.ply)}
+                />
               )}
 
               <ProposedMoves

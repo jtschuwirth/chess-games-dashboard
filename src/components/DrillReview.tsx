@@ -2,7 +2,9 @@
 
 import { useState } from 'react'
 import StarToggle from '@/components/StarToggle'
+import EntryQuestions, { EntryLabel } from '@/components/EntryQuestions'
 import MoveLinks from '@/components/MoveLinks'
+import ProposedMoves, { EMPTY_ROW, type ProposedRow } from '@/components/ProposedMoves'
 import TagPicker from '@/components/TagPicker'
 import { parseLine } from '@/lib/board'
 import { saveReviewEntry } from '@/lib/firestore'
@@ -10,13 +12,8 @@ import { betterMovesOf, isStarOnly, missingFrom, proposedHasContent } from '@/li
 import { tagName, type TagGroup } from '@/lib/tags'
 import type { GameReview, ProposedMove, ReviewedMistake } from '@/types/chess'
 
-const FIELD =
-  'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600'
 
-interface Row {
-  input: string
-  why: string
-}
+type Row = ProposedRow
 
 interface Draft {
   intent: string
@@ -32,8 +29,12 @@ interface Draft {
 
 function rowsFrom(entry: ReviewedMistake | null): Row[] {
   const moves = entry ? betterMovesOf(entry) : []
-  const rows = moves.map(move => ({ input: move.text ?? move.line.join(' '), why: move.why }))
-  return rows.length > 0 ? rows : [{ input: '', why: '' }]
+  const rows = moves.map(move => ({
+    input: move.text ?? move.line.join(' '),
+    why: move.why,
+    ...(move.rejected ? { rejected: true } : {}),
+  }))
+  return rows.length > 0 ? rows : [EMPTY_ROW]
 }
 
 function draftFrom(entry: ReviewedMistake | null): Draft {
@@ -129,6 +130,8 @@ export default function DrillReview({
         // what you typed is kept where it did not all parse, so a slip comes back to be
         // fixed rather than being thrown away with the reason written beside it
         if (typed !== line.join(' ')) move.text = typed
+        // set only when true, so a line you would play stores nothing extra
+        if (row.rejected) move.rejected = true
         return move
       })
       .filter(proposedHasContent)
@@ -209,7 +212,7 @@ export default function DrillReview({
 
   if (open) {
     return (
-      <div className="flex flex-col gap-2.5 border-t border-zinc-800 pt-3">
+      <div className="flex flex-col gap-4 border-t border-zinc-800 pt-3">
         <div className="flex items-center gap-2">
           <span className="text-xs uppercase tracking-wide text-zinc-500">
             {entry ? 'Edit this write-up' : 'Write this one up'}
@@ -222,80 +225,46 @@ export default function DrillReview({
           />
         </div>
 
-        <input
-          value={draft.intent}
-          onChange={event => patch({ intent: event.target.value })}
-          placeholder="Why did I play it?"
-          className={`${FIELD} w-full`}
-        />
-        <input
-          value={draft.cause}
-          onChange={event => patch({ cause: event.target.value })}
-          placeholder="Why is it a mistake?"
-          className={`${FIELD} w-full`}
-        />
-        <input
-          value={draft.signal}
-          onChange={event => patch({ signal: event.target.value })}
-          placeholder="What could I have seen?"
-          className={`${FIELD} w-full`}
-        />
+        {!draft.unreasonable && (
+          <EntryQuestions
+            intent={draft.intent}
+            cause={draft.cause}
+            signal={draft.signal}
+            onChange={changes => patch(changes)}
+          />
+        )}
 
-        <div className="flex flex-col gap-1.5">
-          {draft.better.map((row, index) => (
-            <div key={index} className="flex gap-1.5">
-              <input
-                value={row.input}
-                onChange={event =>
-                  patch({
-                    better: draft.better.map((other, at) =>
-                      at === index ? { ...other, input: event.target.value } : other,
-                    ),
-                  })
-                }
-                placeholder="What I would play — Nd5 Bxe7 Qxe7"
-                className={`${FIELD} font-mono w-40 shrink-0`}
-              />
-              <input
-                value={row.why}
-                onChange={event =>
-                  patch({
-                    better: draft.better.map((other, at) =>
-                      at === index ? { ...other, why: event.target.value } : other,
-                    ),
-                  })
-                }
-                placeholder="and why"
-                className={`${FIELD} min-w-0 flex-1`}
-              />
-            </div>
-          ))}
-          <div className="flex items-center gap-3 text-xs">
-            <button
-              type="button"
-              onClick={() => patch({ better: [...draft.better, { input: '', why: '' }] })}
-              className="text-zinc-500 hover:text-zinc-200 transition-colors"
-            >
-              + Another line
-            </button>
-            {suggested && (
-              <button
-                type="button"
-                onClick={() =>
-                  patch({
-                    better: draft.better.map((row, at) =>
-                      at === 0 ? { ...row, input: suggested } : row,
-                    ),
-                  })
-                }
-                className="text-zinc-500 hover:text-zinc-200 transition-colors"
-              >
-                use <span className="font-mono text-zinc-300">{suggested}</span>
-              </button>
-            )}
-          </div>
-        </div>
+        <ProposedMoves
+          label="What would I play instead?"
+          ply={ply}
+          rows={draft.better}
+          fenBefore={fen}
+          color={fen.split(' ')[1] === 'b' ? 'black' : 'white'}
+          onChange={better => patch({ better })}
+          linePlaceholder="Nd5 Bxe7 Qxe7"
+          whyPlaceholder="Holds f6 and keeps the h-file shut, so the queen has nothing to come to."
+          addLabel="+ another move"
+        />
+        {suggested && (
+          <button
+            type="button"
+            onClick={() => {
+              const empty = draft.better.findIndex(row => row.input.trim().length === 0)
+              patch({
+                better:
+                  empty === -1
+                    ? [...draft.better, { input: suggested, why: '' }]
+                    : draft.better.map((row, at) => (at === empty ? { ...row, input: suggested } : row)),
+              })
+            }}
+            className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
+          >
+            use <span className="font-mono text-zinc-300">{suggested}</span>, the move you just played
+          </button>
+        )}
 
+        <div className="flex flex-col gap-2">
+          <EntryLabel>Tags</EntryLabel>
         <TagPicker
           tags={draft.tags}
           open={tagsOpen}
@@ -304,6 +273,7 @@ export default function DrillReview({
           patternTags={patternTags}
           groups={tagGroups}
         />
+        </div>
 
         <MoveLinks
           userId={userId}

@@ -73,13 +73,15 @@ export default function ProposedMoves({
   fenBefore: string | null
   /** Whose game it is, so the evaluations read from White's side either way. */
   color: Color
-  verdicts: Record<string, Verdict>
+  /** The engine's reading of each move; without it the moves are listed unread. */
+  verdicts?: Record<string, Verdict>
   onChange: (rows: ProposedRow[]) => void
   linePlaceholder: string
   whyPlaceholder: string
   addLabel: string
-  asking: boolean
-  onAsk: () => void
+  asking?: boolean
+  /** Asks the engine for its own move; without it the control is not drawn. */
+  onAsk?: () => void
   /** The engine's own move, once asked for. */
   engineAnswer?: string
   /**
@@ -165,7 +167,7 @@ export default function ProposedMoves({
             {steps.length > 0 && (
               <div className="flex gap-x-3 gap-y-1 flex-wrap text-xs font-mono">
                 {steps.map((step, at) => {
-                  const verdict = verdicts[verdictKey(step.before, step.san)]
+                  const verdict = verdicts?.[verdictKey(step.before, step.san)]
                   const prefix = lineTokens(ply, played!.line)[at].prefix
 
                   return (
@@ -185,7 +187,7 @@ export default function ProposedMoves({
                           ? verdict.tag
                           : ''}
                       </span>
-                      <span
+                      {verdicts && <span
                         className="text-zinc-500"
                         title={
                           verdict === undefined
@@ -204,7 +206,7 @@ export default function ProposedMoves({
                           : verdict === 'failed'
                             ? '—'
                             : `${formatEval(verdict.cpBefore, color)} → ${formatEval(verdict.cpAfter, color)}`}
-                      </span>
+                      </span>}
                     </span>
                   )
                 })}
@@ -265,7 +267,7 @@ export default function ProposedMoves({
             ← take the line from the board
           </button>
         )}
-        <button
+        {onAsk && <button
           type="button"
           onClick={onAsk}
           disabled={asking}
@@ -273,7 +275,7 @@ export default function ProposedMoves({
           className="text-zinc-500 hover:text-zinc-200 transition-colors disabled:opacity-40"
         >
           {asking ? 'asking the engine…' : "engine's choice"}
-        </button>
+        </button>}
         {engineAnswer && <span className="text-sky-300 font-mono">{engineAnswer}</span>}
       </div>
     </div>
