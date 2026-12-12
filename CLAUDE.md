@@ -1420,6 +1420,11 @@ src/
   deck held in state, which is one more copy of the truth to keep in step with the rows
   that produced it.
 
+  The second pass is free because `buildDrillCards` keeps each game's cards against the
+  game object: replaying was nearly all of it, and doing it again on Apply held the page
+  for 8.8 seconds over 1,794 games. Apply is also a transition, so the button spins and
+  says `Dealing…` through whatever wait is left.
+
   **Nothing is dealt until Apply.** The page opens on the panel and its counts alone, with
   no position and no board: a drill over everything is the deal nobody asks for, and
   building it — every card off every game, then the board and the engine — was the wait

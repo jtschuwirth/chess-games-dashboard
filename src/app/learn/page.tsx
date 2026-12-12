@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import Chip from '@/components/Chip'
@@ -313,9 +313,13 @@ function LearnBody({ userId }: { userId: string }) {
   }, [])
 
   /** Commit the panel: the queue, the address bar and the card you are on, together. */
+  const [dealing, startDealing] = useTransition()
   const applyFilters = useCallback(() => {
-    setApplied({ source, filters, cards: cardFilter, exercises: exerciseFilter })
-    setIndex(0)
+    // a transition, so the button says it is working before the deal holds the page up
+    startDealing(() => {
+      setApplied({ source, filters, cards: cardFilter, exercises: exerciseFilter })
+      setIndex(0)
+    })
   }, [source, filters, cardFilter, exerciseFilter])
 
   const progress = useMemo(() => drillProgress(cards), [cards])
@@ -499,10 +503,17 @@ function LearnBody({ userId }: { userId: string }) {
             <div className="flex items-center gap-3">
               <button
                 onClick={applyFilters}
-                disabled={!dirty}
-                className="h-10 px-5 text-sm font-semibold bg-emerald-400 text-emerald-950 rounded-[10px] hover:bg-emerald-300 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                disabled={!dirty || dealing}
+                aria-busy={dealing}
+                className="h-10 px-5 inline-flex items-center gap-2 text-sm font-semibold bg-emerald-400 text-emerald-950 rounded-[10px] hover:bg-emerald-300 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                {dirty ? `Apply · ${pending} position${pending === 1 ? '' : 's'}` : 'Applied'}
+                {dealing && (
+                  <span
+                    aria-hidden="true"
+                    className="w-4 h-4 rounded-full border-2 border-emerald-950/30 border-t-emerald-950 animate-spin"
+                  />
+                )}
+                {dealing ? 'Dealing…' : dirty ? `Apply · ${pending} position${pending === 1 ? '' : 's'}` : 'Applied'}
               </button>
               {dirty && applied && (
                 <button

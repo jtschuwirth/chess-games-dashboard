@@ -229,71 +229,87 @@ export function shuffleByWeight(cards: DrillCard[], seed: number): DrillCard[] {
  * mistake — the same two marks the rest of the app shows.
  */
 export function buildDrillCards(games: GameRecord[]): DrillCard[] {
+  return games.flatMap(game => {
+    let cards = built.get(game)
+    if (!cards) {
+      cards = cardsOf(game)
+      built.set(game, cards)
+    }
+    return cards
+  })
+}
+
+/**
+ * Each game's cards, kept for as long as the game object is. Replaying a game is nearly all
+ * the cost, and both a filter press and Apply ask for the same games again. A load hands
+ * back new objects, so a synced, reviewed or re-read game is built again.
+ */
+const built = new WeakMap<GameRecord, DrillCard[]>()
+
+function cardsOf(game: GameRecord): DrillCard[] {
   const cards: DrillCard[] = []
 
-  for (const game of games) {
-    const reviewed = new Map(
-      (game.review?.mistakes ?? []).map(mistake => [mistake.ply, mistake] as const),
-    )
+  const reviewed = new Map(
+    (game.review?.mistakes ?? []).map(mistake => [mistake.ply, mistake] as const),
+  )
 
-    // every move you wrote up or starred, and every move the engine marked
-    const plies = [
-      ...new Set([
-        ...reviewed.keys(),
-        ...(game.analysis?.moves ?? []).filter(move => isFault(move.tag)).map(move => move.ply),
-      ]),
-    ]
+  // every move you wrote up or starred, and every move the engine marked
+  const plies = [
+    ...new Set([
+      ...reviewed.keys(),
+      ...(game.analysis?.moves ?? []).filter(move => isFault(move.tag)).map(move => move.ply),
+    ]),
+  ]
 
-    if (plies.length === 0) continue
+  if (plies.length === 0) return cards
 
-    // one replay per game, reused by every position drawn from it
-    const { fens } = replayGame(game.moves)
-    const tags = new Map((game.analysis?.moves ?? []).map(move => [move.ply, move.tag]))
-    const evals = new Map(
-      (game.analysis?.moves ?? []).map(move => [move.ply, move] as const),
-    )
-    // once per game, not once per card: a game usually gives several positions
-    const factsAt = gameFacts(game)
+  // one replay per game, reused by every position drawn from it
+  const { fens } = replayGame(game.moves)
+  const tags = new Map((game.analysis?.moves ?? []).map(move => [move.ply, move.tag]))
+  const evals = new Map(
+    (game.analysis?.moves ?? []).map(move => [move.ply, move] as const),
+  )
+  // once per game, not once per card: a game usually gives several positions
+  const factsAt = gameFacts(game)
 
-    for (const ply of plies.sort((a, b) => a - b)) {
-      const fen = fens[ply]
-      if (!fen) continue
+  for (const ply of plies.sort((a, b) => a - b)) {
+    const fen = fens[ply]
+    if (!fen) continue
 
-      const mistake = reviewed.get(ply)
-      const played = mistake?.san ?? game.moves[ply] ?? ''
-      const facts = factsAt(ply, played, tags.get(ply) ?? null, evals.get(ply)?.cpBefore ?? null)
-      cards.push({
-        key: `${game.id}:${ply}`,
-        gameId: game.id,
-        ply,
-        fen,
-        color: game.color,
-        moveNumber: Math.floor(ply / 2) + 1,
-        played,
-        playedTag: tags.get(ply) ?? null,
-        cpBefore: evals.get(ply)?.cpBefore ?? null,
-        cpAfter: evals.get(ply)?.cpAfter ?? null,
-        arc: facts.arc,
-        facts,
-        /*
-          Only the lines you said you would play. A line you wrote down to rule out —
-          "Nc6 loses to Bxd4" — is not an answer, and counting it as one would mark
-          the drill correct for the move you had already worked out was wrong.
-        */
-        proposed: playableMoves(
-          betterMovesOf(mistake ?? ({ betterMoves: [] } as unknown as ReviewedMistake)),
-        ),
-        intent: mistake?.intent ?? '',
-        cause: mistake?.cause ?? '',
-        signal: mistake?.signal ?? '',
-        tags: mistake?.tags ?? [],
-        stat: game.drills?.[String(ply)] ?? null,
-        opponent: game.opponent,
-        playedAt: game.playedAt,
-        url: game.url,
-        from: 'game',
-      })
-    }
+    const mistake = reviewed.get(ply)
+    const played = mistake?.san ?? game.moves[ply] ?? ''
+    const facts = factsAt(ply, played, tags.get(ply) ?? null, evals.get(ply)?.cpBefore ?? null)
+    cards.push({
+      key: `${game.id}:${ply}`,
+      gameId: game.id,
+      ply,
+      fen,
+      color: game.color,
+      moveNumber: Math.floor(ply / 2) + 1,
+      played,
+      playedTag: tags.get(ply) ?? null,
+      cpBefore: evals.get(ply)?.cpBefore ?? null,
+      cpAfter: evals.get(ply)?.cpAfter ?? null,
+      arc: facts.arc,
+      facts,
+      /*
+        Only the lines you said you would play. A line you wrote down to rule out —
+        "Nc6 loses to Bxd4" — is not an answer, and counting it as one would mark
+        the drill correct for the move you had already worked out was wrong.
+      */
+      proposed: playableMoves(
+        betterMovesOf(mistake ?? ({ betterMoves: [] } as unknown as ReviewedMistake)),
+      ),
+      intent: mistake?.intent ?? '',
+      cause: mistake?.cause ?? '',
+      signal: mistake?.signal ?? '',
+      tags: mistake?.tags ?? [],
+      stat: game.drills?.[String(ply)] ?? null,
+      opponent: game.opponent,
+      playedAt: game.playedAt,
+      url: game.url,
+      from: 'game',
+    })
   }
 
   return cards
