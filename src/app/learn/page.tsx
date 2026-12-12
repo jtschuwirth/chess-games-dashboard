@@ -48,7 +48,7 @@ import {
   type DrillSource,
   type ExerciseFilter,
 } from '@/lib/drill'
-import type { TagGroup } from '@/lib/tags'
+import { tagName, type TagGroup } from '@/lib/tags'
 import type {
   DrillStat,
   ExerciseGuide,
@@ -619,7 +619,7 @@ function LearnBody({ userId }: { userId: string }) {
 
           <div className="flex flex-col">
             <div className="grid grid-cols-[1fr_4rem_4rem_4rem] gap-2 px-2 pb-1.5 text-xs uppercase tracking-wide text-zinc-500 border-b border-zinc-800">
-              <span>Opening</span>
+              <span>Tag</span>
               <span className="text-right">Found</span>
               <span className="text-right">Tries</span>
               <span className="text-right">New</span>
@@ -629,7 +629,7 @@ function LearnBody({ userId }: { userId: string }) {
                 key={score.tag}
                 className="grid grid-cols-[1fr_4rem_4rem_4rem] gap-2 px-2 py-2 text-sm border-b border-zinc-800/60"
               >
-                <span className="text-zinc-100 min-w-0 truncate">{score.tag}</span>
+                <span className="text-zinc-100 min-w-0 truncate">{tagName(score.tag, vocabulary)}</span>
                 <span
                   className={`text-right tabular-nums ${
                     score.attempts === 0
