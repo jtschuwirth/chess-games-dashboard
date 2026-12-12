@@ -1,58 +1,22 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import MistakeEntryCard, { blankEntry, entryDraft, entryOf, type EntryDraft } from '@/components/MistakeEntryCard'
 import StarToggle from '@/components/StarToggle'
-import EntryQuestions, { EntryLabel } from '@/components/EntryQuestions'
-import MoveLinks from '@/components/MoveLinks'
-import ProposedMoves, { EMPTY_ROW, type ProposedRow } from '@/components/ProposedMoves'
-import TagPicker from '@/components/TagPicker'
 import { parseLine, playMove } from '@/lib/board'
-import RefutationWalk from '@/components/RefutationWalk'
-import { lineSteps, verdictKey } from '@/lib/review'
-import { useLineVerdicts } from '@/lib/use-line-verdicts'
 import { saveReviewEntry } from '@/lib/firestore'
-import { betterMovesOf, isStarOnly, missingFrom, proposedHasContent } from '@/lib/review'
+import {
+  candidateMoves,
+  isStarOnly,
+  lineSteps,
+  missingFrom,
+  moveNotesOf,
+  repeatsOf,
+  verdictKey,
+} from '@/lib/review'
 import { tagName, type TagGroup } from '@/lib/tags'
-import type { GameReview, ProposedMove, ReviewedMistake } from '@/types/chess'
-
-
-type Row = ProposedRow
-
-interface Draft {
-  intent: string
-  cause: string
-  signal: string
-  better: Row[]
-  tags: string[]
-  unreasonable: boolean
-  starred: boolean
-  patternIds: string[]
-  studyIds: string[]
-}
-
-function rowsFrom(entry: ReviewedMistake | null): Row[] {
-  const moves = entry ? betterMovesOf(entry) : []
-  const rows = moves.map(move => ({
-    input: move.text ?? move.line.join(' '),
-    why: move.why,
-    ...(move.rejected ? { rejected: true } : {}),
-  }))
-  return rows.length > 0 ? rows : [EMPTY_ROW]
-}
-
-function draftFrom(entry: ReviewedMistake | null): Draft {
-  return {
-    intent: entry?.intent ?? '',
-    cause: entry?.cause ?? '',
-    signal: entry?.signal ?? '',
-    better: rowsFrom(entry),
-    tags: entry?.tags ?? [],
-    unreasonable: entry?.unreasonable ?? false,
-    starred: entry?.starred === true,
-    patternIds: entry?.patternIds ?? [],
-    studyIds: entry?.studyIds ?? [],
-  }
-}
+import { useLineVerdicts } from '@/lib/use-line-verdicts'
+import type { Color, GameReview, ReviewedMistake, StoredAnalysis } from '@/types/chess'
 
 /**
  * The same four questions the review form asks, asked where the position is.
@@ -64,10 +28,8 @@ function draftFrom(entry: ReviewedMistake | null): Draft {
  * move and start again, and a write-up that costs a page change is a write-up that does
  * not get made.
  *
- * It is deliberately **not** the review form. No repeats, no refutation walk, no engine
- * readings under each line — those belong to a screen where you are going over a whole
- * game and picking which moves decided it. Here there is one move and it has already
- * been picked for you.
+ * It is the review form's own card, `MistakeEntryCard`, so it asks everything the game
+ * view asks and reads lines the same way; what differs is only how it saves.
  *
  * What it writes is one entry, against the copy of the review the card was handed —
  * `saveReviewEntry` keeps everything else on that review exactly as it was.
@@ -86,6 +48,8 @@ export default function DrillReview({
   patternTags,
   suggested,
   startOpen = false,
+  color,
+  analysis,
   onChange,
 }: {
   userId: string
@@ -111,24 +75,32 @@ export default function DrillReview({
   suggested?: string
   /** Opens on the form rather than the summary, for a screen that exists to edit it. */
   startOpen?: boolean
+  /** Your colour in the game. */
+  color: Color
+  /** The game's analysis, so the marked moves can be offered as repeats. */
+  analysis?: StoredAnalysis
   onChange: (review: GameReview | null) => void
 }) {
   const entry = review?.mistakes.find(mistake => mistake.ply === ply) ?? null
 
   const [open, setOpen] = useState(startOpen)
-  const [draft, setDraft] = useState<Draft>(() => draftFrom(entry))
-  const [tagsOpen, setTagsOpen] = useState(false)
+  const fresh = () => (entry ? entryDraft(entry) : blankEntry({ ply, san, moveNumber }, cpBefore, cpAfter))
+  const [draft, setDraft] = useState<EntryDraft>(fresh)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const after = useMemo(() => playMove(fen, san)?.fen ?? null, [fen, san])
+
   /*
-   * Every ply of every line, read by the engine the way the game view reads them: the
+   * The move played and every ply of every line, read by the engine the way the game view reads them: the
    * first ply is yours, and the replies alternate. Only while the form is open.
    */
   const checks = useMemo(
     () =>
       open
-        ? draft.better.flatMap(row => {
+        ? [
+            ...(after ? [{ key: verdictKey(fen, san), fenBefore: fen, fenAfter: after, yours: true }] : []),
+            ...draft.better.flatMap(row => {
             const parsed = parseLine(fen, row.input)
             return lineSteps(fen, parsed.line, parsed.fens).map((step, at) => ({
               key: verdictKey(step.before, step.san),
@@ -136,54 +108,28 @@ export default function DrillReview({
               fenAfter: step.after,
               yours: at % 2 === 0,
             }))
-          })
+          }),
+          ]
         : [],
-    [open, draft.better, fen],
+    [open, draft.better, fen, san, after],
   )
   const verdicts = useLineVerdicts(checks)
-  /* you are the side to move in the position before your move */
-  const mover = fen.split(' ')[1] === 'b' ? 'black' : 'white'
-  const after = useMemo(() => playMove(fen, san)?.fen ?? null, [fen, san])
 
-  const patch = (changes: Partial<Draft>) => setDraft(current => ({ ...current, ...changes }))
-
-  /** The same shape `toMistake` builds one screen along, minus what this form cannot ask. */
-  function toEntry(from: Draft): ReviewedMistake {
-    const better: ProposedMove[] = from.better
-      .map(row => {
-        const typed = row.input.trim()
-        const line = parseLine(fen, row.input).line
-        const move: ProposedMove = { line, why: row.why.trim() }
-        // what you typed is kept where it did not all parse, so a slip comes back to be
-        // fixed rather than being thrown away with the reason written beside it
-        if (typed !== line.join(' ')) move.text = typed
-        // set only when true, so a line you would play stores nothing extra
-        if (row.rejected) move.rejected = true
-        return move
-      })
-      .filter(proposedHasContent)
-
-    return {
-      ply,
-      san,
-      moveNumber,
-      // the repeats an entry may already carry are not this form's to drop
-      ...(entry?.repeats && entry.repeats.length > 0 ? { repeats: entry.repeats } : {}),
-      intent: from.intent.trim(),
-      cause: from.cause.trim(),
-      signal: from.signal.trim(),
-      betterMoves: better,
-      tags: from.tags,
-      unreasonable: from.unreasonable,
-      // set only when true: an undefined field rejects the whole document, and an entry
-      // nobody starred is not wrong for carrying nothing
-      ...(from.starred ? { starred: true } : {}),
-      ...(from.patternIds.length > 0 ? { patternIds: from.patternIds } : {}),
-      ...(from.studyIds.length > 0 ? { studyIds: from.studyIds } : {}),
-      cpBefore: entry?.cpBefore ?? cpBefore,
-      cpAfter: entry?.cpAfter ?? cpAfter,
+  /* marked moves nobody has claimed — not this one, its repeats, another entry, or a note */
+  const candidates = useMemo(() => {
+    const taken = new Set<number>([ply, ...draft.repeats.map(repeat => repeat.ply)])
+    for (const other of review?.mistakes ?? []) {
+      if (other.ply === ply) continue
+      taken.add(other.ply)
+      for (const repeat of repeatsOf(other)) taken.add(repeat.ply)
     }
-  }
+    for (const note of moveNotesOf(review ?? undefined)) taken.add(note.ply)
+    return candidateMoves(analysis).filter(move => !taken.has(move.ply))
+  }, [analysis, review, ply, draft.repeats])
+
+  const patch = (changes: Partial<EntryDraft>) => setDraft(current => ({ ...current, ...changes }))
+
+  const toEntry = (from: EntryDraft): ReviewedMistake => entryOf(from, fen)
 
   async function write(next: ReviewedMistake | null) {
     setSaving(true)
@@ -216,7 +162,7 @@ export default function DrillReview({
   async function star() {
     if (saving) return
     if (!entry) {
-      await write(toEntry({ ...draftFrom(null), starred: true }))
+      await write(toEntry({ ...blankEntry({ ply, san, moveNumber }, cpBefore, cpAfter), starred: true }))
       return
     }
     if (isStarOnly(entry)) {
@@ -232,94 +178,48 @@ export default function DrillReview({
   async function remove() {
     if (!entry || saving) return
     if (await write(null)) {
-      setDraft(draftFrom(null))
+      setDraft(blankEntry({ ply, san, moveNumber }, cpBefore, cpAfter))
       setOpen(false)
     }
   }
 
   if (open) {
     return (
-      <div className="flex flex-col gap-4 border-t border-zinc-800 pt-3">
-        <div className="flex items-center gap-2">
-          <span className="text-xs uppercase tracking-wide text-zinc-500">
-            {entry ? 'Edit this write-up' : 'Write this one up'}
-          </span>
-          <StarToggle
-            on={draft.starred}
-            onToggle={() => patch({ starred: !draft.starred })}
-            label="Worth meeting again — drilled on its own under “from my starred moves”"
-            size="w-3.5 h-3.5"
-          />
-        </div>
-
-        {!draft.unreasonable && (
-          <EntryQuestions
-            intent={draft.intent}
-            cause={draft.cause}
-            signal={draft.signal}
-            onChange={changes => patch(changes)}
-            afterCause={after && <RefutationWalk ply={ply} fenAfter={after} color={mover} />}
-          />
-        )}
-
-        <ProposedMoves
-          label="What would I play instead?"
-          ply={ply}
-          rows={draft.better}
-          fenBefore={fen}
-          color={mover}
-          verdicts={verdicts}
-          onChange={better => patch({ better })}
-          linePlaceholder="Nd5 Bxe7 Qxe7"
-          whyPlaceholder="Holds f6 and keeps the h-file shut, so the queen has nothing to come to."
-          addLabel="+ another move"
-        />
-        {suggested && (
-          <button
-            type="button"
-            onClick={() => {
-              const empty = draft.better.findIndex(row => row.input.trim().length === 0)
-              patch({
-                better:
-                  empty === -1
-                    ? [...draft.better, { input: suggested, why: '' }]
-                    : draft.better.map((row, at) => (at === empty ? { ...row, input: suggested } : row)),
-              })
-            }}
-            className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-          >
-            use <span className="font-mono text-zinc-300">{suggested}</span>, the move you just played
-          </button>
-        )}
-
-        <div className="flex flex-col gap-2">
-          <EntryLabel>Tags</EntryLabel>
-        <TagPicker
-          tags={draft.tags}
-          open={tagsOpen}
-          onToggleOpen={() => setTagsOpen(value => !value)}
-          onChange={tags => patch({ tags })}
-          patternTags={patternTags}
-          groups={tagGroups}
-        />
-        </div>
-
-        <MoveLinks
+      <div className="flex flex-col gap-3 border-t border-zinc-800 pt-3">
+        <span className="text-xs uppercase tracking-wide text-zinc-500">
+          {entry ? 'Edit this write-up' : 'Write this one up'}
+        </span>
+        <MistakeEntryCard
           userId={userId}
-          patternIds={draft.patternIds}
-          studyIds={draft.studyIds}
-          onChange={links => patch(links)}
+          draft={draft}
+          onChange={patch}
+          color={color}
+          fenBefore={fen}
+          fenAfter={after}
+          verdicts={verdicts}
+          candidates={candidates}
+          tagGroups={tagGroups}
+          patternTags={patternTags}
+          afterLines={
+            suggested && (
+              <button
+                type="button"
+                onClick={() => {
+                  const empty = draft.better.findIndex(row => row.input.trim().length === 0)
+                  patch({
+                    better:
+                      empty === -1
+                        ? [...draft.better, { input: suggested, why: '' }]
+                        : draft.better.map((row, at) => (at === empty ? { ...row, input: suggested } : row)),
+                  })
+                }}
+                className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
+              >
+                use <span className="font-mono text-zinc-300">{suggested}</span>, the move you just played
+              </button>
+            )
+          }
         />
-
-        <label className="flex items-center gap-2 text-xs text-zinc-400">
-          <input
-            type="checkbox"
-            checked={draft.unreasonable}
-            onChange={event => patch({ unreasonable: event.target.checked })}
-            className="accent-zinc-400"
-          />
-          Hard to find — no clear way I could have seen it
-        </label>
 
         <div className="flex items-center gap-3 flex-wrap">
           <button
@@ -334,7 +234,7 @@ export default function DrillReview({
           {blocked && <span className="text-xs text-zinc-600">{blocked}</span>}
           <button
             onClick={() => {
-              setDraft(draftFrom(entry))
+              setDraft(fresh())
               setOpen(false)
             }}
             className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
@@ -406,7 +306,7 @@ export default function DrillReview({
             {entry.unreasonable && <span className="text-zinc-600">Marked hard to find</span>}
             <button
               onClick={() => {
-                setDraft(draftFrom(entry))
+                setDraft(fresh())
                 setOpen(true)
               }}
               className="text-zinc-500 hover:text-zinc-200 transition-colors ml-auto"
@@ -424,7 +324,7 @@ export default function DrillReview({
             />
             <button
               onClick={() => {
-                setDraft(draftFrom(entry))
+                setDraft(fresh())
                 setOpen(true)
               }}
               className="text-zinc-500 hover:text-zinc-200 transition-colors"

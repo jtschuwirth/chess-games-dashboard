@@ -2,24 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import MoveNoteCard, { type NoteDraft } from '@/components/MoveNoteCard'
-import ProposedMoves, {
-  EMPTY_ROW,
-  type ProposedRow,
-} from '@/components/ProposedMoves'
-import StarToggle from '@/components/StarToggle'
-import EntryQuestions from '@/components/EntryQuestions'
-import RefutationWalk from '@/components/RefutationWalk'
-import MoveLinks from '@/components/MoveLinks'
-import TagPicker from '@/components/TagPicker'
+import { EMPTY_ROW, type ProposedRow } from '@/components/ProposedMoves'
+import MistakeEntryCard, { entryDraft, entryOf, toProposed, type EntryDraft } from '@/components/MistakeEntryCard'
 import { parseLine, plyLabel, type Ply } from '@/lib/board'
 import { THINK_INK, formatDuration, longestThinks, type LongThink } from '@/lib/clocks'
-import { ENGINE_DEPTH } from '@/lib/analysis'
 import { terminateEngine } from '@/lib/engine'
 import { queueBusy } from '@/lib/analysis-queue'
 import { deleteReview, saveReview } from '@/lib/firestore'
 import {
-  repeatsOf,
-  betterMovesOf,
   candidateMoves,
   formatEval,
   markColor,
@@ -27,18 +17,15 @@ import {
   lineSteps,
   moveNotesOf,
   noteHasContent,
-  proposedHasContent,
   proposedText,
   verdictKey,
 } from '@/lib/review'
-import { tagName, type TagGroup } from '@/lib/tags'
+import { type TagGroup } from '@/lib/tags'
 import { useLineVerdicts } from '@/lib/use-line-verdicts'
 import type {
   GameRecord,
   GameReview,
-  MistakeRepeat,
   MoveNote,
-  ProposedMove,
   ReviewedMistake,
 } from '@/types/chess'
 
@@ -60,49 +47,8 @@ function noteDraftFrom(note: MoveNote): NoteDraft {
   }
 }
 
-interface Draft {
-  ply: number
-  san: string
-  moveNumber: number
-  /** Other moves this entry covers: you made this same mistake there too. */
-  repeats: MistakeRepeat[]
-  intent: string
-  cause: string
-  signal: string
-  better: ProposedRow[]
-  tags: string[]
-  unreasonable: boolean
-  /** Worth meeting again: `/learn` can drill the starred moves alone. */
-  starred: boolean
-  patternIds: string[]
-  studyIds: string[]
-  cpBefore: number | null
-  cpAfter: number | null
-}
-
-function draftFrom(mistake: ReviewedMistake): Draft {
-  return {
-    ply: mistake.ply,
-    san: mistake.san,
-    moveNumber: mistake.moveNumber,
-    repeats: repeatsOf(mistake),
-    intent: mistake.intent ?? '',
-    cause: mistake.cause,
-    signal: mistake.signal,
-    better: betterMovesOf(mistake).map(move => ({
-      input: proposedText(move),
-      why: move.why,
-      rejected: move.rejected === true,
-    })),
-    tags: mistake.tags,
-    unreasonable: mistake.unreasonable,
-    starred: mistake.starred === true,
-    patternIds: mistake.patternIds ?? [],
-    studyIds: mistake.studyIds ?? [],
-    cpBefore: mistake.cpBefore,
-    cpAfter: mistake.cpAfter,
-  }
-}
+type Draft = EntryDraft
+const draftFrom = entryDraft
 
 function Label({ children, hint }: { children: React.ReactNode; hint?: string }) {
   return (
@@ -472,46 +418,8 @@ export default function ReviewEditor({
    * and what you typed beside it where the two differ, so a mistyped move comes back
    * to be fixed rather than retyped. Only a row nobody touched goes.
    */
-  function toProposed(fenBefore: string | null, rows: ProposedRow[]): ProposedMove[] {
-    return rows
-      .map(row => {
-        const typed = row.input.trim()
-        const parsed = fenBefore ? parseLine(fenBefore, row.input) : null
-        const line = parsed?.line ?? []
-        const move: ProposedMove = { line, why: row.why.trim() }
-        if (typed !== line.join(' ')) move.text = typed
-        // set only when true, so a line you would play stores nothing extra
-        if (row.rejected) move.rejected = true
-        return move
-      })
-      .filter(proposedHasContent)
-  }
-
   function toMistake(draft: Draft): ReviewedMistake {
-    const move = plyByIndex.get(draft.ply)
-    const betterMoves = toProposed(move?.fenBefore ?? null, draft.better)
-
-    return {
-      ply: draft.ply,
-      san: draft.san,
-      moveNumber: draft.moveNumber,
-      // only when there are any: Firestore rejects a document carrying `undefined`, and
-      // an empty array on every entry ever written is noise in the document
-      ...(draft.repeats.length > 0 ? { repeats: draft.repeats } : {}),
-      intent: draft.intent.trim(),
-      cause: draft.cause.trim(),
-      signal: draft.signal.trim(),
-      betterMoves,
-      tags: draft.tags,
-      unreasonable: draft.unreasonable,
-      // set only when true, the rule every optional field here follows: an entry nobody
-      // starred stores nothing, and Firestore rejects a document carrying `undefined`
-      ...(draft.starred ? { starred: true } : {}),
-      ...(draft.patternIds.length > 0 ? { patternIds: draft.patternIds } : {}),
-      ...(draft.studyIds.length > 0 ? { studyIds: draft.studyIds } : {}),
-      cpBefore: draft.cpBefore,
-      cpAfter: draft.cpAfter,
-    }
+    return entryOf(draft, plyByIndex.get(draft.ply)?.fenBefore ?? null)
   }
 
   function toMoveNote(draft: NoteDraft): MoveNote {
@@ -896,69 +804,26 @@ export default function ReviewEditor({
 
         {drafts.map(draft => {
           const move = plyByIndex.get(draft.ply)
-
-          // once the engine has looked at the move you played, show that rather than
-          // whatever the stored analysis said, so the card is internally comparable
-          const judged = move ? verdicts[verdictKey(move.fenBefore, move.san)] : undefined
-          const live = judged && judged !== 'failed' ? judged : null
-          const shownBefore = live ? live.cpBefore : draft.cpBefore
-          const shownAfter = live ? live.cpAfter : draft.cpAfter
-          const isFolded = folded[draft.ply] ?? false
-
           return (
-            <div
+            <MistakeEntryCard
               key={draft.ply}
-              data-review-ply={draft.ply}
-              className="border border-zinc-800 rounded-lg p-4 flex flex-col gap-3 bg-zinc-950/40"
-            >
-              <div className="flex items-center gap-3 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setFolded(prev => ({ ...prev, [draft.ply]: !isFolded }))}
-                  title={isFolded ? 'Open this move' : 'Fold this move away'}
-                  aria-label={isFolded ? 'Open this move' : 'Fold this move away'}
-                  aria-expanded={!isFolded}
-                  className="w-5 h-5 shrink-0 flex items-center justify-center rounded border border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-100 transition-colors leading-none"
-                >
-                  {isFolded ? '+' : '−'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onShowPly(draft.ply)}
-                  className="font-mono text-sm text-zinc-100 hover:text-white underline decoration-zinc-700 hover:decoration-zinc-400 transition-colors"
-                  title="Show this position on the board"
-                >
-                  {plyLabel(draft.ply, draft.san)}
-                </button>
-                {shownBefore !== null && (
-                  <span
-                    className="text-xs text-zinc-500 font-mono"
-                    title={
-                      live
-                        ? `Depth ${ENGINE_DEPTH}, from White's side — the same depth as everything below`
-                        : "From White's side, the way a board shows it"
-                    }
-                  >
-                    {formatEval(shownBefore, game.color)} → {formatEval(shownAfter, game.color)}
-                  </span>
-                )}
-                <StarToggle
-                  on={draft.starred}
-                  onToggle={() => patch(draft.ply, { starred: !draft.starred })}
-                  label="Star this move as an exercise"
-                  title={
-                    draft.starred
-                      ? 'Starred — drill this one on its own'
-                      : 'Star this move as an exercise'
-                  }
-                />
-                <span className="ml-auto flex items-center gap-3">
-                  {moveSave(
-                    draft.ply,
-                    'mistake',
-                    mistakeChanged(draft),
-                    missingFrom(toMistake(draft)),
-                  )}
+              userId={userId}
+              draft={draft}
+              onChange={changes => patch(draft.ply, changes)}
+              color={game.color}
+              fenBefore={move?.fenBefore ?? null}
+              fenAfter={move?.fenAfter ?? null}
+              verdicts={verdicts}
+              candidates={candidates}
+              tagGroups={tagGroups}
+              patternTags={patternTags}
+              folded={folded[draft.ply] ?? false}
+              onToggleFold={() => setFolded(prev => ({ ...prev, [draft.ply]: !(prev[draft.ply] ?? false) }))}
+              onShowPly={() => onShowPly(draft.ply)}
+              boardLine={lineOnBoard?.(draft.ply)}
+              actions={
+                <>
+                  {moveSave(draft.ply, 'mistake', mistakeChanged(draft), missingFrom(toMistake(draft)))}
                   <button
                     type="button"
                     onClick={() => setDrafts(prev => prev.filter(entry => entry.ply !== draft.ply))}
@@ -966,149 +831,9 @@ export default function ReviewEditor({
                   >
                     Remove
                   </button>
-                </span>
-              </div>
-
-              {isFolded ? (
-                <p className="text-xs text-zinc-500">
-                  {draft.unreasonable
-                    ? 'Hard to find'
-                    : draft.tags.length > 0
-                      ? draft.tags.map(id => tagName(id, tagGroups)).join(' · ')
-                      : 'Nothing written down yet.'}
-                </p>
-              ) : (
-                <>
-              {!draft.unreasonable && (
-                <EntryQuestions
-                  intent={draft.intent}
-                  cause={draft.cause}
-                  signal={draft.signal}
-                  onChange={changes => patch(draft.ply, changes)}
-                  /*
-                    What they have, a press at a time — behind a press and a ply at a
-                    time, so the answer is still yours to find.
-                  */
-                  afterCause={
-                    move && (
-                      <RefutationWalk ply={draft.ply} fenAfter={move.fenAfter} color={game.color} />
-                    )
-                  }
-                />
-              )}
-
-              <ProposedMoves
-                label="What would I play instead?"
-                ply={draft.ply}
-                rows={draft.better}
-                fenBefore={move?.fenBefore ?? null}
-                color={game.color}
-                verdicts={verdicts}
-                onChange={better => patch(draft.ply, { better })}
-                linePlaceholder="Nd5 Bxe7 Qxe7"
-                whyPlaceholder="Holds f6 and keeps the h-file shut, so the queen has nothing to come to."
-                addLabel="+ another move"
-                boardLine={lineOnBoard?.(draft.ply)}
-              />
-
-              <div className="flex flex-col gap-2">
-                <Label>Tags</Label>
-                <TagPicker
-                  tags={draft.tags}
-                  open={tagsOpen[draft.ply] ?? true}
-                  onToggleOpen={() =>
-                    setTagsOpen(prev => ({ ...prev, [draft.ply]: !(prev[draft.ply] ?? true) }))
-                  }
-                  onChange={newTags => patch(draft.ply, { tags: newTags })}
-                  patternTags={patternTags}
-                  groups={tagGroups}
-                />
-              </div>
-
-              <MoveLinks
-                userId={userId}
-                patternIds={draft.patternIds}
-                studyIds={draft.studyIds}
-                onChange={links => patch(draft.ply, links)}
-              />
-
-              {/*
-                The same idea missed for several moves running is one mistake, not four.
-                Attaching the later moves here keeps them out of the entry list, out of the
-                three-entry cap and out of the tag counts, while still recording that it
-                went on — which is the part worth seeing later.
-              */}
-              {!draft.unreasonable && (
-                <div className="flex flex-col gap-1.5 border-t border-zinc-800 pt-3">
-                  <Label
-                    hint={
-                      candidates.length === 0 && draft.repeats.length === 0
-                        ? 'Every other marked move is already spoken for.'
-                        : undefined
-                    }
-                  >
-                    Same mistake at
-                  </Label>
-
-                  <div className="flex gap-1.5 flex-wrap">
-                    {draft.repeats.map(repeat => (
-                      <button
-                        key={repeat.ply}
-                        type="button"
-                        onClick={() =>
-                          patch(draft.ply, {
-                            repeats: draft.repeats.filter(entry => entry.ply !== repeat.ply),
-                          })
-                        }
-                        title="This one is its own mistake after all"
-                        className="px-2.5 py-0.5 text-xs rounded-full border border-sky-500/40 bg-sky-500/10 text-sky-300 hover:border-sky-400 transition-colors font-mono"
-                      >
-                        {plyLabel(repeat.ply, repeat.san)} ×
-                      </button>
-                    ))}
-
-                    {candidates.map(move => (
-                      <button
-                        key={move.ply}
-                        type="button"
-                        onClick={() =>
-                          patch(draft.ply, {
-                            repeats: [
-                              ...draft.repeats,
-                              { ply: move.ply, san: move.san, moveNumber: move.moveNumber },
-                            ].sort((a, b) => a.ply - b.ply),
-                          })
-                        }
-                        title="The same mistake as this entry — covered by it, not written up again"
-                        className="px-2.5 py-0.5 text-xs rounded-full border border-zinc-800 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300 transition-colors font-mono"
-                      >
-                        + {plyLabel(move.ply, move.san)}
-                        <span className={markColor(move.tag)}> {move.tag}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <label className="flex items-start gap-2 text-xs text-zinc-300 cursor-pointer border-t border-zinc-800 pt-3">
-                <input
-                  type="checkbox"
-                  checked={draft.unreasonable}
-                  onChange={event => patch(draft.ply, { unreasonable: event.target.checked })}
-                  className="mt-0.5 accent-zinc-400"
-                />
-                <span>
-                  Hard to find — no clear way I could have seen it
-                  <span className="block text-zinc-600">
-                    Still recorded, but left out of the tag counts: there is no pattern to train
-                    from a move you had no way of finding.
-                  </span>
-                </span>
-              </label>
-
                 </>
-              )}
-            </div>
+              }
+            />
           )
         })}
 

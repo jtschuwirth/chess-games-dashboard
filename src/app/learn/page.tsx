@@ -559,6 +559,7 @@ function LearnBody({ userId }: { userId: string }) {
             setResults(prev => ({ ...prev, [current.key]: stat }))
           }}
           onReviewed={next => setReviews(prev => ({ ...prev, [current.gameId]: next }))}
+          analysis={gameById.get(current.gameId)?.analysis}
           onNext={() => setIndex(value => value + 1)}
         />
       ) : cards.length === 0 ? (

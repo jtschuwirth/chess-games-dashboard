@@ -100,6 +100,8 @@ export default function MistakeEditDialog({
             tagGroups={tagGroups}
             patternTags={patternTags}
             startOpen
+            color={row.game.color}
+            analysis={row.game.analysis}
             onChange={review => onReviewed(row.game.id, review)}
           />
         </div>

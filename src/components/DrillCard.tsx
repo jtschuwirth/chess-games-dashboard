@@ -45,7 +45,7 @@ import {
 } from '@/lib/drill'
 import { saveDrillResult, saveExerciseDrill } from '@/lib/firestore'
 import type { TagGroup } from '@/lib/tags'
-import type { DrillStat, GameReview } from '@/types/chess'
+import type { DrillStat, GameReview, StoredAnalysis } from '@/types/chess'
 
 type Tone = 'good' | 'ok' | 'bad' | 'none'
 
@@ -209,6 +209,7 @@ export default function DrillCardView({
   patternTags,
   onAnswered,
   onReviewed,
+  analysis,
   onNext,
 }: {
   userId: string
@@ -225,6 +226,8 @@ export default function DrillCardView({
   onAnswered: (stat: DrillStat, correct: boolean) => void
   /** The review as it now stands, so the card and the page agree about it. */
   onReviewed?: (review: GameReview | null) => void
+  /** The game's analysis, so the write-up can offer its other marked moves as repeats. */
+  analysis?: StoredAnalysis
   onNext: () => void
 }) {
   /* the page this card is on, so a link out of it knows the way back to here */
@@ -1118,6 +1121,8 @@ export default function DrillCardView({
                     tagGroups={tagGroups ?? []}
                     patternTags={patternTags ?? []}
                     suggested={answer.san || undefined}
+                    color={card.color}
+                    analysis={analysis}
                     onChange={onReviewed}
                   />
                 )}

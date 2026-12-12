@@ -1528,11 +1528,15 @@ src/
   *Engine's choice* lives inside `ProposedMoves` and the *what do they play?* walk is
   `RefutationWalk`, each owning its own state, so both forms offer both.
 
-  It is deliberately **not** the review form — no repeats, no refutation walk, no engine
-  reading under each line, because those belong to a screen where you are going over a
-  whole game deciding which moves mattered. Here there is one move and it has been picked
-  for you. The move you just answered with is offered as the line to write down, which is
-  the one thing this screen knows that the form does not.
+  **It is the review form's own card.** `MistakeEntryCard` is one mistake taken apart —
+  the questions, the lines with their readings, engine's choice, the refutation walk,
+  the tags, the links, the repeats, *hard to find* and the depth-21 reading of the move
+  in its header — and the game view renders it per entry while this form renders it for
+  one. What differs is only how each saves, which comes in as `actions`: the game view's
+  unsaved dot, per-move Save and Remove, against this form's Save, Cancel and Remove.
+  `entryDraft`, `blankEntry` and `entryOf` are the one conversion between a stored entry
+  and the card, so the two cannot write different shapes. The form adds one thing the
+  game view has no use for, *use Nf3, the move you just played*, through `afterLines`.
 
   `saveReviewEntry` is the write, and it is the per-move Save one screen along: one entry
   put into the copy of the review the card was handed, everything else left exactly as it
