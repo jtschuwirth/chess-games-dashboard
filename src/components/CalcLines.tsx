@@ -14,12 +14,12 @@ const RULE: Record<CalcVerdict | 'open', string> = {
 }
 
 const VERDICT_CHIP: Record<CalcVerdict, { label: string; on: string }> = {
-  holds: { label: 'holds', on: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50' },
+  holds: { label: 'works', on: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50' },
   rejected: { label: 'rejected', on: 'bg-rose-500/15 text-rose-300 border-rose-500/50' },
 }
 
 const WHY_PLACEHOLDER: Record<CalcVerdict, string> = {
-  holds: 'why it holds',
+  holds: 'why it works',
   rejected: 'why it is rejected — what refutes it',
 }
 

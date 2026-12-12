@@ -150,7 +150,7 @@ the patterns those studies are made of, and the model games showing them played.
    post-mortem's vocabulary at once, with nothing deployed. What stays in code is the six
    kinds of step (a written answer, the **gate**, the **evaluation**, a few named
    **points** judged for one side or the other, a **calculation** — lines written as
-   text with sub-variations under them, each marked holds or rejected with a reason —
+   text with sub-variations under them, each marked works or rejected with a reason —
    and a **reminder**, which asks for nothing, like *play the move*) and the two
    branches: in book most of the loop is off, and the steps you marked *only when quiet*
    are asked only where the gate came back no. An account with no loop can start from the
@@ -4601,7 +4601,7 @@ src/
   box a calculation was a paragraph with brackets in it — which line is the main one,
   which is a reply to which, which you threw out all had to be parsed back out of it.
   A `calc` step stores `calculations[stepId]` on the log: `CalcLine`s, each a text, an
-  optional `holds` / `rejected` with the reason, and its sub-variations as `children`.
+  optional `holds` (drawn as *works*) / `rejected` with the reason, and its sub-variations as `children`.
   The rule down a line's left is its verdict, so the lines you ruled out read as ruled
   out at a glance. No board and no engine, deliberately: the point is to order the
   thinking, and a board would be a second copy of the line to keep in step with the

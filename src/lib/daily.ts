@@ -86,7 +86,7 @@ export const MOVE_STEP_KIND: Record<
     about: 'a verdict on each of a few named points, highest first',
   },  calc: {
     label: 'Calculation',
-    about: 'the lines you calculated as text, with sub-variations, each marked holds or rejected',
+    about: 'the lines you calculated as text, with sub-variations, each marked works or rejected',
   },
   reminder: {
     label: 'A reminder',
