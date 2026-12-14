@@ -5,7 +5,8 @@ import { DEFAULT_FILTERS, readFilters, writeFilters, type Filters } from './dash
 import { normalizePlan, planBody } from './plan'
 import { withLine } from './review'
 import { DEFAULT_SETTINGS } from './settings'
-import { decidedByPhase, decidingPhaseOf } from './shape'
+import { averageDecidingMove, cycleDecider, decidedByPhase, decidingPhaseOf } from './shape'
+import { matchesCriteria } from './game-filters'
 import { parseUsername } from './providers/shared'
 import type { GameRecord, StudyPlan } from '@/types/chess'
 
@@ -49,7 +50,7 @@ describe('dashboard filters in the address', () => {
       reviewed: 'no',
       tag: 'hung a piece',
       endedIn: '51+',
-      decidedIn: '16-30',
+      decidedIn: ['16-30', '-flagged', '-51+'],
     }
     expect(roundTrip(filters)).toEqual(filters)
   })
@@ -83,6 +84,28 @@ describe('the phase that decided a game', () => {
 
   it('is the end when the board was still sending the point elsewhere', () => {
     expect(decidingPhaseOf(played('loss', 12, 600))).toBe('51+')
+  })
+
+  it('files a flagged game under the clock, and can leave those out', () => {
+    const flagged = { ...played('loss', 20, 600), source: 'chesscom', termination: 'timeout' } as GameRecord
+    const lost = { ...played('loss', 20, -600), source: 'chesscom' } as GameRecord
+    const kept = (decidedIn: string[]) =>
+      [flagged, lost].filter(game => matchesCriteria(game, { ...DEFAULT_FILTERS, decidedIn }))
+
+    expect(decidingPhaseOf(flagged)).toBe('flagged')
+    expect(kept(['flagged'])).toEqual([flagged])
+    expect(kept(['-flagged'])).toEqual([lost])
+    expect(kept(['flagged', '16-30'])).toEqual([flagged, lost])
+    // the clock decided that one, not a move
+    expect(averageDecidingMove([flagged, lost])).toBe(20)
+    expect(averageDecidingMove([flagged])).toBeNull()
+  })
+
+  it('goes with, without and back to either on three presses', () => {
+    const once = cycleDecider(['51+'], '16-30')
+    expect(once).toEqual(['51+', '16-30'])
+    expect(cycleDecider(once, '16-30')).toEqual(['51+', '-16-30'])
+    expect(cycleDecider(['51+', '-16-30'], '16-30')).toEqual(['51+'])
   })
 
   it('counts results by phase and leaves out games with no analysis', () => {

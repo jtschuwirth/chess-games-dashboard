@@ -3201,10 +3201,27 @@ src/
   because `/api/export` returns them.
 
   `decidingPhaseOf` is the phrase on the game's own graph, so the two cannot disagree, and
-  only analysed games have one, which is why the heading counts them. **Where the board at
+  only analysed games have one, which is why the heading counts the rest. **Where the board at
   your last move was still sending the point elsewhere, the end decided it**: a won game
   you flagged was not lost in the opening where you won it. `tellingOf` moves `settledIndex`
   to the last point for those, so the sentence on the game changed with the table.
+
+- **A game that ended on the clock is its own row, Flagged, and not a phase.** Flagging a
+  won game is not giving it back in the endgame, and filed there it was noise over the
+  figure the table is for. It is **every** flagged game, either clock, analysed or not:
+  one word, one meaning, and the same games the Clock panel counts. A game already lost on
+  the board and then flagged is in there too, which its own graph still tells apart.
+  Ended in is untouched, since the move a flagged game stopped on is a fact about it.
+
+  **Decided in is with, without or either**, the *On the board* chips one panel along,
+  because leaving the flagged games out is the press that matters. `decidedIn` is a list,
+  `16-30` and `-flagged`: any of the ones picked and none of the ones struck out, so
+  without Flagged keeps a game nobody analysed. `cycleDecider` is the one press rule, used
+  by the chips and by the counts in the table.
+
+- **The openings table says which move a line is usually decided on.** `averageDecidingMove`
+  is the same turning point as a move number, averaged over the row's analysed games, with
+  the flagged ones left out because the clock decided them.
 
 - **The screens that explain a rule render the rule.** `AnalysisSettingsPanel` draws
   `TRANSITIONS` and `GameShapePanel` draws `GAME_NAMES` and `OFF_BOARD`, rather than
@@ -3859,7 +3876,7 @@ src/
   the Exchange Variation's move order — the count on the row is what that should have
   said.)
 
-- **The breakdown table is results only.** It carried an Elo column per pool, a median
+- **The breakdown table is results, and the move they were decided on.** It carried an Elo column per pool, a median
   think and blunders per game, and at nine-plus columns it needed a sideways scroll at half a
   monitor. Rating by sub-variation answers the Elo question; the clock and mistakes pages
   answer the other two.

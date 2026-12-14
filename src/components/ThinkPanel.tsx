@@ -1,5 +1,6 @@
 import Panel from '@/components/Section'
 import type { PhaseBucket } from '@/lib/clocks'
+import { FLAGGED } from '@/lib/shape'
 import type { StatBlock } from '@/lib/stats'
 
 const GROUP = 'border-l border-zinc-800'
@@ -37,13 +38,19 @@ function ResultBar({ stats }: { stats: StatBlock | undefined }) {
 function ResultCells({
   stats,
   active,
+  excluded,
   what,
+  again,
   onPick,
 }: {
   stats: StatBlock | undefined
   active: boolean
+  /** Filtered the other way: these games are the ones left out. */
+  excluded?: boolean
   /** "ended in Endgame", for the tooltip and the button's name. */
   what: string
+  /** What a second press does. */
+  again: string
   onPick: () => void
 }) {
   const total = stats?.total ?? 0
@@ -53,14 +60,22 @@ function ResultCells({
       <td className={`px-3 py-3 text-right ${GROUP}`}>
         <button
           onClick={onPick}
-          disabled={total === 0 && !active}
+          disabled={total === 0 && !active && !excluded}
           aria-pressed={active}
-          aria-label={`${total} games ${what}`}
-          title={active ? 'Clear the filter' : `Filter to the games ${what}`}
+          aria-label={excluded ? `Without games ${what}` : `${total} games ${what}`}
+          title={
+            excluded
+              ? 'Clear the filter'
+              : active
+                ? again
+                : `Filter to the games ${what}`
+          }
           className={`rounded px-2 py-0.5 transition-colors disabled:text-zinc-600 ${
             active
               ? 'bg-emerald-500/15 text-emerald-300'
-              : 'text-zinc-300 underline decoration-zinc-600 underline-offset-4 hover:text-white disabled:no-underline'
+              : excluded
+                ? 'bg-rose-400/10 text-rose-200 line-through'
+                : 'text-zinc-300 underline decoration-zinc-600 underline-offset-4 hover:text-white disabled:no-underline'
           }`}
         >
           {total}
@@ -97,22 +112,34 @@ export default function ThinkPanel({
   onPickDecided,
 }: {
   phases: PhaseBucket[]
-  /** Results of the games each phase decided, by the phase's label. */
+  /** Results of the games each phase decided, by the phase's label, and the flagged ones. */
   decided: Map<string, StatBlock>
   totalGames: number
-  /** Labels of the phases the games list is currently pinned to, if any. */
+  /** Label of the phase the games list is currently pinned to, if any. */
   endedIn: string | null
-  decidedIn: string | null
+  /** Each a phase's label or `flagged`, or the same after a `-` when left out. */
+  decidedIn: string[]
   onPickEnded: (label: string) => void
   onPickDecided: (label: string) => void
 }) {
   const read = [...decided.values()].reduce((sum, stats) => sum + stats.total, 0)
 
+  const decidedCells = (label: string, what: string) => (
+    <ResultCells
+      stats={decided.get(label)}
+      active={decidedIn.includes(label)}
+      excluded={decidedIn.includes(`-${label}`)}
+      what={what}
+      again="Leave these games out instead"
+      onPick={() => onPickDecided(label)}
+    />
+  )
+
   return (
     <Panel
       id="phases"
       title="Game phase analysis"
-      meta={`${read} of ${totalGames} games analysed`}
+      meta={read < totalGames ? `${totalGames - read} not analysed, so not placed` : undefined}
     >
       {/* flush in the panel rather than a bordered box inside a bordered box */}
       <div className="-mx-5 overflow-x-auto">
@@ -164,20 +191,25 @@ export default function ThinkPanel({
                   <span className="text-zinc-600 text-xs"> {phase.reachShare}%</span>
                 </td>
 
-                <ResultCells
-                  stats={decided.get(phase.label)}
-                  active={decidedIn === phase.label}
-                  what={`decided in ${phase.name}`}
-                  onPick={() => onPickDecided(phase.label)}
-                />
+                {decidedCells(phase.label, `decided in ${phase.name}`)}
                 <ResultCells
                   stats={phase.stats}
                   active={endedIn === phase.label}
                   what={`ended in ${phase.name}`}
+                  again="Clear the filter"
                   onPick={() => onPickEnded(phase.label)}
                 />
               </tr>
             ))}
+            <tr className="group bg-zinc-900 hover:bg-zinc-800/60">
+              <td className="px-5 py-3 whitespace-nowrap">
+                <div className="text-zinc-100">Flagged</div>
+                <div className="text-xs text-zinc-600 mt-0.5">either clock ran out</div>
+              </td>
+              <td className={GROUP} />
+              {decidedCells(FLAGGED, 'that ended on the clock')}
+              <td className={GROUP} colSpan={5} />
+            </tr>
           </tbody>
         </table>
       </div>

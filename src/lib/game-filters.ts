@@ -49,8 +49,11 @@ export interface GameCriteria {
   source: Source | 'both'
   /** Only games whose last move fell in this phase, by its label. Null for any. */
   endedIn: string | null
-  /** Only games that were decided in this phase, by its label. Analysed games only. */
-  decidedIn: string | null
+  /**
+   * What decided the game: a phase by its label, or `flagged`. Any of the ones picked,
+   * and none of the ones marked `-`. Empty for any.
+   */
+  decidedIn: string[]
   /**
    * Narrow to what the engine found. 'blunder' / 'mistake' keep games containing at
    * least one; 'clean' keeps analysed games with neither; 'analysed' keeps anything
@@ -124,7 +127,13 @@ export function matchesCriteria(
   */
   if (criteria.source !== 'both' && game.source !== criteria.source) return false
   if (criteria.endedIn !== null && endingPhaseOf(game) !== criteria.endedIn) return false
-  if (criteria.decidedIn !== null && decidingPhaseOf(game) !== criteria.decidedIn) return false
+
+  if (criteria.decidedIn.length > 0) {
+    const decider = decidingPhaseOf(game)
+    const wanted = criteria.decidedIn.filter(entry => !entry.startsWith('-'))
+    if (wanted.length > 0 && (decider === null || !wanted.includes(decider))) return false
+    if (criteria.decidedIn.includes(`-${decider}`)) return false
+  }
 
   if (criteria.mistakes !== null) {
     const analysis = game.analysis

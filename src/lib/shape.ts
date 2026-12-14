@@ -17,7 +17,7 @@ import { standingOf, type Standing } from './bands'
 import { gamePhases, type GamePhase } from './clocks'
 import { settings } from './settings'
 import { computeStats, type StatBlock } from './stats'
-import { endingOf, type Ending } from './termination'
+import { endingOf, isFlagged, type Ending } from './termination'
 import type { GameRecord, GameResult } from '@/types/chess'
 
 /**
@@ -161,14 +161,51 @@ export function shapeOf(game: GameRecord, config = settings()): GameShape | null
  * point index halves into a move number, which is what the phases count in.
  */
 export function decidedIn(shape: GameShape, config = settings()): GamePhase | null {
-  if (shape.settledIndex === null) return null
+  const move = decidingMove(shape)
+  if (move === null) return null
 
-  const move = Math.floor(shape.settledIndex / 2) + 1
   return gamePhases(config).find(phase => move >= phase.from && move <= phase.to) ?? null
 }
 
-/** The phase that decided a game, by its label. Null on a game the engine has not seen. */
+/** That moment as one of your move numbers. */
+function decidingMove(shape: GameShape): number | null {
+  return shape.settledIndex === null ? null : Math.floor(shape.settledIndex / 2) + 1
+}
+
+/** What the phase table files a game under when a clock ran out, instead of a phase. */
+export const FLAGGED = 'flagged'
+
+/** Everything that can decide a game: your phases, then the clock. */
+export function deciders(config = settings()): { label: string; name: string }[] {
+  return [...gamePhases(config), { label: FLAGGED, name: 'Flagged' }]
+}
+
+/**
+ * Your average move number when these games were decided. Flagged games are left out,
+ * since the clock decided them and not a move; null when none of the rest is analysed.
+ */
+export function averageDecidingMove(games: GameRecord[], config = settings()): number | null {
+  const moves = games.flatMap(game => {
+    const telling = isFlagged(game) ? null : tellingOf(game, config)
+    return (telling && decidingMove(telling.shape)) ?? []
+  })
+  if (moves.length === 0) return null
+  return Math.round(moves.reduce((sum, move) => sum + move, 0) / moves.length)
+}
+
+/**
+ * One press on a decider: with it, without it, and back to either. `-16-30` is a game
+ * that phase did not decide, the spelling the board filter uses for a missing piece.
+ */
+export function cycleDecider(picked: string[], label: string): string[] {
+  const others = picked.filter(entry => entry !== label && entry !== `-${label}`)
+  if (picked.includes(label)) return [...others, `-${label}`]
+  return picked.includes(`-${label}`) ? others : [...others, label]
+}
+
+/** What decided a game, by its label. Null on a game the engine has not seen. */
 export function decidingPhaseOf(game: GameRecord, config = settings()): string | null {
+  if (isFlagged(game)) return FLAGGED
   const telling = tellingOf(game, config)
   return telling ? (decidedIn(telling.shape, config)?.label ?? null) : null
 }
@@ -206,6 +243,12 @@ export const DECIDED_IN: Record<Arc, string> = {
  * middlegame". Null on a game with no turning point to name.
  */
 export function decidedPhrase(telling: GameTelling, config = settings()): string | null {
+  if (telling.onClock) {
+    return telling.arc === 'held' || telling.arc === 'recovered'
+      ? 'won it on the clock'
+      : 'lost it on the clock'
+  }
+
   const phase = decidedIn(telling.shape, config)
   if (!phase) return null
   return `${DECIDED_IN[telling.arc]} the ${phase.name.toLowerCase()}`
@@ -491,6 +534,8 @@ export interface GameTelling {
   name: string
   /** Set when the point went somewhere the evaluations were not sending it. */
   offBoard: string | null
+  /** A clock ran out while the board was still sending the point elsewhere. */
+  onClock: boolean
   shape: GameShape
 }
 
@@ -500,16 +545,16 @@ export function tellingOf(game: GameRecord, config = settings()): GameTelling | 
   if (!measured) return null
 
   // a board still pointing elsewhere at your last move decided nothing: the end did
-  const shape =
-    boardSaid(measured, config) === game.result
-      ? measured
-      : { ...measured, settledAt: 1, settledIndex: measured.points.length - 1 }
+  const agreed = boardSaid(measured, config) === game.result
+  const shape = agreed
+    ? measured
+    : { ...measured, settledAt: 1, settledIndex: measured.points.length - 1 }
 
   const arc = arcOf(shape, game.result, config)
   const texture = textureOf(shape)
   const offBoard = offBoardOf(game, shape, config)
 
-  return { arc, texture, offBoard, name: offBoard ?? GAME_NAMES[arc][texture], shape }
+  return { arc, texture, offBoard, onClock: !agreed && isFlagged(game), name: offBoard ?? GAME_NAMES[arc][texture], shape }
 }
 
 /** The sentence behind a badge: what became of the lead, and how often it moved. */

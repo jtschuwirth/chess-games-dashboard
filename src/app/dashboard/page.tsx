@@ -44,7 +44,7 @@ import {
   writeFilters,
   type Filters,
 } from '@/lib/dashboard-filters'
-import { decidedByPhase } from '@/lib/shape'
+import { averageDecidingMove, cycleDecider, decidedByPhase } from '@/lib/shape'
 import { computeClockStats, computePhases, controlsByClass, timeControlsIn } from '@/lib/clocks'
 import {
   eloTally,
@@ -239,6 +239,7 @@ function DashboardBody({ userId }: { userId: string }) {
         name: openingLabel(node.opening),
         note: formatMoves(node.opening.moves),
         stats: computeStats(matching),
+        decidedAt: averageDecidingMove(matching),
         onSelect: () => patch({ opening: node.opening.id }),
       }
     })
@@ -284,6 +285,7 @@ function DashboardBody({ userId }: { userId: string }) {
       name: `→ ${openingLabel(node.opening)}`,
       note: `Transposed out of ${openingLabel(current!.opening)}`,
       stats: computeStats(games),
+      decidedAt: averageDecidingMove(games),
       onSelect: () => patch({ opening: node.opening.id, arrival: 'transposed' }),
     }))
 
@@ -298,6 +300,7 @@ function DashboardBody({ userId }: { userId: string }) {
           ? 'Reached ' + openingLabel(current.opening) + ' and no other saved line'
           : undefined,
         stats: computeStats(stayed),
+        decidedAt: averageDecidingMove(stayed),
         onSelect: current ? undefined : () => patch({ opening: UNCLASSIFIED_OPENING }),
       })
     }
@@ -588,7 +591,7 @@ function DashboardBody({ userId }: { userId: string }) {
         endedIn={endedIn}
         decidedIn={decidedIn}
         onPickEnded={label => patch({ endedIn: endedIn === label ? null : label })}
-        onPickDecided={label => patch({ decidedIn: decidedIn === label ? null : label })}
+        onPickDecided={label => patch({ decidedIn: cycleDecider(decidedIn, label) })}
       />
 
       <Panel

@@ -30,7 +30,7 @@ export const DEFAULT_FILTERS: Filters = {
   color: 'both',
   source: 'both',
   endedIn: null,
-  decidedIn: null,
+  decidedIn: [],
   mistakes: null,
   shape: null,
   reviewed: null,
@@ -109,7 +109,7 @@ export function readFilters(params: { get: (key: string) => string | null }): Fi
     color: color === 'white' || color === 'black' ? color : 'both',
     source: readSource(params.get('source')),
     endedIn: params.get('phase') || null,
-    decidedIn: params.get('decided') || null,
+    decidedIn: (params.get('decided') ?? '').split(',').filter(Boolean),
     mistakes: readMistakes(params.get('mistakes')),
     shape: readShape(params.get('shape')),
     reviewed: readReviewed(params.get('review')),
@@ -129,7 +129,7 @@ export function writeFilters(filters: Filters): string {
   if (filters.color !== 'both') params.set('color', filters.color)
   if (filters.source !== 'both') params.set('source', filters.source)
   if (filters.endedIn) params.set('phase', filters.endedIn)
-  if (filters.decidedIn) params.set('decided', filters.decidedIn)
+  if (filters.decidedIn.length > 0) params.set('decided', filters.decidedIn.join(','))
   if (filters.mistakes) params.set('mistakes', filters.mistakes)
   if (filters.shape) params.set('shape', filters.shape)
   if (filters.reviewed) params.set('review', filters.reviewed)

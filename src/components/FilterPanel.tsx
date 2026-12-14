@@ -13,7 +13,7 @@ import {
 } from '@/lib/dashboard-filters'
 import { SINCE_OPTIONS } from '@/lib/game-filters'
 import { openingLabel } from '@/lib/opening'
-import { ARC_LABEL, gameNames } from '@/lib/shape'
+import { ARC_LABEL, cycleDecider, deciders, FLAGGED, gameNames } from '@/lib/shape'
 import { tagName } from '@/lib/tags'
 import {
   COLOR_LABEL,
@@ -510,12 +510,13 @@ function activeFilters(
       clear: { endedIn: null },
     })
   }
-  if (filters.decidedIn) {
-    const phase = gamePhases().find(entry => entry.label === filters.decidedIn)
+  for (const entry of filters.decidedIn) {
+    const label = entry.replace(/^-/, '')
+    const name = deciders().find(decider => decider.label === label)?.name ?? label
     active.push({
-      key: 'decidedIn',
-      label: `decided in ${phase ? phase.name : filters.decidedIn}`,
-      clear: { decidedIn: null },
+      key: `decided:${entry}`,
+      label: `${entry === label ? '' : 'not '}${label === FLAGGED ? 'flagged' : `decided in ${name}`}`,
+      clear: { decidedIn: filters.decidedIn.filter(other => other !== entry) },
     })
   }
   if (filters.mistakes) {
@@ -644,7 +645,7 @@ export default function FilterPanel({
 
   const hiddenActive = [
     endedIn !== null,
-    decidedIn !== null,
+    decidedIn.length > 0,
     mistakes !== null,
     shape !== null,
     reviewed !== null,
@@ -887,29 +888,11 @@ export default function FilterPanel({
   const moreRows = (
     <MoreFilters id="filters-more" hint="Phase, engine, shape, review, rating" active={hiddenActive}>
         <>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3">
             <FilterRow label="Ended in">
               <select
                 value={endedIn ?? ''}
                 onChange={event => patch({ endedIn: event.target.value || null })}
-                className={`${SELECT} w-full`}
-              >
-                <option value="">Any phase</option>
-                {gamePhases().map(phase => (
-                  <option key={phase.label} value={phase.label}>
-                    {phase.name} ({phase.label})
-                  </option>
-                ))}
-              </select>
-            </FilterRow>
-
-            <FilterRow
-              label="Decided in"
-              title="Where the game was won, lost or levelled for good. Only analysed games have one"
-            >
-              <select
-                value={decidedIn ?? ''}
-                onChange={event => patch({ decidedIn: event.target.value || null })}
                 className={`${SELECT} w-full`}
               >
                 <option value="">Any phase</option>
@@ -976,6 +959,26 @@ export default function FilterPanel({
           </div>
 
           <div className="flex flex-col gap-5">
+            <FilterRow
+              label="Decided in"
+              title="Where the game was won, lost or levelled for good. Press once for games decided there, again for games that were not, again for either"
+            >
+              {deciders().map(({ label, name }) => {
+                const without = decidedIn.includes(`-${label}`)
+                return (
+                  <Chip
+                    key={label}
+                    active={decidedIn.includes(label)}
+                    excluded={without}
+                    onClick={() => patch({ decidedIn: cycleDecider(decidedIn, label) })}
+                    title={label === FLAGGED ? 'Either clock ran out' : `Moves ${label}`}
+                  >
+                    <span className={without ? 'line-through' : ''}>{name}</span>
+                  </Chip>
+                )
+              })}
+            </FilterRow>
+
             <FilterRow label="Review">
               <Segmented
                 label="Review"

@@ -12,6 +12,8 @@ export interface VariationRow {
   name: string
   note?: string
   stats: StatBlock
+  /** Average move the analysed games were decided on, flagged ones aside. */
+  decidedAt: number | null
   /** Omitted for the catch-all row, which has no variation to drill into. */
   onSelect?: () => void
 }
@@ -65,13 +67,19 @@ export default function VariationTable({
               <th className="text-right font-medium px-2 py-2">D</th>
               <th className="text-right font-medium px-2 py-2">L</th>
               <th className="text-right font-medium px-2 py-2">Score</th>
+              <th
+                className="text-right font-medium px-2 py-2 whitespace-nowrap"
+                title="Average move the games were won, lost or levelled for good. Analysed games only, flagged ones left out"
+              >
+                Decided
+              </th>
               <th className="px-4 py-2 w-24" />
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-800">
             {up && (
               <tr className="bg-zinc-900 hover:bg-zinc-800 transition-colors">
-                <td colSpan={7} className="px-4 py-2">
+                <td colSpan={8} className="px-4 py-2">
                   <button
                     onClick={up.onSelect}
                     className="flex items-center gap-2 text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
@@ -108,6 +116,9 @@ export default function VariationTable({
                   <Tally count={row.stats.losses} pct={row.stats.lossPct} />
                 </td>
                 <td className="px-2 py-2 text-right text-zinc-300">{row.stats.score}%</td>
+                <td className="px-2 py-2 text-right text-zinc-300 whitespace-nowrap">
+                  {row.decidedAt === null ? <span className="text-zinc-600">–</span> : `move ${row.decidedAt}`}
+                </td>
                 <td className="px-4 py-2">
                   <ResultBar stats={row.stats} />
                 </td>
