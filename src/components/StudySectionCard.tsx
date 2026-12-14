@@ -9,6 +9,8 @@ import GameRow from '@/components/GameRow'
 import LineBoards from '@/components/LineBoards'
 import LineEditor from '@/components/LineEditor'
 import LinkPicker from '@/components/LinkPicker'
+import Outline from '@/components/Outline'
+import OutlineEditor from '@/components/OutlineEditor'
 import { Spinner } from '@/components/PageShell'
 import Panel from '@/components/Section'
 import StatBlockCard from '@/components/StatBlockCard'
@@ -30,9 +32,11 @@ import {
   SECTION_KIND_BADGE,
   SECTION_KIND_LABEL,
   emptySectionIdea,
+  proseText,
   sectionCount,
   sectionIdeas,
   sectionKind,
+  withProse,
 } from '@/lib/study-sections'
 import { toggleId } from '@/lib/studies'
 import { orderedStudyTags, studyTagName, studyTagPill, type StudyTag } from '@/lib/study-tags'
@@ -100,10 +104,11 @@ function countMeta(section: StudySection, template: StudySectionTemplate): strin
 
   const spec = sectionKind(template.kind)
   switch (spec.content) {
-    case 'ideas':
-      return `${count} line${count === 1 ? '' : 's'}`
-    case 'boards':
-      return `${count} board${count === 1 ? '' : 's'}`
+    case 'boards': {
+      // the explanation over them is not one
+      const boards = section.boards?.length ?? 0
+      return boards > 0 ? `${boards} board${boards === 1 ? '' : 's'}` : undefined
+    }
     case 'studies':
     case 'patternIds':
     case 'guideIds':
@@ -167,10 +172,13 @@ export default function StudySectionCard({
     )
   }
 
+  const title = section.title?.trim() || template.title
+
   return (
     <Panel
-      id={`studysection-${template.id}`}
-      title={template.title}
+      // one you named folds by itself; the rest fold by what they are, on every study
+      id={`studysection-${section.title?.trim() ? section.id : template.id}`}
+      title={title}
       meta={countMeta(section, template)}
       actions={
         editing && (
@@ -194,6 +202,18 @@ export default function StudySectionCard({
         )
       }
     >
+      {editing && (
+        <input
+          value={section.title ?? ''}
+          onChange={event => {
+            const next = event.target.value
+            onChange(current => ({ ...current, title: next }))
+          }}
+          placeholder={`${template.title} — or its own name here`}
+          aria-label={`Name of this ${template.title} section`}
+          className={`${INPUT} w-full sm:max-w-sm`}
+        />
+      )}
       <SectionBody
         section={section}
         template={template}
@@ -220,10 +240,15 @@ function SectionBody({
 }) {
   switch (template.kind) {
     case 'prose':
-      return <Prose section={section} template={template} editing={editing} onChange={onChange} />
+      // columns and ranks need a list to sort lines into; without them it is one text
+      return template.sides || template.ranks ? (
+        <Prose section={section} template={template} editing={editing} onChange={onChange} />
+      ) : (
+        <FreeText section={section} template={template} editing={editing} onChange={onChange} />
+      )
     case 'text':
       return (
-        <Paragraph section={section} template={template} editing={editing} onChange={onChange} />
+        <FreeText section={section} template={template} editing={editing} onChange={onChange} />
       )
     case 'boards':
       return <Boards section={section} template={template} editing={editing} onChange={onChange} />
@@ -328,56 +353,62 @@ function Prose({
     onChange(current => ({ ...current, ideas: [...(current.ideas ?? []), idea] }))
 
   return (
-    <div className={template.sides ? 'grid lg:grid-cols-2 gap-x-6 gap-y-5' : 'flex flex-col gap-4'}>
-      {sides.map(side => (
-        <div key={side ?? 'both'} className="flex flex-col gap-4">
-          {side && (
-            <h3 className="text-xs uppercase tracking-wide text-zinc-500">{COLOR_LABEL[side]}</h3>
-          )}
+    <>
+      {/* written while this section was one text, before it was split into columns */}
+      {section.note?.trim() && (
+        <Explanation section={section} editing={editing} placeholder="" onChange={onChange} />
+      )}
+      <div className={template.sides ? 'grid lg:grid-cols-2 gap-x-6 gap-y-5' : 'flex flex-col gap-4'}>
+        {sides.map(side => (
+          <div key={side ?? 'both'} className="flex flex-col gap-4">
+            {side && (
+              <h3 className="text-xs uppercase tracking-wide text-zinc-500">{COLOR_LABEL[side]}</h3>
+            )}
 
-          {ranks.map(rank => {
-            const ideas = sectionIdeas(section, side, rank)
+            {ranks.map(rank => {
+              const ideas = sectionIdeas(section, side, rank)
 
-            // a sideline nobody has written is not worth a heading of its own, and the
-            // prompt is said once per column rather than once per rank
-            if (!editing && ideas.every(idea => idea.text.trim().length === 0)) {
-              return rank === undefined || rank === 'main' ? (
-                <p key={rank ?? 'all'} className="text-sm text-zinc-600">
-                  {template.hint}
-                </p>
-              ) : null
-            }
+              // a sideline nobody has written is not worth a heading of its own, and the
+              // prompt is said once per column rather than once per rank
+              if (!editing && ideas.every(idea => idea.text.trim().length === 0)) {
+                return rank === undefined || rank === 'main' ? (
+                  <p key={rank ?? 'all'} className="text-sm text-zinc-600">
+                    {template.hint}
+                  </p>
+                ) : null
+              }
 
-            return (
-              <div key={rank ?? 'all'} className="flex flex-col gap-2">
-                {rank && (
-                  <h4 className="text-[11px] uppercase tracking-wide text-zinc-600">
-                    {RANK_LABEL[rank]}
-                  </h4>
-                )}
-                <StudyIdeaList
-                  ideas={ideas}
-                  editing={editing}
-                  hint={template.hint}
-                  placeholder={placeholder}
-                  addLabel="+ Add a line"
-                  onChange={setIdea}
-                  onRemove={removeIdea}
-                  onMove={moveBy}
-                  onAdd={() => add(emptySectionIdea(side, rank))}
-                />
-              </div>
-            )
-          })}
-        </div>
-      ))}
-    </div>
+              return (
+                <div key={rank ?? 'all'} className="flex flex-col gap-2">
+                  {rank && (
+                    <h4 className="text-[11px] uppercase tracking-wide text-zinc-600">
+                      {RANK_LABEL[rank]}
+                    </h4>
+                  )}
+                  <StudyIdeaList
+                    ideas={ideas}
+                    editing={editing}
+                    hint={template.hint}
+                    placeholder={placeholder}
+                    addLabel="+ Add a line"
+                    onChange={setIdea}
+                    onRemove={removeIdea}
+                    onMove={moveBy}
+                    onAdd={() => add(emptySectionIdea(side, rank))}
+                  />
+                </div>
+              )
+            })}
+          </div>
+        ))}
+      </div>
+    </>
   )
 }
 
-/* ------------------------------------------------------------------ paragraph */
+/* ------------------------------------------------------------------ free text */
 
-function Paragraph({
+function FreeText({
   section,
   template,
   editing,
@@ -388,25 +419,47 @@ function Paragraph({
   editing: boolean
   onChange: (update: (current: StudySection) => StudySection) => void
 }) {
+  const text = proseText(section)
+
   if (!editing) {
-    const written = (section.note ?? '').trim()
-    return written.length === 0 ? (
+    return text.trim().length === 0 ? (
       <p className="text-sm text-zinc-600">{template.hint}</p>
     ) : (
-      <p className="text-sm text-zinc-300 whitespace-pre-wrap max-w-3xl">{written}</p>
+      <Outline text={text} />
     )
   }
 
   return (
-    <textarea
-      value={section.note ?? ''}
-      onChange={event => {
-        const note = event.target.value
-        onChange(current => ({ ...current, note }))
-      }}
-      rows={5}
+    <OutlineEditor
+      value={text}
+      onChange={next => onChange(current => withProse(current, next))}
       placeholder={template.placeholder ?? template.hint}
-      className={`${INPUT} resize-y`}
+      label={section.title?.trim() || template.title}
+    />
+  )
+}
+
+/** What is written over a section's own content, in the same free text. */
+function Explanation({
+  section,
+  editing,
+  placeholder,
+  onChange,
+}: {
+  section: StudySection
+  editing: boolean
+  placeholder: string
+  onChange: (update: (current: StudySection) => StudySection) => void
+}) {
+  const note = section.note ?? ''
+  if (!editing) return note.trim().length > 0 ? <Outline text={note} /> : null
+
+  return (
+    <OutlineEditor
+      value={note}
+      onChange={next => onChange(current => ({ ...current, note: next }))}
+      placeholder={placeholder}
+      label="Explanation"
     />
   )
 }
@@ -428,6 +481,13 @@ function Boards({
 
   return (
     <>
+      <Explanation
+        section={section}
+        editing={editing}
+        placeholder="What this is, for every board below"
+        onChange={onChange}
+      />
+
       {boards.length === 0 ? (
         !editing && <p className="text-sm text-zinc-600">{template.hint}</p>
       ) : editing ? (
@@ -436,7 +496,7 @@ function Boards({
             <LineEditor
               key={index}
               line={line}
-              titlePlaceholder={`Board ${index + 1}`}
+              titlePlaceholder={`Example ${index + 1}`}
               notePlaceholder="What to notice here — the pawn is weak the moment the queens come off"
               onChange={next =>
                 onChange(current => ({

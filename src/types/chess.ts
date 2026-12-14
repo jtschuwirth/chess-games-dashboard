@@ -1438,6 +1438,8 @@ export interface StudySection {
   id: string
   /** The `StudySectionTemplate` it is. */
   templateId: string
+  /** What this study calls it, where the template's own name is too general: `Zugzwang`. */
+  title?: string
   ideas?: StudyIdea[]
   boards?: PatternLine[]
   studies?: StudyRef[]
@@ -1446,6 +1448,7 @@ export interface StudySection {
   openingIds?: string[]
   guideIds?: string[]
   links?: StudyLink[]
+  /** Free text: the section itself for `text` and `prose`, what the examples share for `boards`. */
   note?: string
 }
 

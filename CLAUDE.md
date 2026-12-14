@@ -36,9 +36,12 @@ the patterns those studies are made of, and the model games showing them played.
    the studies list): its name, its prompt and the knobs its kind offers, shared by every
    study using it — so rewording one rewords it everywhere, and improving the studies is
    improving a section rather than editing each of them. What a section is *made of* is
-   the part that is code: a list of lines, a paragraph, **boards**, saved **openings**,
+   the part that is code: free **text** with headings and lists, **boards**, saved **openings**,
    **your games** there, **patterns**, other **studies**, **exercise sheets**, **model
    games**, or **links**.
+   A section can carry **its own name** on a study, so a boards section is called Zugzwang
+   there, and a boards section opens with an **explanation** for every example under it: one
+   study can hold many concepts, each explained once and shown several times.
    A board is a line pasted in as a PGN or a position pasted in as a FEN, played on the
    same board every other line here uses — branches, a comment on any move, and as many
    boards as the section needs. A studies section carries a note saying which line gets
@@ -246,7 +249,7 @@ src/
 │                               # StudyIdeaList, StudyIdeaRow, StudyLinks, LinkPicker,
 │                               # StudyComposer, StudySectionCard, DragHandle, AddLineDialog,
 │                               # TagVocabularyEditor, TagPills,
-│                               # LineEditor, LineBoards,
+│                               # LineEditor, LineBoards, Outline, OutlineEditor,
 │                               # UploadPanel, AccuracyPanel, StatusTag, Section,
 │                               # PlanDayCard, PlanWeekCard, PlanTemplateCard,
 │                               # TemplateEditor,
@@ -291,6 +294,7 @@ src/
 │   ├── study.ts                # a write-up's body: the ideas, the links, the sections
 │   ├── studies.ts              # the study document: tags, the links, the panels
 │   ├── study-sections.ts       # the section kinds, and the section you set up
+│   ├── outline.ts              # free text with headings and nested bullets
 │   ├── study-tags.ts           # the words a study is filed under: ids, names, adoption
 │   ├── model-game.ts           # a game somebody else played: headers, commentary, plies
 │   ├── model-drill.ts          # guess the next move: the deal, and what is remembered
@@ -2277,6 +2281,23 @@ src/
   `kind` and `color` are **left on the document, inert**, like `ignored` and `study` on an
   opening before them: the legacy studies are still filed under them and still drawn by
   them.
+
+- **A section is named on the study as well as on its template.** Two boards sections both
+  read *Boards*, with the concept in small type under it. `title` on the section wins over
+  the template's, which is still what an unnamed one follows when you rename it. A named
+  section folds by itself; the rest share their fold by template, as before.
+
+- **A boards section has one explanation over all its examples**, in the `note` a paragraph
+  already used, beside the note each board has. So a concept is a section: its name, what it
+  is, and as many boards as it takes.
+
+- **Prose without sides or ranks is one text, not a list of boxes.** An overview with
+  chapters and topics under them was a box per chapter with dashes typed inside it.
+  `lib/outline.ts` reads `# ` as a heading, `- ` as a bullet and two spaces as a level down;
+  Enter carries a list on and Tab moves a bullet in, or leaves the box where there is nowhere
+  to go. The edits are typed through `execCommand`, which is what keeps undo working. Old
+  boxes are read as bullets by `proseText` and become the text the first time it is edited.
+  A section split by side or rank keeps its boxes, since a line there is filed in a column.
 
 - **Related studies was called Leads into**, and asked which line gets there, which is a
   question about an opening put to a study of pawn endings. A section's words are stored on

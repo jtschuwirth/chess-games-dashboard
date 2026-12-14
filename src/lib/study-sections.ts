@@ -85,8 +85,8 @@ const RELATED_WAS = {
 export const SECTION_KINDS: SectionKindSpec[] = [
   {
     kind: 'prose',
-    label: 'Lines',
-    about: 'A list of lines you write — an overview, the plans, what to watch for',
+    label: 'Text',
+    about: 'Free text with headings and lists, or lines split by side and rank',
     content: 'ideas',
     options: ['sides', 'ranks', 'placeholder'],
     title: 'Overview',
@@ -104,7 +104,7 @@ export const SECTION_KINDS: SectionKindSpec[] = [
   {
     kind: 'boards',
     label: 'Boards',
-    about: 'A line pasted as a PGN or a position pasted as a FEN, played on a board',
+    about: 'One idea, explained once and shown on as many boards as it needs',
     content: 'boards',
     options: [],
     title: 'Boards',
@@ -461,6 +461,7 @@ export function normalizeStudySection(raw: unknown, index: number): StudySection
   const section: StudySection = {
     id: typeof stored.id === 'string' && stored.id.length > 0 ? stored.id : `section-${index}`,
     templateId: stored.templateId,
+    ...(typeof stored.title === 'string' && stored.title.length > 0 ? { title: stored.title } : {}),
   }
 
   if (Array.isArray(stored.ideas)) {
@@ -530,6 +531,7 @@ export function normalizeStudySection(raw: unknown, index: number): StudySection
  */
 export function studySectionBody(section: StudySection): StudySection {
   const body: StudySection = { id: section.id, templateId: section.templateId }
+  if (section.title?.trim()) body.title = section.title.trim()
 
   if (section.ideas) {
     body.ideas = section.ideas
@@ -590,6 +592,26 @@ export function studySectionBody(section: StudySection): StudySection {
   if (typeof section.note === 'string') body.note = section.note.trim()
 
   return body
+}
+
+/**
+ * A prose section as the one text it is written in.
+ *
+ * It was a list of boxes, so the lines written there are read as bullets, and a box holding
+ * a title with a list under it as a bullet with its own below. They become the text the
+ * first time it is edited, which is what `withProse` does.
+ */
+export function proseText(section: StudySection): string {
+  const lines = (section.ideas ?? [])
+    .filter(idea => idea.text.trim().length > 0)
+    .map(idea => `- ${idea.text.trim().replace(/^- /, '').replace(/\n/g, '\n  ')}`)
+  return [section.note, lines.join('\n')].filter(Boolean).join('\n')
+}
+
+export function withProse(section: StudySection, note: string): StudySection {
+  const next: StudySection = { ...section, note }
+  delete next.ideas
+  return next
 }
 
 /** How much a section has in it — what its heading folds down to. */
