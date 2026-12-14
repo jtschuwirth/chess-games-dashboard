@@ -145,24 +145,6 @@ export function takeBack(game: LiveGame, at: number): LiveGame {
   }
 }
 
-/** The longest Maia sits on one move. Longer is faithful to a person and dull to wait for. */
-const MAX_THINK = 12
-
-/**
- * How many seconds Maia takes over a move. It answers in a few hundredths, which would
- * make its clock decoration, so it spends what a person would: a slice of what it has
- * left, more or less by `roll` (0 to 1), and less of it the fewer moves there are to
- * choose from, so getting out of check or a lone king's step comes quickly.
- */
-export function thinkTime(game: LiveGame, roll: number): number {
-  const left = game.clocks?.[turnOf(game.fen)]
-  if (left === undefined) return 1 + roll * 2
-
-  const choice = Math.min(1, new Chess(game.fen).moves().length / 20)
-  const usual = (left / 75 + game.increment * 0.4) * choice
-  return Math.min(MAX_THINK, left * 0.3, Math.max(0.4, usual * (0.3 + 1.4 * roll)))
-}
-
 /** The positions before the one on the board, oldest first: Maia reads the last eight. */
 export function priorFens(before: string[], game: LiveGame): string[] {
   const chess = new Chess(game.startFen)

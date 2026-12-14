@@ -19,7 +19,6 @@ import {
   startGame,
   takeBack,
   takeBackPlies,
-  thinkTime,
   type LiveGame,
 } from '@/lib/practice'
 import type { Color, PracticeGame } from '@/types/chess'
@@ -91,20 +90,16 @@ export default function PracticeBoard({
   useEffect(() => {
     if (!maiaToMove) return
     let dropped = false
-    let timer: ReturnType<typeof setTimeout> | undefined
 
     maia
       .move({ fen: game.fen, priorFens: priorFens(from.before, game), level })
       .then(uci => {
         if (dropped) return
-        const wait = thinkTime(game, Math.random()) * 1000 - (Date.now() - game.since)
-        timer = setTimeout(() => {
-          const at = Date.now()
-          setGame(current =>
-            makeMove(current, { from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4) || undefined }, at),
-          )
-          setNow(at)
-        }, Math.max(0, wait))
+        const at = Date.now()
+        setGame(current =>
+          makeMove(current, { from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4) || undefined }, at),
+        )
+        setNow(at)
       })
       .catch(caught => {
         if (!dropped) setError(errorText(caught, 'Maia did not answer.'))
@@ -112,7 +107,6 @@ export default function PracticeBoard({
 
     return () => {
       dropped = true
-      clearTimeout(timer)
     }
   }, [maiaToMove, game, from.before, level, maia, asks])
 

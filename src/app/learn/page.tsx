@@ -733,18 +733,21 @@ function LearnBody({ userId }: { userId: string }) {
           onReviewed={next => setReviews(prev => ({ ...prev, [current.gameId]: next }))}
           analysis={currentGame?.analysis}
           playFromHere={
-            currentGame && (
+            currentGame &&
+            (answerShown => (
               <PlayFromHere
                 userId={userId}
                 game={currentGame}
                 line={currentLine}
-                cp={current.cpBefore}
+                cp={answerShown ? current.cpBefore : null}
                 // a try changes nothing the deal is made from, so it can go into the games
                 onPlayed={played => setGames(list => withTry(list ?? [], currentGame.id, played))}
-                className="px-4 py-2 text-sm font-medium border border-zinc-700 text-zinc-200 rounded-lg hover:border-zinc-500 transition-colors"
+                className="px-4 py-2 max-sm:h-11 text-sm font-medium border border-zinc-700 text-zinc-200 rounded-lg hover:border-zinc-500 transition-colors"
               />
-            )
+            ))
           }
+          counted={current.key in results}
+          onPrevious={() => setIndex(value => Math.max(0, value - 1))}
           onNext={() => setIndex(value => value + 1)}
         />
       ) : cards.length === 0 ? (

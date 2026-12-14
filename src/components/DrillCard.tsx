@@ -21,7 +21,7 @@ import { withFrom } from '@/lib/nav'
 import { Spinner } from '@/components/PageShell'
 import { formatLine, playMove, plyLabel, sanFromUci } from '@/lib/board'
 import { ENGINE_DEPTH, classifyMove } from '@/lib/analysis'
-import { analyzeLines, analyzePosition, bestOf, search, type Search } from '@/lib/engine'
+import { analyzePosition, bestOf, search, type Search } from '@/lib/engine'
 import {
   firstMoveOf,
   formatEval,
@@ -47,6 +47,7 @@ import { saveDrillResult, saveExerciseDrill } from '@/lib/firestore'
 import type { TagGroup } from '@/lib/tags'
 import type { DrillStat, GameReview, StoredAnalysis } from '@/types/chess'
 import Button from '@/components/Button'
+import StepIcon from '@/components/StepIcon'
 
 /** Focus without the scroll: a phone would be pulled off the board that shows their reply. */
 function focusFirst(bar: HTMLElement | null) {
@@ -127,6 +128,10 @@ interface Answer {
  */
 const MAX_FORCED = 3
 
+/** The arrows that walk the deal without answering anything. */
+const FLICK =
+  'w-7 h-7 max-sm:w-11 max-sm:h-11 rounded-md border border-zinc-800 text-zinc-300 hover:border-zinc-600 transition-colors disabled:opacity-30 disabled:hover:border-zinc-800'
+
 /**
  * How far ahead the engine is run while you are thinking.
  *
@@ -162,11 +167,14 @@ interface Reading {
  * The engine's candidates for a position, in the shape this card reads them in.
  *
  * It is a function rather than only the prefetch effect because a move played before
- * the prefetch lands still has to be judged, and `analyzeLines` is cached by FEN and
+ * the prefetch lands still has to be judged, and `search` is cached by FEN and
  * line count — so asking twice costs one search.
  */
-async function readLines(fen: string): Promise<Reading> {
-  const candidates = await analyzeLines(fen, ENGINE_DEPTH, DRILL_LINES)
+async function readLines(
+  fen: string,
+  lines = search(fen, ENGINE_DEPTH, DRILL_LINES),
+): Promise<Reading> {
+  const candidates = await lines.promise
   return {
     fen,
     moves: candidates.moves.map(move => ({ san: sanFromUci(fen, move.uci), cp: move.cp })),
@@ -217,6 +225,8 @@ export default function DrillCardView({
   onReviewed,
   analysis,
   playFromHere,
+  counted = false,
+  onPrevious,
   onNext,
 }: {
   userId: string
@@ -235,8 +245,14 @@ export default function DrillCardView({
   onReviewed?: (review: GameReview | null) => void
   /** The game's analysis, so the write-up can offer its other marked moves as repeats. */
   analysis?: StoredAnalysis
-  /** The button that plays this position against Maia, shown once the answer is. */
-  playFromHere?: React.ReactNode
+  /**
+   * The button that plays this position against Maia. Told whether the answer is on
+   * screen, since what the position was worth is part of it.
+   */
+  playFromHere?: (answerShown: boolean) => React.ReactNode
+  /** Already answered this round, so coming back to it is practice and is not recorded. */
+  counted?: boolean
+  onPrevious: () => void
   onNext: () => void
 }) {
   /* the page this card is on, so a link out of it knows the way back to here */
@@ -290,7 +306,7 @@ export default function DrillCardView({
    * A second go at a card already counted. The first attempt is the honest one and it
    * is on the record; a retry is practice, so neither a find nor a second miss is saved.
    */
-  const [retry, setRetry] = useState(false)
+  const [retry, setRetry] = useState(counted)
   /** A line double-clicked in the move list, for the write-up to ask about. */
   const [asked, setAsked] = useState<string[] | null>(null)
 
@@ -316,9 +332,12 @@ export default function DrillCardView({
    */
   useEffect(() => {
     let cancelled = false
+    // called off with the card, or flicking past ten of them queues ten searches ahead
+    // of the one you stop on
+    const lines = search(fen, ENGINE_DEPTH, DRILL_LINES)
 
     async function preload() {
-      const read = await readLines(fen)
+      const read = await readLines(fen, lines)
       if (cancelled) return
       setReading(read)
 
@@ -346,6 +365,7 @@ export default function DrillCardView({
 
     return () => {
       cancelled = true
+      lines.cancel()
       preloading.current?.cancel()
       preloading.current = null
     }
@@ -727,7 +747,30 @@ export default function DrillCardView({
     /* edge to edge on a phone, where every pixel of padding comes off the board */
     <section className="group/card bg-zinc-900 border-zinc-800 -mx-4 border-y px-2 pt-3 sm:mx-0 sm:border sm:rounded-xl sm:p-5 flex flex-col gap-3 sm:gap-4">
       <div className="flex items-center justify-between gap-3 text-xs px-2 sm:px-0">
-        <span className="text-zinc-500">
+        <span className="text-zinc-500 tabular-nums">
+          {/* before the count, so they stay under the cursor as its digits change */}
+          <span className="inline-flex gap-1 mr-2 align-middle">
+            <button
+              type="button"
+              onClick={onPrevious}
+              disabled={position === 1}
+              title="Previous position"
+              aria-label="Previous position"
+              className={FLICK}
+            >
+              <StepIcon name="back" />
+            </button>
+            <button
+              type="button"
+              onClick={onNext}
+              disabled={position === total}
+              title="Next position"
+              aria-label="Next position"
+              className={FLICK}
+            >
+              <StepIcon name="forward" />
+            </button>
+          </span>
           Position {position} of {total}
           {steps.length > 1 && (
             <span className="text-zinc-600">
@@ -894,7 +937,8 @@ export default function DrillCardView({
                 </p>
               )}
 
-              <div className="flex items-center gap-3 text-xs">
+              <div className="flex items-center flex-wrap gap-3 text-xs">
+                {playFromHere?.(false)}
                 {checking && (
                   <span className="flex items-center gap-2 text-zinc-400">
                     <Spinner size="w-3 h-3" /> judging {played?.san}
@@ -1157,7 +1201,7 @@ export default function DrillCardView({
                 <span className={`font-semibold text-sm ${TONE[outcome.tone].text}`}>{outcome.title}</span> {outcome.detail}
               </p>
             )}
-            <div className="flex items-center gap-2 max-sm:*:h-11 max-sm:*:flex-auto">
+            <div className="flex items-center gap-2 max-sm:flex-wrap max-sm:*:h-11 max-sm:*:flex-auto">
               {held && (
                 <>
                   <button
@@ -1181,7 +1225,7 @@ export default function DrillCardView({
               >
                 Next{held ? <span className="max-sm:hidden"> position</span> : ' position'}
               </Button>
-              {!held && playFromHere}
+              {playFromHere?.(!held)}
             </div>
           </div>
 

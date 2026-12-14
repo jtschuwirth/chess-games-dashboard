@@ -8,7 +8,6 @@ import {
   startGame,
   takeBack,
   takeBackPlies,
-  thinkTime,
   type LiveGame,
 } from './practice'
 import { START_FEN } from './movetree'
@@ -56,18 +55,6 @@ describe('a practice game', () => {
     // Maia moved first: there is nothing of yours to take back yet
     expect(takeBackPlies(go(startGame(START_FEN, 'black', '', 0), 'e2e4'))).toBe(0)
     expect(takeBackPlies(resign(mine, 5_000))).toBe(0)
-  })
-
-  it('never has Maia think past its own clock or past a wait worth sitting through', () => {
-    for (const control of ['60+0', '180+2', '600+5', '5400+30', '']) {
-      for (const roll of [0, 0.5, 1]) {
-        const seconds = thinkTime(startGame(START_FEN, 'black', control, 0), roll)
-        expect(seconds).toBeGreaterThan(0)
-        expect(seconds).toBeLessThanOrEqual(12)
-      }
-    }
-    const short = { ...startGame(START_FEN, 'black', '60+0', 0), clocks: { white: 0.5, black: 60 } }
-    expect(thinkTime(short, 1)).toBeLessThan(0.5)
   })
 
   it('hands Maia the positions before this one, oldest first and not the one on the board', () => {

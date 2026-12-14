@@ -758,6 +758,12 @@ src/
   wrong. `stats` outlives a round where `results` is that round's score: a second round
   used to count its attempts from the record as it was loaded, losing the first round's.
 
+- **The deal can be flicked through.** The arrows beside *Position 2 of 5* walk it without
+  answering, and write nothing, so you can look for the position worth playing against
+  Maia. Coming back to one already answered this round is practice (`counted`), like *Try
+  again*. The card's engine search is called off when you leave it, or ten flicks would
+  queue ten searches ahead of the one you stop on.
+
 - **The fractions came off the chips, and were fixed on the way.** Every chip read
   `164/2946`, which is seven rows of digits to look past — and worse, it was measured
   against the whole slice, so with two filters on a chip went on claiming 506 after the
@@ -1520,8 +1526,10 @@ src/
 
 - **Play from here: a position you had, played on against Maia.** Being told a position was
   winning is not the same as winning it. `PlayFromHere` is one button in two places — on
-  the review board for whatever is on it, your own lines included, and on the drill card
-  once the answer is shown — and it needs a game behind it, so a coach's exercise has none.
+  the review board for whatever is on it, your own lines included, and on the drill card,
+  before you answer as well as after — and it needs a game behind it, so a coach's exercise
+  has none. Until the answer is shown the set-up does not say what the position was worth,
+  which is part of the answer.
 
   **Maia-3, in the browser, and no search.** It is a network trained to play the move a
   Lichess player of a given rating would, 600 to 2600, so it errs the way people do where a
@@ -1532,9 +1540,9 @@ src/
   bottom tenth cut off, so a second try is a different game. The model is AGPL-3.0, which is
   fine while this repository is public and is the thing to look at if that changes.
 
-  **It takes the time a person would.** Answering at once would make its clock decoration,
-  so `thinkTime` spends a slice of what it has left, less where there are few moves to
-  choose from, and never over twelve seconds.
+  **It moves as soon as it has one.** It was made to wait as long as a person would, so
+  that it could lose on time, and waiting for a move that is already decided is dull. The
+  clock is there for yours.
 
   **It covers the page rather than being one.** A `<dialog>` the size of the window, so the
   drill's deal and the review's board are where you left them. The position is kept as it
