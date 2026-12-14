@@ -915,6 +915,8 @@ export interface Exercise {
   line: PatternLine
   /** Whether you consider it worked out. Yours to say; nothing checks it. */
   solved: boolean
+  /** What it is about, by id, in the words your mistakes are tagged with. Absent when none. */
+  tags?: string[]
 }
 
 /**
@@ -942,6 +944,8 @@ export interface ExerciseGuide {
    * writes `exercises` without touching this.
    */
   drills?: Record<string, DrillStat>
+  /** Games against Maia from its positions, keyed by when each started, as on a game. */
+  practice?: Record<string, PracticeGame>
   /**
    * A sheet you want to drill, which is the same mark a review entry carries one level
    * down — and it is on the **guide** rather than the exercise deliberately: a sheet is
@@ -1380,8 +1384,10 @@ export type StudySectionKind =
   | 'results'
   /** Patterns written up on the patterns page. */
   | 'patterns'
-  /** Other studies, each with a note saying which line gets there. */
+  /** Other studies, each with a note saying how the two connect. */
   | 'studies'
+  /** Exercise sheets to practise what the study says. */
+  | 'exercises'
   /** Model games, each opened on the move it is cited for. */
   | 'models'
   /** Links out — an article, a video, or a lichess chapter put on a board. */
@@ -1436,6 +1442,7 @@ export interface StudySection {
   games?: ModelGameRef[]
   patternIds?: string[]
   openingIds?: string[]
+  guideIds?: string[]
   links?: StudyLink[]
   note?: string
 }

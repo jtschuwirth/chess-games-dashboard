@@ -10,6 +10,7 @@ import TryList, { TRY_RESULT } from '@/components/TryList'
 import { formatLine, sideToMove } from '@/lib/board'
 import { formatClock, formatTimeControl } from '@/lib/clocks'
 import { MAIA_MAX, MAIA_STEP, type Maia } from '@/lib/maia'
+import { moveNumberAt } from '@/lib/movetree'
 import {
   checkFlag,
   clockAt,
@@ -47,7 +48,7 @@ export default function PracticeBoard({
   onLevel,
   onLeave,
 }: {
-  from: { line: string[]; fen: string; before: string[] }
+  from: { fen: string; before: string[] }
   setup: { level: number; control: string; color: Color }
   maia: Maia
   tries: PracticeGame[]
@@ -57,6 +58,8 @@ export default function PracticeBoard({
   onLeave: () => void
 }) {
   const { color, control, level } = setup
+  // the position's own numbering, which a pasted one brings with it
+  const startPly = (moveNumberAt(from.fen, 0) - 1) * 2 + (sideToMove(from.fen) === 'black' ? 1 : 0)
   const [startedAt, setStartedAt] = useState(() => Date.now())
   const [game, setGame] = useState<LiveGame>(() => startGame(from.fen, color, control, startedAt))
   const [now, setNow] = useState(startedAt)
@@ -191,7 +194,7 @@ export default function PracticeBoard({
     >
       <div className="flex flex-col gap-2 px-2 py-3 mx-auto w-full sm:max-w-[max(18rem,min(40rem,calc(100dvh-15rem)))]">
         <p className="text-xs text-zinc-500 px-1">
-          From move {Math.floor(from.line.length / 2) + 1} · {control ? formatTimeControl(control) : 'no clock'}
+          From move {moveNumberAt(from.fen, 0)} · {control ? formatTimeControl(control) : 'no clock'}
         </p>
 
         {side(color === 'white' ? 'black' : 'white')}
@@ -287,7 +290,7 @@ export default function PracticeBoard({
         )}
 
         {game.sans.length > 0 && (
-          <p className="text-xs font-mono text-zinc-500 px-1">{formatLine(from.line.length, game.sans)}</p>
+          <p className="text-xs font-mono text-zinc-500 px-1">{formatLine(startPly, game.sans)}</p>
         )}
       </div>
     </dialog>

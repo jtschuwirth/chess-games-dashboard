@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import ExerciseCard from '@/components/ExerciseCard'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import BackLink from '@/components/BackLink'
@@ -15,7 +15,9 @@ import {
   guideProgress,
   moveExercise,
 } from '@/lib/exercise'
-import { deleteGuide, getGuides, updateGuide } from '@/lib/firestore'
+import { deleteGuide, getGuides, getTagGroups, saveExercisePractice, updateGuide } from '@/lib/firestore'
+import { readAbout } from '@/lib/drill'
+import type { TagGroup } from '@/lib/tags'
 import type { ExerciseGuide } from '@/types/chess'
 import { INPUT } from '@/components/ui'
 import ConfirmDelete from '@/components/ConfirmDelete'
@@ -24,6 +26,13 @@ import DraftBanner from '@/components/DraftBanner'
 
 function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
   const router = useRouter()
+  const params = useSearchParams()
+  // back to the tags you were looking through, when that is how you got here
+  const about = readAbout(new URLSearchParams(params.toString()))
+  const back = {
+    href: about.length > 0 ? `/guides?${new URLSearchParams({ about: about.join(',') })}` : '/guides',
+    label: 'All guides',
+  }
   const [guide, setGuide] = useState<ExerciseGuide | null>(null)
   const [missing, setMissing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -31,7 +40,10 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** Which exercise is open. One at a time: twelve boards at once is a page to scroll. */
-  const [openId, setOpenId] = useState<string | null>(null)
+  const [openId, setOpenId] = useState<string | null>(() => params.get('open'))
+  const [tagGroups, setTagGroups] = useState<TagGroup[]>([])
+  /** Beside the guide rather than in it: a draft and a save both replace the guide. */
+  const [practice, setPractice] = useState<ExerciseGuide['practice']>()
   /** When this device last wrote a draft, so the page can say what it restored. */
   const [restored, setRestored] = useState<number | null>(null)
   /**
@@ -49,8 +61,9 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
 
   const load = useCallback(
     () =>
-      getGuides(userId)
-        .then(loaded => {
+      Promise.all([getGuides(userId), getTagGroups(userId)])
+        .then(([loaded, groups]) => {
+          setTagGroups(groups)
           const found = loaded.find(entry => entry.id === guideId) ?? null
           setMissing(found === null)
           if (!found) return
@@ -71,6 +84,7 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
           // the baseline is always the server's copy, draft or no draft: it is what a
           // per-exercise save writes around, and the draft is by definition not saved
           setSavedGuide(found)
+          setPractice(found.practice)
 
           if (draft && (!found.updatedAt || draft.editedAt >= found.updatedAt)) {
             setGuide({ ...draft.body, id: guideId })
@@ -217,7 +231,7 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
     return (
       <div className="flex flex-col gap-3">
         <p className="text-sm text-zinc-400">That guide is not here any more.</p>
-        <BackLink fallback={{ href: '/guides', label: 'All guides' }} />
+        <BackLink fallback={back} />
       </div>
     )
   }
@@ -225,7 +239,7 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <BackLink fallback={{ href: '/guides', label: 'All guides' }} />
+      <BackLink fallback={back} />
 
       <div className="flex flex-col gap-3 border-b border-zinc-800 pb-5">
         <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -293,6 +307,12 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
             saving={savingId === exercise.id}
             unsaved={changedIds.has(exercise.id)}
             justSaved={savedId === exercise.id}
+            tagGroups={tagGroups}
+            practice={practice}
+            onPlayed={played => {
+              setPractice(current => ({ ...current, [String(played.at)]: played }))
+              return saveExercisePractice(userId, guideId, played)
+            }}
           />
         ))}
 

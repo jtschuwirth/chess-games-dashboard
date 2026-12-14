@@ -1,18 +1,31 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
+import { FilterFrame, FilterGrid } from '@/components/FilterPanel'
+import TagFilterRows from '@/components/TagFilterRows'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import StarToggle from '@/components/StarToggle'
-import { getGuides, saveGuide, setGuideStarred } from '@/lib/firestore'
-import { guideProgress } from '@/lib/exercise'
+import { getGuides, getTagGroups, saveGuide, setGuideStarred } from '@/lib/firestore'
+import { playLabel } from '@/lib/board'
+import { readAbout } from '@/lib/drill'
+import { exerciseTitle, guideProgress, toPlay } from '@/lib/exercise'
+import { carriesTag } from '@/lib/mistakes'
 import type { ExerciseGuide } from '@/types/chess'
 import { INPUT } from '@/components/ui'
 import Button from '@/components/Button'
 
 
 function GuidesBody({ userId }: { userId: string }) {
+  const searchParams = useSearchParams()
   const [guides, setGuides] = useState<ExerciseGuide[] | null>(null)
+  /** The tags to find exercises by, across every sheet. Kept in the address, like any filter. */
+  const [about, setAbout] = useState(() => readAbout(new URLSearchParams(searchParams.toString())))
+  const search = about.length > 0 ? `?${new URLSearchParams({ about: about.join(',') })}` : ''
+  useEffect(() => {
+    window.history.replaceState(null, '', window.location.pathname + search)
+  }, [search])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
@@ -22,8 +35,9 @@ function GuidesBody({ userId }: { userId: string }) {
 
   const load = useCallback(
     () =>
-      getGuides(userId)
-        .then(loaded => {
+      // the vocabulary too, which is what names the tags the chips are drawn from
+      Promise.all([getGuides(userId), getTagGroups(userId)])
+        .then(([loaded]) => {
           setGuides(loaded)
           setLoadError(null)
         })
@@ -80,6 +94,16 @@ function GuidesBody({ userId }: { userId: string }) {
       setBusy(false)
     }
   }
+
+  const exercises = useMemo(
+    () =>
+      (guides ?? []).flatMap(guide =>
+        guide.exercises.map((exercise, index) => ({ guide, exercise, index, tags: exercise.tags ?? [] })),
+      ),
+    [guides],
+  )
+  const tagged = useMemo(() => exercises.map(entry => entry.tags), [exercises])
+  const found = exercises.filter(entry => carriesTag(entry.tags, about))
 
   if (loadError) return <LoadError message={loadError} onRetry={load} />
   if (!guides) return <Spinner />
@@ -150,7 +174,37 @@ function GuidesBody({ userId }: { userId: string }) {
         </div>
       )}
 
-      {guides.length === 0 && !adding ? (
+      {(about.length > 0 || tagged.some(tags => tags.length > 0)) && (
+        <FilterFrame
+          id="guides-tags"
+          title="Find by tag"
+          icon="search"
+          subtitle={`${about.length > 0 ? `${found.length} of ` : ''}${exercises.length} exercises`}
+          onReset={about.length > 0 ? () => setAbout([]) : undefined}
+        >
+          <FilterGrid>
+            <TagFilterRows tagged={tagged} picked={about} onChange={setAbout} noun="exercise" />
+          </FilterGrid>
+        </FilterFrame>
+      )}
+
+      {about.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          {found.length === 0 && <p className="text-sm text-zinc-600">No exercise carries that.</p>}
+          {found.map(({ guide, exercise, index }) => (
+            <Link
+              key={`${guide.id}:${exercise.id}`}
+              href={`/guides/${guide.id}${search}&open=${encodeURIComponent(exercise.id)}`}
+              className="flex items-baseline gap-x-3 gap-y-1 flex-wrap px-4 py-3 bg-zinc-900 border border-zinc-800 rounded-xl hover:border-zinc-700 transition-colors"
+            >
+              <span className="text-sm font-medium text-zinc-100">{exerciseTitle(exercise, index)}</span>
+              <span className="text-xs text-zinc-500">{playLabel(toPlay(exercise))}</span>
+              {exercise.solved && <span className="text-xs text-emerald-400">solved</span>}
+              <span className="text-xs text-zinc-600 ml-auto">{guide.name}</span>
+            </Link>
+          ))}
+        </div>
+      ) : guides.length === 0 && !adding ? (
         <p className="text-sm text-zinc-600">
           No guides yet. The first one is a name and a line about what it trains.
         </p>

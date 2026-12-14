@@ -1,13 +1,24 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import Button from '@/components/Button'
 import MoveTreeBoard from '@/components/MoveTreeBoard'
-import { toPlay } from '@/lib/exercise'
+import PlayFromHere from '@/components/PlayFromHere'
+import TagPicker from '@/components/TagPicker'
+import { exerciseTitle, hasSolution, toPlay, withExerciseTags } from '@/lib/exercise'
 import { playLabel } from '@/lib/board'
 import { commentedNodes, fenIsValid, lineOrientation, parsePatternPgn } from '@/lib/pattern'
-import { commentAt as setComment, moveLabel } from '@/lib/movetree'
+import {
+  commentAt as setComment,
+  moveLabel,
+  sansAlong,
+  treeFromMoves,
+  type MoveTree,
+  type Path,
+} from '@/lib/movetree'
 import { useLineEditor } from '@/lib/use-line-editor'
-import type { Exercise, PatternLine } from '@/types/chess'
+import type { TagGroup } from '@/lib/tags'
+import type { Exercise, PatternLine, PracticeGame } from '@/types/chess'
 import { INPUT } from '@/components/ui'
 import ConfirmDelete from '@/components/ConfirmDelete'
 import { SaveOne, UnsavedDot } from '@/components/Unsaved'
@@ -38,6 +49,9 @@ export default function ExerciseCard({
   saving,
   unsaved,
   justSaved,
+  tagGroups,
+  practice,
+  onPlayed,
 }: {
   exercise: Exercise
   index: number
@@ -68,61 +82,14 @@ export default function ExerciseCard({
   /** Whether this exercise differs from the copy the server holds. */
   unsaved: boolean
   justSaved: boolean
+  /** Your tag vocabulary, the one your mistakes are tagged with. */
+  tagGroups: TagGroup[]
+  /** The sheet's games against Maia, and where a new one is kept. */
+  practice: Record<string, PracticeGame> | undefined
+  onPlayed: (played: PracticeGame) => Promise<void>
 }) {
-  /*
-   * Two complaints, not one. A bad FEN and a bad line are different mistakes about
-   * different boxes, and a single slot put "check the move notation" under the position
-   * field — sending you to the box you did not touch.
-   */
-  const [fenError, setFenError] = useState<string | null>(null)
-  const [pgnError, setPgnError] = useState<string | null>(null)
-
-  const { line } = exercise
-  const setLine = (next: PatternLine) => onChange({ ...exercise, line: next })
-  const editor = useLineEditor(line, setLine)
-  const { tree, home, path, standing, stepTo, resetCursor } = editor
-
-  /** A move played on the board replaces the line, so an old complaint about it goes. */
-  function setTree(...args: Parameters<typeof editor.setTree>) {
-    setPgnError(null)
-    editor.setTree(...args)
-  }
-
-  /** The position. Kept whatever happens: half a pasted FEN is not a reason to lose it. */
-  function setFen(startFen: string) {
-    try {
-      const moves = parsePatternPgn(line.pgn, startFen)
-      setFenError(null)
-      setPgnError(null)
-      resetCursor()
-      setLine({ ...line, startFen, moves })
-    } catch {
-      setFenError(
-        !fenIsValid(startFen)
-          ? 'That FEN will not read — check the position.'
-          : 'Your moves do not play from this position.',
-      )
-      setLine({ ...line, startFen })
-    }
-  }
-
-  /** The solution as text, so a line can be pasted rather than dragged move by move. */
-  function setPgn(pgn: string) {
-    try {
-      const moves = parsePatternPgn(pgn, line.startFen)
-      setPgnError(null)
-      resetCursor()
-      setLine({ ...line, pgn, moves })
-    } catch (caught) {
-      // the text is kept whatever happens: a typo mid-line must not throw away the rest
-      setPgnError(caught instanceof Error ? caught.message : 'Could not read those moves.')
-      setLine({ ...line, pgn })
-    }
-  }
-
-  const notes = commentedNodes(tree)
-  const moves = line.moves.length
-  const title = line.title.trim() || `Exercise ${index + 1}`
+  const moves = exercise.line.moves.length
+  const title = exerciseTitle(exercise, index)
 
   return (
     <div
@@ -208,133 +175,298 @@ export default function ExerciseCard({
       </div>
 
       {open && (
-        <div className="px-4 pb-4 grid lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] gap-4 items-start">
-          <div className="w-full max-w-[26rem] mx-auto lg:mx-0 flex flex-col gap-2">
-            {/*
-              Editable, which is the whole exercise: you answer by playing the moves.
-              `onTree` is what makes the board take input at all.
-            */}
-            <MoveTreeBoard
-              tree={tree}
-              path={path}
-              onPath={stepTo}
-              onTree={setTree}
-              orientation={lineOrientation(line)}
-              home={home}
-            />
-          </div>
+        <ExerciseBody
+          exercise={exercise}
+          index={index}
+          onChange={onChange}
+          tagGroups={tagGroups}
+          practice={practice}
+          onPlayed={onPlayed}
+        />
+      )}
+    </div>
+  )
+}
 
-          <div className="min-w-0 flex flex-col gap-3">
-            <div className="flex flex-col gap-1.5">
-              <input
-                value={line.title}
-                onChange={event => setLine({ ...line, title: event.target.value })}
-                placeholder={`Exercise ${index + 1}`}
-                className={`${INPUT} text-sm`}
-              />
-            </div>
+/**
+ * The open card: the position to solve, and what you wrote about it once you ask.
+ *
+ * An exercise with something written opens on the bare position, since the answer on
+ * screen is an answer spoiled. Mounted on opening, so closing a card hides it again.
+ */
+function ExerciseBody({
+  exercise,
+  index,
+  onChange,
+  tagGroups,
+  practice,
+  onPlayed,
+}: {
+  exercise: Exercise
+  index: number
+  onChange: (next: Exercise) => void
+  tagGroups: TagGroup[]
+  practice: Record<string, PracticeGame> | undefined
+  onPlayed: (played: PracticeGame) => Promise<void>
+}) {
+  // decided once: derived, the form would vanish under the first word written in it
+  const [shown, setShown] = useState(() => !hasSolution(exercise))
+  const [picking, setPicking] = useState(false)
+  /** What you try before looking. Never written anywhere, so it cannot touch the answer. */
+  const [scratch, setScratch] = useState<{ tree: MoveTree; path: Path } | null>(null)
 
-            <div className="flex flex-col gap-1">
-              <label className="text-xs uppercase tracking-wide text-zinc-500">
-                Position <span className="normal-case text-zinc-600">— paste the FEN</span>
-              </label>
-              <textarea
-                value={line.startFen ?? ''}
-                onChange={event => setFen(event.target.value)}
-                rows={2}
-                className={`${INPUT} font-mono text-[11px] resize-y`}
-              />
-              {fenError && <span className="text-xs text-red-400">{fenError}</span>}
-            </div>
+  /*
+   * Two complaints, not one. A bad FEN and a bad line are different mistakes about
+   * different boxes, and a single slot put "check the move notation" under the position
+   * field — sending you to the box you did not touch.
+   */
+  const [fenError, setFenError] = useState<string | null>(null)
+  const [pgnError, setPgnError] = useState<string | null>(null)
 
-            {/*
-              The comment is for whichever move is on the board, so writing the solution
-              up is play a move, say what it is for, play the next.
-            */}
-            {/*
-              A comment belongs to a move, which is where PGN puts it and the only place
-              that survives the round trip — the line's old per-ply map is dropped on
-              write. What you want to say about the position itself goes in Notes below.
-            */}
-            <div className="flex flex-col gap-1">
-              <label className="text-xs uppercase tracking-wide text-zinc-500">
-                Why{' '}
-                <span className="normal-case tracking-normal font-mono text-zinc-400">
-                  {standing
-                    ? moveLabel(tree.startFen, path.length - 1, standing.san, true)
-                    : 'this move'}
-                </span>
-              </label>
-              <textarea
-                value={standing?.comment ?? ''}
-                onChange={event => setTree(setComment(tree, path, event.target.value), path)}
-                disabled={!standing}
-                rows={2}
-                placeholder={
-                  standing ? 'what this move does' : 'play a move to write on it'
-                }
-                className={`${INPUT} resize-y disabled:opacity-40`}
-              />
-            </div>
+  const { line } = exercise
+  const setLine = (next: PatternLine) => onChange({ ...exercise, line: next })
+  const editor = useLineEditor(line, setLine)
+  const { tree, home, path, standing, stepTo, resetCursor } = editor
 
-            {/*
-              The board is the main way in, but a solution often arrives as a line you
-              want to paste — and dragging six moves to write one down is slower than
-              typing them. Brackets are variations and braces are comments, both of which
-              survive the round trip, so a line copied from anywhere keeps its shape.
-            */}
-            <div className="flex flex-col gap-1">
-              <label className="text-xs uppercase tracking-wide text-zinc-500">
-                Moves{' '}
-                <span className="normal-case text-zinc-600">
-                  — or play them on the board
-                </span>
-              </label>
-              <textarea
-                value={line.pgn}
-                onChange={event => setPgn(event.target.value)}
-                rows={2}
-                placeholder="1... Nxd4 2. cxd4 (2. exd4 is met by) 2... Qxd4"
-                className={`${INPUT} font-mono text-xs resize-y`}
-              />
-              {pgnError && <span className="text-xs text-red-400">{pgnError}</span>}
-            </div>
+  /** A move played on the board replaces the line, so an old complaint about it goes. */
+  function setTree(...args: Parameters<typeof editor.setTree>) {
+    setPgnError(null)
+    editor.setTree(...args)
+  }
 
-            <div className="flex flex-col gap-1">
-              <label className="text-xs uppercase tracking-wide text-zinc-500">Notes</label>
-              <textarea
-                value={line.note}
-                onChange={event => setLine({ ...line, note: event.target.value })}
-                rows={2}
-                placeholder="the point of the exercise, what you missed, what to remember"
-                className={`${INPUT} resize-y`}
-              />
-            </div>
+  /** The position. Kept whatever happens: half a pasted FEN is not a reason to lose it. */
+  function setFen(startFen: string) {
+    try {
+      const moves = parsePatternPgn(line.pgn, startFen)
+      setFenError(null)
+      setPgnError(null)
+      resetCursor()
+      setLine({ ...line, startFen, moves })
+    } catch {
+      setFenError(
+        !fenIsValid(startFen)
+          ? 'That FEN will not read — check the position.'
+          : 'Your moves do not play from this position.',
+      )
+      setLine({ ...line, startFen })
+    }
+  }
 
-            {notes.length > 0 && (
-              <div className="flex flex-col divide-y divide-zinc-800 border border-zinc-800 rounded-lg overflow-hidden">
-                {notes.map(note => (
-                  <button
-                    key={note.path.join('/')}
-                    type="button"
-                    onClick={() => stepTo(note.path)}
-                    className={`text-left px-3 py-2 flex flex-col gap-0.5 transition-colors ${
-                      path.join('/') === note.path.join('/')
-                        ? 'bg-zinc-800/70'
-                        : 'hover:bg-zinc-800/40'
-                    }`}
-                  >
-                    <span className="text-[11px] font-mono text-zinc-500">
-                      {moveLabel(tree.startFen, note.path.length - 1, note.san, true)}
-                    </span>
-                    <span className="text-sm text-zinc-200 whitespace-pre-wrap">{note.text}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+  /** The solution as text, so a line can be pasted rather than dragged move by move. */
+  function setPgn(pgn: string) {
+    try {
+      const moves = parsePatternPgn(pgn, line.startFen)
+      setPgnError(null)
+      resetCursor()
+      setLine({ ...line, pgn, moves })
+    } catch (caught) {
+      // the text is kept whatever happens: a typo mid-line must not throw away the rest
+      setPgnError(caught instanceof Error ? caught.message : 'Could not read those moves.')
+      setLine({ ...line, pgn })
+    }
+  }
+
+  const notes = commentedNodes(tree)
+  const bare = useMemo(() => ({ tree: treeFromMoves([], tree.startFen), path: [] as Path }), [tree.startFen])
+  const trying = scratch ?? bare
+  const boardLine = useMemo(
+    () => (shown ? sansAlong(tree, path) : sansAlong(trying.tree, trying.path)),
+    [shown, tree, path, trying],
+  )
+  // from the tree and not the position box, which may hold half a FEN
+  const play = (
+    <PlayFromHere
+      practice={practice}
+      color={toPlay(exercise)}
+      startFen={tree.startFen}
+      line={boardLine}
+      cp={null}
+      onPlayed={onPlayed}
+    />
+  )
+
+  if (!shown) {
+    return (
+      <div className="px-4 pb-4 grid lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] gap-4 items-start">
+        <div className="w-full max-w-[26rem] mx-auto lg:mx-0">
+          {/* no engine here: its lines over the board are the answer too */}
+          <MoveTreeBoard
+            tree={trying.tree}
+            path={trying.path}
+            onPath={at => setScratch({ tree: trying.tree, path: at })}
+            onTree={(next, at) => setScratch({ tree: next, path: at })}
+            orientation={lineOrientation(line)}
+            engine={false}
+          />
+        </div>
+        <div className="flex flex-col gap-3 items-start">
+          <p className="text-sm text-zinc-400">
+            Try it on the board first. Nothing you play here is saved.
+          </p>
+          <div className="flex items-center gap-3 flex-wrap">
+            <Button onClick={() => setShown(true)}>Show solution</Button>
+            {play}
           </div>
         </div>
-      )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="px-4 pb-4 grid lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] gap-4 items-start">
+      <div className="w-full max-w-[26rem] mx-auto lg:mx-0 flex flex-col gap-2">
+        {/*
+          Editable, which is the whole exercise: you answer by playing the moves.
+          `onTree` is what makes the board take input at all.
+        */}
+        <MoveTreeBoard
+          tree={tree}
+          path={path}
+          onPath={stepTo}
+          onTree={setTree}
+          orientation={lineOrientation(line)}
+          home={home}
+        />
+        <div className="flex items-center justify-between gap-3">
+          {hasSolution(exercise) ? (
+            <button
+              type="button"
+              onClick={() => {
+                setScratch(null)
+                setShown(false)
+              }}
+              className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
+            >
+              Hide solution
+            </button>
+          ) : (
+            <span />
+          )}
+          {play}
+        </div>
+      </div>
+
+      <div className="min-w-0 flex flex-col gap-3">
+        <div className="flex flex-col gap-1.5">
+          <input
+            value={line.title}
+            onChange={event => setLine({ ...line, title: event.target.value })}
+            placeholder={`Exercise ${index + 1}`}
+            className={`${INPUT} text-sm`}
+          />
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label className="text-xs uppercase tracking-wide text-zinc-500">
+            Position <span className="normal-case text-zinc-600">— paste the FEN</span>
+          </label>
+          <textarea
+            value={line.startFen ?? ''}
+            onChange={event => setFen(event.target.value)}
+            rows={2}
+            className={`${INPUT} font-mono text-[11px] resize-y`}
+          />
+          {fenError && <span className="text-xs text-red-400">{fenError}</span>}
+        </div>
+
+        {/*
+          The comment is for whichever move is on the board, so writing the solution
+          up is play a move, say what it is for, play the next.
+        */}
+        {/*
+          A comment belongs to a move, which is where PGN puts it and the only place
+          that survives the round trip — the line's old per-ply map is dropped on
+          write. What you want to say about the position itself goes in Notes below.
+        */}
+        <div className="flex flex-col gap-1">
+          <label className="text-xs uppercase tracking-wide text-zinc-500">
+            Why{' '}
+            <span className="normal-case tracking-normal font-mono text-zinc-400">
+              {standing
+                ? moveLabel(tree.startFen, path.length - 1, standing.san, true)
+                : 'this move'}
+            </span>
+          </label>
+          <textarea
+            value={standing?.comment ?? ''}
+            onChange={event => setTree(setComment(tree, path, event.target.value), path)}
+            disabled={!standing}
+            rows={2}
+            placeholder={
+              standing ? 'what this move does' : 'play a move to write on it'
+            }
+            className={`${INPUT} resize-y disabled:opacity-40`}
+          />
+        </div>
+
+        {/*
+          The board is the main way in, but a solution often arrives as a line you
+          want to paste — and dragging six moves to write one down is slower than
+          typing them. Brackets are variations and braces are comments, both of which
+          survive the round trip, so a line copied from anywhere keeps its shape.
+        */}
+        <div className="flex flex-col gap-1">
+          <label className="text-xs uppercase tracking-wide text-zinc-500">
+            Moves{' '}
+            <span className="normal-case text-zinc-600">
+              — or play them on the board
+            </span>
+          </label>
+          <textarea
+            value={line.pgn}
+            onChange={event => setPgn(event.target.value)}
+            rows={2}
+            placeholder="1... Nxd4 2. cxd4 (2. exd4 is met by) 2... Qxd4"
+            className={`${INPUT} font-mono text-xs resize-y`}
+          />
+          {pgnError && <span className="text-xs text-red-400">{pgnError}</span>}
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label className="text-xs uppercase tracking-wide text-zinc-500">Notes</label>
+          <textarea
+            value={line.note}
+            onChange={event => setLine({ ...line, note: event.target.value })}
+            rows={2}
+            placeholder="the point of the exercise, what you missed, what to remember"
+            className={`${INPUT} resize-y`}
+          />
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <span className="text-xs uppercase tracking-wide text-zinc-500">Tags</span>
+          <TagPicker
+            tags={exercise.tags ?? []}
+            open={picking}
+            onToggleOpen={() => setPicking(current => !current)}
+            onChange={tags => onChange(withExerciseTags(exercise, tags))}
+            patternTags={[]}
+            groups={tagGroups}
+          />
+        </div>
+
+        {notes.length > 0 && (
+          <div className="flex flex-col divide-y divide-zinc-800 border border-zinc-800 rounded-lg overflow-hidden">
+            {notes.map(note => (
+              <button
+                key={note.path.join('/')}
+                type="button"
+                onClick={() => stepTo(note.path)}
+                className={`text-left px-3 py-2 flex flex-col gap-0.5 transition-colors ${
+                  path.join('/') === note.path.join('/')
+                    ? 'bg-zinc-800/70'
+                    : 'hover:bg-zinc-800/40'
+                }`}
+              >
+                <span className="text-[11px] font-mono text-zinc-500">
+                  {moveLabel(tree.startFen, note.path.length - 1, note.san, true)}
+                </span>
+                <span className="text-sm text-zinc-200 whitespace-pre-wrap">{note.text}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

@@ -34,7 +34,7 @@ import {
 } from './settings'
 import { applyTagGroups, normalizeTagGroups, type TagGroup } from './tags'
 import { normalizePlan } from './plan'
-import { normalizeGuide } from './exercise'
+import { normalizeGuide, withExerciseTags } from './exercise'
 import { moveStepBody, normalizeDailyGame, normalizeMoveStep, sortSteps } from './daily'
 import { normalizeStudyRecord, studyRecordBody } from './studies'
 import { normalizeStudyTags, studyTagsBody, type StudyTag } from './study-tags'
@@ -578,7 +578,8 @@ export async function saveReviewEntry(
 }
 
 /**
- * Takes a tag off every review that carries it.
+ * Takes tags off every review and every exercise that carries them, all in one go: one at
+ * a time, the second would write back a copy of the review still holding the first.
  *
  * Deleting a tag from the vocabulary has to mean deleting it, or the Mistake database
  * goes on counting a word that is no longer in the list and the only way to be rid of it
@@ -593,13 +594,14 @@ export async function saveReviewEntry(
  * Only `tags` is rewritten. An entry stripped of its last tag keeps its cause, its lines
  * and its reasoning: the tag was a label on the explanation, not the explanation.
  */
-export async function removeTagEverywhere(
+export async function removeTagsEverywhere(
   userId: string,
   games: GameRecord[],
-  tagId: string,
-): Promise<number> {
-  const carries = (tags: string[] | undefined) => (tags ?? []).includes(tagId)
-  const without = (tags: string[] | undefined) => (tags ?? []).filter(tag => tag !== tagId)
+  guides: ExerciseGuide[],
+  tagIds: string[],
+): Promise<void> {
+  const carries = (tags: string[] | undefined) => (tags ?? []).some(tag => tagIds.includes(tag))
+  const without = (tags: string[] | undefined) => (tags ?? []).filter(tag => !tagIds.includes(tag))
 
   const affected = games.filter(
     game =>
@@ -607,8 +609,8 @@ export async function removeTagEverywhere(
       (game.review?.moveNotes ?? []).some(note => carries(note.tags)),
   )
 
-  await Promise.all(
-    affected.map(game => {
+  await Promise.all([
+    ...affected.map(game => {
       const review = game.review as GameReview
       const next: GameReview = {
         ...review,
@@ -621,16 +623,25 @@ export async function removeTagEverywhere(
 
       return patchGame(userId, game.id, { review: next })
     }),
-  )
-
-  return affected.length
+    // `updatedAt` is left alone: moving it would throw away a sheet being edited elsewhere
+    ...guides
+      .filter(guide => guide.exercises.some(exercise => carries(exercise.tags)))
+      .map(guide =>
+        setDoc(
+          doc(db, 'users', userId, GUIDES, guide.id),
+          { exercises: guide.exercises.map(one => withExerciseTags(one, without(one.tags))) },
+          { merge: true },
+        ),
+      ),
+  ])
 }
 
-/** How many games and entries a tag is on, for the warning before it is removed. */
+/** How many games, entries and exercises a tag is on, for the warning before it is removed. */
 export function tagFootprint(
   games: GameRecord[],
+  guides: ExerciseGuide[],
   tagId: string,
-): { games: number; entries: number } {
+): { games: number; entries: number; exercises: number } {
   let entries = 0
   let touched = 0
 
@@ -644,7 +655,11 @@ export function tagFootprint(
     }
   }
 
-  return { games: touched, entries }
+  const exercises = guides
+    .flatMap(guide => guide.exercises)
+    .filter(exercise => exercise.tags?.includes(tagId)).length
+
+  return { games: touched, entries, exercises }
 }
 
 /**
@@ -686,6 +701,19 @@ export async function saveExerciseDrill(
   await setDoc(
     doc(db, 'users', userId, GUIDES, guideId),
     { drills: { [exerciseId]: stat } },
+    { merge: true },
+  )
+}
+
+/** One game against Maia from a position of this sheet. The editor has no copy of these either. */
+export async function saveExercisePractice(
+  userId: string,
+  guideId: string,
+  played: PracticeGame,
+): Promise<void> {
+  await setDoc(
+    doc(db, 'users', userId, GUIDES, guideId),
+    { practice: { [String(played.at)]: played } },
     { merge: true },
   )
 }
@@ -924,14 +952,15 @@ const GUIDES = 'exerciseGuides'
  */
 export async function getGuides(
   userId: string,
-  options?: ReadOptions,
+  options?: LiveReadOptions<ExerciseGuide[]>,
 ): Promise<ExerciseGuide[]> {
   const ref = collection(db, 'users', userId, GUIDES)
-  const snapshot = await readDocs(query(ref, orderBy('createdAt', 'desc')), {
-    fresh: true,
-    ...options,
-  })
-  return snapshot.docs.map(d => normalizeGuide({ ...d.data(), id: d.id } as ExerciseGuide))
+  return readLive(
+    query(ref, orderBy('createdAt', 'desc')),
+    snapshot => snapshot.docs.map(d => normalizeGuide({ ...d.data(), id: d.id } as ExerciseGuide)),
+    options,
+    true,
+  )
 }
 
 export async function saveGuide(userId: string, guide: NewExerciseGuide): Promise<string> {

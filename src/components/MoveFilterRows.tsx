@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import Chip from '@/components/Chip'
 import EndingRow from '@/components/EndingRow'
 import { FilterRow, MoreFilters, Segmented } from '@/components/FilterPanel'
+import TagFilterRows from '@/components/TagFilterRows'
 import PieceSprites, { PieceIcon } from '@/components/PieceSprites'
 import { THINK_BANDS } from '@/lib/accuracy'
 import { gamePhases } from '@/lib/clocks'
@@ -12,7 +13,6 @@ import {
   BREADTHS_IN,
   PIECES,
   PIECE_LABEL,
-  NO_TAG,
   STOOD_IN,
   activeMarks,
   countBy,
@@ -24,7 +24,6 @@ import {
   type Tri,
 } from '@/lib/mistakes'
 import { ARCS, ARC_LABEL } from '@/lib/shape'
-import { groupTags } from '@/lib/tags'
 import { BREADTH_LABEL, STANDING_INK, STANDING_LABEL } from '@/lib/verdict'
 
 /**
@@ -40,16 +39,6 @@ import { BREADTH_LABEL, STANDING_INK, STANDING_LABEL } from '@/lib/verdict'
  * and what the tooltip says. A chip that is on stays pressable even at zero, or a saved
  * slice could light a filter with no way off it.
  */
-function countTags(facts: MoveFacts[]): Map<string, number> {
-  const counts = new Map<string, number>()
-  for (const fact of facts) {
-    for (const tag of fact.tags.length > 0 ? fact.tags : [NO_TAG]) {
-      counts.set(tag, (counts.get(tag) ?? 0) + 1)
-    }
-  }
-  return counts
-}
-
 export default function MoveFilterRows({
   facts,
   filter,
@@ -79,15 +68,12 @@ export default function MoveFilterRows({
       reviewed: by('reviewed', fact => (fact.reviewed ? 'yes' : 'no')),
       starred: by('starred', fact => (fact.starred ? 'yes' : 'no')),
       hard: by('hard', fact => (fact.hard ? 'yes' : 'no')),
-      // a move counts once under each tag it carries, and once under "no tag" if it has none
-      tags: countTags(counted('tags')),
+      tagged: counted('tags').map(fact => fact.tags),
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [facts, filter])
   const marks = useMemo(() => activeMarks(), [])
   const read = facts.filter(fact => fact.breadth !== null).length
-  const tagIds = new Set([...counts.tags.keys(), ...filter.tags])
-  tagIds.delete(NO_TAG)
 
   const plural = (count: number) => `${count} ${noun}${count === 1 ? '' : 's'}`
   const list = <K extends keyof MistakeFilter>(row: K, value: string) => {
@@ -103,26 +89,6 @@ export default function MoveFilterRows({
           onChange(current => ({ ...current, [row]: toggleIn(current[row] as string[], value) })),
       },
     }
-  }
-  const tagChip = (name: string, ids: string[]) => {
-    const on = ids.some(id => filter.tags.includes(id))
-    const count = ids.reduce((sum, id) => sum + (counts.tags.get(id) ?? 0), 0)
-    return (
-      <Chip
-        key={ids[0]}
-        active={on}
-        disabled={count === 0 && !on}
-        title={plural(count)}
-        onClick={() =>
-          onChange(current => ({
-            ...current,
-            tags: on ? current.tags.filter(tag => !ids.includes(tag)) : [...current.tags, ...ids],
-          }))
-        }
-      >
-        {name}
-      </Chip>
-    )
   }
   const tri = (row: 'reviewed' | 'starred' | 'hard', label: string, yes: string, no: string) => {
     const by = counts[row]
@@ -321,16 +287,12 @@ export default function MoveFilterRows({
         row of twenty chips would push the rows used every visit down the panel.
       */}
       <MoreFilters id="moves-more" hint="Tags" active={filter.tags.length > 0 ? 1 : 0}>
-        {groupTags(tagIds).map(group => (
-          <FilterRow
-            key={group.tags[0].ids[0]}
-            label={group.name}
-            title="The tags on the move's write-up — any of the ones picked, in any group"
-          >
-            {group.tags.map(tag => tagChip(tag.name, tag.ids))}
-          </FilterRow>
-        ))}
-        <FilterRow label="Untagged">{tagChip('no tag', [NO_TAG])}</FilterRow>
+        <TagFilterRows
+          tagged={counts.tagged}
+          picked={filter.tags}
+          onChange={tags => onChange(current => ({ ...current, tags }))}
+          noun={noun}
+        />
       </MoreFilters>
     </>
   )

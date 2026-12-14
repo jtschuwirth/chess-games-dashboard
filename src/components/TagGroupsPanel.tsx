@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import Panel, { useFolded } from '@/components/Section'
 import { errorText } from '@/components/PageShell'
-import { getGames, getTagGroups, removeTagEverywhere, saveTagGroups, tagFootprint } from '@/lib/firestore'
+import { getGames, getGuides, getTagGroups, removeTagsEverywhere, saveTagGroups, tagFootprint } from '@/lib/firestore'
 import { unfiledTags } from '@/lib/review'
 import {
   ADOPTED_GROUP,
@@ -13,7 +13,7 @@ import {
   tagIds,
   type TagGroup,
 } from '@/lib/tags'
-import type { GameRecord } from '@/types/chess'
+import type { ExerciseGuide, GameRecord } from '@/types/chess'
 import { INPUT_SM as INPUT } from '@/components/ui'
 import ConfirmDelete from '@/components/ConfirmDelete'
 
@@ -46,6 +46,7 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
   const [saved, setSaved] = useState<TagGroup[] | null>(null)
   const [draft, setDraft] = useState<TagGroup[]>([])
   const [games, setGames] = useState<GameRecord[] | null>(null)
+  const [guides, setGuides] = useState<ExerciseGuide[]>([])
   const [saving, setSaving] = useState(false)
   const [done, setDone] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -60,11 +61,12 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
 
   const load = useCallback(
     () =>
-      Promise.all([getTagGroups(userId), getGames(userId)])
-        .then(([groups, loadedGames]) => {
+      Promise.all([getTagGroups(userId), getGames(userId), getGuides(userId)])
+        .then(([groups, loadedGames, loadedGuides]) => {
           setSaved(groups)
           setDraft(groups)
           setGames(loadedGames)
+          setGuides(loadedGuides)
           setError(null)
         })
         .catch(caught => setError(errorText(caught, 'Could not load your tags.'))),
@@ -126,24 +128,29 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
   const removing = removed.length > 0
   useEffect(() => {
     if (!removing || checked) return
-    getGames(userId, { fresh: true })
-      .then(fresh => {
+    Promise.all([getGames(userId, { fresh: true }), getGuides(userId)])
+      .then(([fresh, freshGuides]) => {
         setGames(fresh)
+        setGuides(freshGuides)
         setChecked(true)
       })
       .catch(caught => setError(errorText(caught, 'Could not read your reviews, so a tag cannot be removed yet.')))
   }, [removing, checked, userId])
 
   const cost = useMemo(() => {
-    if (!games) return { games: 0, entries: 0 }
+    if (!games) return { games: 0, entries: 0, exercises: 0 }
     return removed.reduce(
       (total, tag) => {
-        const here = tagFootprint(games, tag.id)
-        return { games: total.games + here.games, entries: total.entries + here.entries }
+        const here = tagFootprint(games, guides, tag.id)
+        return {
+          games: total.games + here.games,
+          entries: total.entries + here.entries,
+          exercises: total.exercises + here.exercises,
+        }
       },
-      { games: 0, entries: 0 },
+      { games: 0, entries: 0, exercises: 0 },
     )
-  }, [games, removed])
+  }, [games, guides, removed])
 
   /** Tags written on your reviews that the draft does not offer. */
   const unfiled = useMemo(
@@ -168,8 +175,8 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
         throw new Error('The reviews have not loaded, so a tag cannot be removed yet.')
       }
 
-      for (const tag of removed) {
-        await removeTagEverywhere(userId, games ?? [], tag.id)
+      if (removed.length > 0) {
+        await removeTagsEverywhere(userId, games ?? [], guides, removed.map(tag => tag.id))
       }
 
       const next = await saveTagGroups(userId, draft)
@@ -178,7 +185,10 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
       setDropping([])
       setDone(true)
       // the games carry the stripped reviews now, so the footprints have to be re-read
-      if (removed.length > 0) setGames(await getGames(userId))
+      if (removed.length > 0) {
+        setGames(await getGames(userId))
+        setGuides(await getGuides(userId))
+      }
     } catch (caught) {
       setError(errorText(caught, 'Could not save your tags.'))
     } finally {
@@ -214,8 +224,8 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
       ) : (
         <>
           <p className="text-xs text-zinc-500 max-w-prose">
-            The words the Mistake database counts. Renaming one renames it on every review
-            already carrying it; removing one takes it off them.
+            The words your mistakes and exercises are tagged with. Renaming one renames it
+            everywhere; removing one takes it off everything carrying it.
           </p>
 
           <div className="grid md:grid-cols-2 gap-3">
@@ -249,7 +259,8 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
 
                 <div className="flex flex-col gap-1">
                   {group.tags.map((tag, tagIndex) => {
-                    const footprint = tagFootprint(games, tag.id)
+                    const footprint = tagFootprint(games, guides, tag.id)
+                    const on = onWhat(footprint)
                     return (
                       <div key={tag.id} className="flex items-center gap-1.5">
                         <input
@@ -326,14 +337,8 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
                                 )
                           }
                           label="✕"
-                          ask={footprint.entries === 0 ? 'Remove?' : `Remove from ${footprint.entries}?`}
-                          title={
-                            footprint.entries === 0
-                              ? 'Remove this tag — it is on no reviews'
-                              : `Remove this tag — it is on ${footprint.entries} ${
-                                  footprint.entries === 1 ? 'entry' : 'entries'
-                                } in ${footprint.games} ${footprint.games === 1 ? 'game' : 'games'}`
-                          }
+                          ask={on ? `Remove from ${footprint.entries + footprint.exercises}?` : 'Remove?'}
+                          title={`Remove this tag — it is on ${on || 'nothing'}`}
                           className="shrink-0"
                         />
                       </div>
@@ -460,11 +465,9 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
             <p className="text-xs text-red-400/90 max-w-prose">
               Saving removes {removed.length === 1 ? '' : removed.length + ' tags: '}
               {removed.map(tag => tag.name).join(', ')}
-              {cost.entries > 0
-                ? ` — and takes ${cost.entries === 1 ? 'it' : 'them'} off ${cost.entries} ${
-                    cost.entries === 1 ? 'entry' : 'entries'
-                  } in ${cost.games} ${cost.games === 1 ? 'game' : 'games'}. That cannot be undone.`
-                : `, which ${removed.length === 1 ? 'is' : 'are'} on no reviews.`}
+              {onWhat(cost)
+                ? ` — and takes ${removed.length === 1 ? 'it' : 'them'} off ${onWhat(cost)}. That cannot be undone.`
+                : `, which ${removed.length === 1 ? 'is' : 'are'} on nothing.`}
             </p>
           )}
 
@@ -496,6 +499,17 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
       )}
     </Panel>
   )
+}
+
+/** What a tag is on, in words, or nothing at all. */
+function onWhat({ games, entries, exercises }: ReturnType<typeof tagFootprint>): string {
+  const some = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+  return [
+    entries > 0 && `${some(entries, 'entry', 'entries')} in ${some(games, 'game', 'games')}`,
+    exercises > 0 && some(exercises, 'exercise', 'exercises'),
+  ]
+    .filter(Boolean)
+    .join(' and ')
 }
 
 /** One box that adds a tag and clears itself, so a group can be filled out in a run. */

@@ -11,6 +11,8 @@ import {
   writeExerciseFilter,
 } from './drill'
 import { NO_MISTAKE_FILTER, gameFacts, readMoveFilter, writeMoveFilter } from './mistakes'
+import { normalizeExercise, withExerciseTags } from './exercise'
+import { NO_TAG } from './mistakes'
 import type { ExerciseGuide } from '@/types/chess'
 
 const entry = (ply: number, extra: Partial<ReviewedMistake>) =>
@@ -91,14 +93,35 @@ describe('the exercise filter', () => {
     { id: 'b', name: 'B', exercises: [exercise('3', true)] },
   ] as unknown as ExerciseGuide[]
   const keys = (sheet: 'any' | 'yes' | 'no', solved: 'any' | 'yes' | 'no') =>
-    buildExerciseCards(guides, { sheet, solved }).map(card => card.key)
+    buildExerciseCards(guides, { sheet, solved, tags: [] }).map(card => card.key)
 
   it('narrows by the sheet star and by the tick', () => {
     expect(keys('any', 'yes')).toEqual(['a:1', 'b:3'])
     expect(keys('yes', 'any')).toEqual(['a:1', 'a:2'])
     expect(keys('no', 'no')).toEqual([])
-    expect(readExerciseFilter(new URLSearchParams(writeExerciseFilter({ sheet: 'yes', solved: 'any' }))))
-      .toEqual({ sheet: 'yes', solved: 'any' })
+    expect(readExerciseFilter(new URLSearchParams(writeExerciseFilter({ sheet: 'yes', solved: 'any', tags: ['fork', 'pin'] }))))
+      .toEqual({ sheet: 'yes', solved: 'any', tags: ['fork', 'pin'] })
+  })
+
+  it('narrows by any of the tags, and by having none', () => {
+    const sheet = [
+      { id: 'a', name: 'A', exercises: [
+        { ...exercise('1', true), tags: ['fork', 'pin'] },
+        { ...exercise('2', true), tags: ['pin'] },
+        exercise('3', true),
+      ] },
+    ] as unknown as ExerciseGuide[]
+    const about = (...tags: string[]) =>
+      buildExerciseCards(sheet, { sheet: 'any', solved: 'yes', tags }).map(card => card.key)
+    expect(about('fork')).toEqual(['a:1'])
+    expect(about('fork', 'pin')).toEqual(['a:1', 'a:2'])
+    expect(about(NO_TAG)).toEqual(['a:3'])
+  })
+
+  it('stores no tags field at all once the last one is taken off', () => {
+    const one = normalizeExercise({ ...exercise('1', true), tags: ['fork', 7] })!
+    expect(one.tags).toEqual(['fork'])
+    expect('tags' in withExerciseTags(one, [])).toBe(false)
   })
 })
 

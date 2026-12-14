@@ -12,21 +12,25 @@ import { clearDraft, draftSuperseded, readDraft, writeDraft } from '@/lib/draft'
 import {
   deleteStudyRecord,
   getGames,
+  getGuides,
   getModelGames,
   getOpenings,
   getPatterns,
   getSectionTemplates,
   getPatternTags,
   getStudyTags,
+  saveSectionTemplate,
   updateStudyRecord,
 } from '@/lib/firestore'
 import { buildOpeningTree, openingRoute, routeSteps, type RouteStep } from '@/lib/opening'
 import { positionKeyMap, scopeGames } from '@/lib/scope'
 import { computeSplit } from '@/lib/stats'
 import {
+  SECTION_KINDS,
   SECTION_KIND_BADGE,
   SECTION_KIND_LABEL,
   emptySection,
+  newSectionTemplate,
   sectionCount,
 } from '@/lib/study-sections'
 import { moveIdTo } from '@/lib/reorder'
@@ -34,6 +38,7 @@ import { LIFTED, useReorder } from '@/lib/use-reorder'
 import { orderedStudyTags, studyTagName, studyTagPill, type StudyTag } from '@/lib/study-tags'
 import { studyRecordBody, studyRecordChanged, toggleTag } from '@/lib/studies'
 import type {
+  ExerciseGuide,
   GameRecord,
   ModelGame,
   NewStudyRecord,
@@ -41,6 +46,7 @@ import type {
   PatternRecord,
   StudyRecord,
   StudySection,
+  StudySectionKind,
   StudySectionTemplate,
 } from '@/types/chess'
 import { INPUT } from '@/components/ui'
@@ -91,6 +97,7 @@ export default function StudyComposer({
   const [patterns, setPatterns] = useState<PatternRecord[]>([])
   const [openings, setOpenings] = useState<OpeningLine[]>([])
   const [models, setModels] = useState<ModelGame[]>([])
+  const [guides, setGuides] = useState<ExerciseGuide[]>([])
   /** The words a study can be filed under, which is what the chips offer. */
   const [vocabulary, setVocabulary] = useState<StudyTag[]>([])
   /** The words patterns are filed under, for the tags on a linked pattern's row. */
@@ -121,8 +128,9 @@ export default function StudyComposer({
       getOpenings(userId, { onFresh: fresh => live && setOpenings(fresh) }),
       getModelGames(userId, { onFresh: fresh => live && setModels(fresh) }),
       getStudyTags(userId, { onFresh: fresh => live && setVocabulary(fresh) }),
+      getGuides(userId, { onFresh: fresh => live && setGuides(fresh) }),
     ])
-      .then(([loadedTemplates, loadedPatterns, loadedOpenings, loadedModels, loadedTags]) => {
+      .then(([loadedTemplates, loadedPatterns, loadedOpenings, loadedModels, loadedTags, loadedGuides]) => {
         if (!live) return
 
         const body = studyRecordBody(found)
@@ -155,6 +163,7 @@ export default function StudyComposer({
         setOpenings(loadedOpenings)
         setModels(loadedModels)
         setVocabulary(loadedTags)
+        setGuides(loadedGuides)
         setLoadError(null)
       })
       .catch(caught => {
@@ -293,6 +302,7 @@ export default function StudyComposer({
       patterns,
       openings,
       models,
+      guides,
       games,
       slice,
       split,
@@ -310,6 +320,7 @@ export default function StudyComposer({
       patterns,
       openings,
       models,
+      guides,
       games,
       slice,
       split,
@@ -358,6 +369,25 @@ export default function StudyComposer({
       onReload()
     } catch (caught) {
       setError(errorText(caught, 'Could not save this study — your changes are still here.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const addSection = (template: StudySectionTemplate) =>
+    edit(current => ({ ...current, sections: [...current.sections, emptySection(template)] }))
+
+  /** A kind none of your sections is yet: set up with its own wording, then added like any other. */
+  async function addKind(kind: StudySectionKind) {
+    setSaving(true)
+    setError(null)
+    try {
+      const body = newSectionTemplate(kind)
+      const template = { ...body, id: await saveSectionTemplate(userId, body) }
+      setTemplates(current => [...(current ?? []), template])
+      addSection(template)
+    } catch (caught) {
+      setError(errorText(caught, 'Could not add that section.'))
     } finally {
       setSaving(false)
     }
@@ -610,12 +640,7 @@ export default function StudyComposer({
                       return (
                         <button
                           key={template.id}
-                          onClick={() =>
-                            edit(current => ({
-                              ...current,
-                              sections: [...current.sections, emptySection(template)],
-                            }))
-                          }
+                          onClick={() => addSection(template)}
                           className="flex items-center gap-3 px-4 py-3 bg-zinc-950 hover:bg-zinc-900 text-left transition-colors"
                         >
                           <span
@@ -646,6 +671,27 @@ export default function StudyComposer({
                         </button>
                       )
                     })}
+                    {SECTION_KINDS.filter(spec => !templates.some(one => one.kind === spec.kind)).map(spec => (
+                      <button
+                        key={spec.kind}
+                        onClick={() => addKind(spec.kind)}
+                        disabled={saving}
+                        className="flex items-center gap-3 px-4 py-3 bg-zinc-950 hover:bg-zinc-900 text-left transition-colors disabled:opacity-40"
+                      >
+                        <span
+                          className={`shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${
+                            SECTION_KIND_BADGE[spec.kind]
+                          }`}
+                        >
+                          {spec.label}
+                        </span>
+                        <span className="min-w-0 flex-1 flex flex-col">
+                          <span className="text-sm text-zinc-200 truncate">{spec.title}</span>
+                          <span className="text-xs text-zinc-600 truncate">{spec.prompt}</span>
+                        </span>
+                        <span className="shrink-0 text-xs text-zinc-600">new to your sections</span>
+                      </button>
+                    ))}
                   </div>
                 ))}
             </div>

@@ -1,5 +1,6 @@
 'use client'
 
+import { Chess } from 'chess.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Button from '@/components/Button'
 import { Segmented } from '@/components/FilterPanel'
@@ -12,12 +13,11 @@ import { INPUT_SM } from '@/components/ui'
 import { STANDING_LABEL, standingOf } from '@/lib/bands'
 import { legalMoveCount, playLabel, playLine, sideToMove } from '@/lib/board'
 import { formatTimeControl, parseControlInput } from '@/lib/clocks'
-import { savePracticeGame } from '@/lib/firestore'
 import { MAIA_MAX, MAIA_MIN, MAIA_STEP, startMaia, type Maia } from '@/lib/maia'
-import { START_FEN } from '@/lib/movetree'
+import { START_FEN, moveNumberAt } from '@/lib/movetree'
 import { triesAt } from '@/lib/practice'
 import { formatEval } from '@/lib/review'
-import { COLOR_LABEL, type Color, type GameRecord, type PracticeGame } from '@/types/chess'
+import { COLOR_LABEL, type Color, type PracticeGame } from '@/types/chess'
 
 const CONTROLS = ['180+2', '300+3', '600+5', '900+10']
 const CUSTOM = 'custom'
@@ -34,7 +34,6 @@ function storedControl(): string {
 
 /** The position the button was pressed on, kept as it was: the board behind can move on. */
 interface From {
-  line: string[]
   fen: string
   /** The positions that led here, for Maia to read. */
   before: string[]
@@ -53,20 +52,28 @@ interface Setup {
  * still where you left it when you come back.
  */
 export default function PlayFromHere({
-  userId,
-  game,
+  practice,
+  color,
+  opponentRating = null,
+  startFen = START_FEN,
   line,
   cp,
   onPlayed,
   className,
 }: {
-  userId: string
-  game: GameRecord
-  /** The moves that reach the position, from the start of the game. */
+  /** Every try kept on the game or the sheet; the ones from this position are picked out. */
+  practice: Record<string, PracticeGame> | undefined
+  /** The side you were on, offered first. */
+  color: Color
+  opponentRating?: number | null
+  /** Where the line starts, for a position that came out of no game. */
+  startFen?: string
+  /** The moves that reach the position, from `startFen`. */
   line: string[]
   /** What the position was worth to you, where the engine has said. */
   cp: number | null
-  onPlayed: (played: PracticeGame) => void
+  /** Keeps a finished game. Rejects when it could not be. */
+  onPlayed: (played: PracticeGame) => Promise<void>
   className?: string
 }) {
   const [from, setFrom] = useState<From | null>(null)
@@ -88,12 +95,13 @@ export default function PlayFromHere({
   )
 
   const position = useMemo(() => {
-    const { fens } = playLine(START_FEN, line, line.length)
-    const all = [START_FEN, ...fens]
+    const { fens } = playLine(startFen, line, line.length)
+    // a pasted FEN may leave its counters off, and everything below reads them
+    const all = [new Chess(startFen).fen(), ...fens]
     const fen = all[all.length - 1]
     return { fen, before: all.slice(0, -1), over: legalMoveCount(fen) === 0 }
-  }, [line])
-  const tries = triesAt(game, position.fen)
+  }, [startFen, line])
+  const tries = triesAt(practice, position.fen)
   const won = tries.filter(one => one.result === 'win').length
 
   async function start(setup: Setup) {
@@ -113,11 +121,6 @@ export default function PlayFromHere({
     }
   }
 
-  async function finished(played: PracticeGame) {
-    onPlayed(played)
-    await savePracticeGame(userId, game.id, played)
-  }
-
   return (
     <>
       <button
@@ -126,7 +129,7 @@ export default function PlayFromHere({
         title="Play this position on against Maia, a bot that plays like a person"
         onClick={() => {
           setError(null)
-          setFrom({ line, fen: position.fen, before: position.before, cp })
+          setFrom({ fen: position.fen, before: position.before, cp })
         }}
         className={
           className ??
@@ -153,7 +156,9 @@ export default function PlayFromHere({
         {from && !playing && (
           <SetupForm
             from={from}
-            game={game}
+            practice={practice}
+            side={color}
+            opponentRating={opponentRating}
             share={share}
             error={error}
             onStart={start}
@@ -166,8 +171,8 @@ export default function PlayFromHere({
           from={from}
           setup={playing}
           maia={playing.maia}
-          tries={triesAt(game, from.fen)}
-          onFinished={finished}
+          tries={triesAt(practice, from.fen)}
+          onFinished={onPlayed}
           onLevel={level => setPlaying({ ...playing, level })}
           onLeave={() => {
             setPlaying(null)
@@ -181,23 +186,27 @@ export default function PlayFromHere({
 
 function SetupForm({
   from,
-  game,
+  practice,
+  side,
+  opponentRating,
   share,
   error,
   onStart,
 }: {
   from: From
-  game: GameRecord
+  practice: Record<string, PracticeGame> | undefined
+  side: Color
+  opponentRating: number | null
   share: number | null
   error: string | null
   onStart: (setup: Setup) => void
 }) {
-  const [level, setLevel] = useState(() =>
-    Math.min(
-      MAIA_MAX,
-      Math.max(MAIA_MIN, Math.round((game.opponentRating ?? 1500) / MAIA_STEP) * MAIA_STEP),
-    ),
-  )
+  const [level, setLevel] = useState(() => {
+    // with no opponent to go by, the level you last played on this sheet
+    const last = Object.values(practice ?? {}).sort((a, b) => b.at - a.at)[0]?.level
+    const rating = opponentRating ?? last ?? 1500
+    return Math.min(MAIA_MAX, Math.max(MAIA_MIN, Math.round(rating / MAIA_STEP) * MAIA_STEP))
+  })
   const [picked, setPicked] = useState(() => {
     const last = storedControl()
     return last === '' || CONTROLS.includes(last) ? last : CUSTOM
@@ -206,10 +215,10 @@ function SetupForm({
     const last = storedControl()
     return last === '' || CONTROLS.includes(last) ? '' : formatTimeControl(last)
   })
-  const [color, setColor] = useState<Color>(game.color)
+  const [color, setColor] = useState<Color>(side)
 
   const control = picked === CUSTOM ? parseControlInput(typed) : picked
-  const tries = triesAt(game, from.fen)
+  const tries = triesAt(practice, from.fen)
 
   return (
     <form
@@ -228,12 +237,12 @@ function SetupForm({
       <div className="flex flex-col gap-0.5">
         <h2 className="text-[15px] font-semibold">Play from here</h2>
         <p className="text-[13px] text-zinc-400">
-          Move {Math.floor(from.line.length / 2) + 1}, {playLabel(sideToMove(from.fen))}
+          Move {moveNumberAt(from.fen, 0)}, {playLabel(sideToMove(from.fen))}
           {from.cp !== null && (
             <>
               {' '}
               · you were {STANDING_LABEL[standingOf(from.cp)]}{' '}
-              <span className="font-mono">({formatEval(from.cp, game.color)})</span>
+              <span className="font-mono">({formatEval(from.cp, side)})</span>
             </>
           )}
         </p>
@@ -255,7 +264,7 @@ function SetupForm({
         />
         <span className="text-xs text-zinc-600">
           A Lichess rating.
-          {game.opponentRating !== null && ` Your opponent was ${game.opponentRating}.`}
+          {opponentRating !== null && ` Your opponent was ${opponentRating}.`}
         </span>
       </label>
 

@@ -14,6 +14,7 @@ import Panel from '@/components/Section'
 import StatBlockCard from '@/components/StatBlockCard'
 import StudyIdeaList from '@/components/StudyIdeaList'
 import StudyLinks from '@/components/StudyLinks'
+import { guideProgress } from '@/lib/exercise'
 import { modelGameLabel, modelGameMeta, plyLabel, sortModelGames } from '@/lib/model-game'
 import { withFrom } from '@/lib/nav'
 import { buildOpeningTree, formatMoves, openingLabel, type RouteStep } from '@/lib/opening'
@@ -39,6 +40,7 @@ import TagPills from '@/components/TagPills'
 import {
   COLOR_LABEL,
   type Color,
+  type ExerciseGuide,
   type GameRecord,
   type IdeaRank,
   type ModelGame,
@@ -75,6 +77,7 @@ export interface SectionData {
   patterns: PatternRecord[]
   openings: OpeningLine[]
   models: ModelGame[]
+  guides: ExerciseGuide[]
   /** null while the thousand game documents are still being read. */
   games: GameRecord[] | null
   /** Every game that reached any saved line this study points at, newest first. */
@@ -103,6 +106,7 @@ function countMeta(section: StudySection, template: StudySectionTemplate): strin
       return `${count} board${count === 1 ? '' : 's'}`
     case 'studies':
     case 'patternIds':
+    case 'guideIds':
       return `${count} linked`
     case 'games':
       return `${count} cited`
@@ -248,6 +252,16 @@ function SectionBody({
     case 'studies':
       return (
         <Studies
+          section={section}
+          template={template}
+          editing={editing}
+          data={data}
+          onChange={onChange}
+        />
+      )
+    case 'exercises':
+      return (
+        <Exercises
           section={section}
           template={template}
           editing={editing}
@@ -813,7 +827,7 @@ function Studies({
                   <input
                     value={ref.note ?? ''}
                     onChange={event => setNote(ref.studyId, event.target.value)}
-                    placeholder="Which line gets there — after 5…e6 6.Nf3 Be7 7.cxd5"
+                    placeholder="How they connect — trading the last rooks leads to it"
                     className={`${INPUT} text-xs`}
                   />
                 ) : (
@@ -846,6 +860,91 @@ function Studies({
           addLabel="+ Link another study"
           placeholder="Find a study"
           empty="This is your only study so far."
+        />
+      )}
+    </>
+  )
+}
+
+/* ------------------------------------------------------------------ exercises */
+
+/** How far through a sheet you are, in the guides page's words. */
+function solvedOf(guide: ExerciseGuide): string {
+  const { solved, total } = guideProgress(guide)
+  return total === 0 ? 'no positions yet' : `${solved} of ${total} solved`
+}
+
+function Exercises({
+  section,
+  template,
+  editing,
+  data,
+  onChange,
+}: {
+  section: StudySection
+  template: StudySectionTemplate
+  editing: boolean
+  data: SectionData
+  onChange: (update: (current: StudySection) => StudySection) => void
+}) {
+  const ids = section.guideIds ?? []
+  const toggle = (id: string) =>
+    onChange(current => ({ ...current, guideIds: toggleId(current.guideIds ?? [], id) }))
+
+  return (
+    <>
+      {ids.length === 0 ? (
+        !editing && <p className="text-sm text-zinc-600">{template.hint}</p>
+      ) : (
+        <div className="flex flex-col divide-y divide-zinc-800 border border-zinc-800 rounded-xl overflow-hidden">
+          {ids.map(id => {
+            const guide = data.guides.find(entry => entry.id === id)
+
+            return (
+              <div
+                key={id}
+                className="flex items-center gap-3 px-4 py-3 bg-zinc-900 hover:bg-zinc-800 transition-colors"
+              >
+                {guide ? (
+                  <Link
+                    href={withFrom(`/guides/${id}`, data.here)}
+                    className="flex items-center gap-3 min-w-0 flex-1"
+                  >
+                    <span className="min-w-0 flex-1 text-sm text-zinc-200 truncate">{guide.name}</span>
+                    <span className="shrink-0 text-xs text-zinc-600">{solvedOf(guide)}</span>
+                  </Link>
+                ) : (
+                  <span className="flex-1 text-xs text-zinc-600">
+                    An exercise sheet that is no longer there.
+                  </span>
+                )}
+                {editing && (
+                  <button
+                    onClick={() => toggle(id)}
+                    aria-label={`Unlink ${guide?.name ?? 'this sheet'}`}
+                    className="shrink-0 text-xs text-zinc-600 hover:text-red-400 transition-colors"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {editing && (
+        <LinkPicker
+          items={data.guides.map(guide => ({
+            id: guide.id,
+            label: guide.name,
+            meta: [solvedOf(guide), guide.description].filter(Boolean).join(' — '),
+          }))}
+          selected={ids}
+          onToggle={toggle}
+          addLabel="+ Link an exercise sheet"
+          placeholder="Find a sheet"
+          empty="No sheets yet — the exercise guides page is where one starts."
         />
       )}
     </>

@@ -45,7 +45,7 @@ import {
 import { opponentMoves } from '@/lib/analysis'
 import { onAnalysed } from '@/lib/analysis-queue'
 import { readFilters, writeFilters } from '@/lib/dashboard-filters'
-import { getGame, getGames, getOpenings, getPatterns, getTagGroups, saveVariations } from '@/lib/firestore'
+import { getGame, getGames, getOpenings, getPatterns, getTagGroups, savePracticeGame, saveVariations } from '@/lib/firestore'
 import { formatDelta, ratingChanges } from '@/lib/rating-change'
 import { buildOpeningTree, openingRoute, routeSteps } from '@/lib/opening'
 import { patternTags } from '@/lib/pattern'
@@ -853,11 +853,15 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
             )}
             <span className="ml-auto">
               <PlayFromHere
-                userId={userId}
-                game={game}
+                practice={game.practice}
+                color={game.color}
+                opponentRating={game.opponentRating}
                 line={boardLine}
                 cp={standingCp}
-                onPlayed={played => setGames(current => withTry(current ?? [], game.id, played))}
+                onPlayed={played => {
+                  setGames(current => withTry(current ?? [], game.id, played))
+                  return savePracticeGame(userId, game.id, played)
+                }}
               />
             </span>
           </div>

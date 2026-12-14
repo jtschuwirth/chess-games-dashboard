@@ -53,6 +53,7 @@ export interface SectionKindSpec {
     | 'games'
     | 'patternIds'
     | 'openingIds'
+    | 'guideIds'
     | 'links'
     | 'note'
     | 'none'
@@ -62,12 +63,23 @@ export interface SectionKindSpec {
   prompt: string
 }
 
+/** The studies section, in words that fit an ending or a structure as well as an opening. */
+const RELATED = {
+  title: 'Related studies',
+  hint: 'Other studies worth opening from here — say how they connect.',
+}
+/** What it was called while it only thought of openings, as it is stored in older accounts. */
+const RELATED_WAS = {
+  title: 'Leads into',
+  hint: 'Another study this one runs into — say which line gets there.',
+}
+
 /**
  * Every kind of section, in the order they are offered.
  *
  * The order reads as three groups, the one the fixed page settled on and the only part of
  * it worth keeping: what you write (prose, a paragraph, boards), what you point at
- * (openings, your results there, patterns, other studies, model games), and where it is
+ * (openings, your results there, patterns, other studies, exercise sheets, model games), and where it is
  * written up elsewhere (links).
  */
 export const SECTION_KINDS: SectionKindSpec[] = [
@@ -128,11 +140,20 @@ export const SECTION_KINDS: SectionKindSpec[] = [
   {
     kind: 'studies',
     label: 'Studies',
-    about: 'Other studies, each with a note saying which line gets there',
+    about: 'Other studies, each with a note saying how the two connect',
     content: 'studies',
     options: [],
-    title: 'Leads into',
-    prompt: 'Another study this one runs into — say which line gets there.',
+    title: RELATED.title,
+    prompt: RELATED.hint,
+  },
+  {
+    kind: 'exercises',
+    label: 'Exercises',
+    about: 'Exercise sheets to practise this on, each saying how far through it you are',
+    content: 'guideIds',
+    options: [],
+    title: 'Exercises',
+    prompt: 'Sheets that train this. Link one and it is a press away.',
   },
   {
     kind: 'models',
@@ -178,6 +199,7 @@ export const SECTION_KIND_BADGE: Record<StudySectionKind, string> = {
   results: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
   patterns: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30',
   studies: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+  exercises: 'bg-lime-500/15 text-lime-300 border-lime-500/30',
   models: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
   links: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
 }
@@ -199,7 +221,7 @@ export function readSectionKind(raw: unknown): StudySectionKind | null {
 /** A new section of a kind, with that kind's own defaults in it. */
 export function newSectionTemplate(
   kind: StudySectionKind,
-  createdAt: number,
+  createdAt: number = Date.now(),
 ): NewStudySectionTemplate {
   const spec = sectionKind(kind)
   return { kind, title: spec.title, hint: spec.prompt, createdAt }
@@ -258,12 +280,18 @@ export function normalizeSectionTemplate(raw: unknown): StudySectionTemplate | n
   if (!kind || typeof stored.id !== 'string' || stored.id.length === 0) return null
 
   const spec = sectionKind(kind)
+  // the app's own old wording is read as the new one; a word you changed is yours and stays
+  const current = (field: 'title' | 'hint', text: string) =>
+    kind === 'studies' && text === RELATED_WAS[field] ? RELATED[field] : text
 
   return {
     id: stored.id,
     kind,
-    title: typeof stored.title === 'string' && stored.title.length > 0 ? stored.title : spec.title,
-    hint: typeof stored.hint === 'string' ? stored.hint : '',
+    title:
+      typeof stored.title === 'string' && stored.title.length > 0
+        ? current('title', stored.title)
+        : spec.title,
+    hint: typeof stored.hint === 'string' ? current('hint', stored.hint) : '',
     ...(spec.options.includes('sides') && stored.sides === true ? { sides: true } : {}),
     ...(spec.options.includes('ranks') && stored.ranks === true ? { ranks: true } : {}),
     ...(spec.options.includes('embed') && stored.embed === true ? { embed: true } : {}),
@@ -325,8 +353,13 @@ export const STARTER_SECTIONS: {
   },
   {
     kind: 'studies',
-    title: 'Leads into',
-    hint: 'Another study this one runs into — say which line gets there.',
+    title: RELATED.title,
+    hint: RELATED.hint,
+  },
+  {
+    kind: 'exercises',
+    title: 'Exercises',
+    hint: 'Sheets that train this. Link one and it is a press away.',
   },
   {
     kind: 'models',
@@ -391,6 +424,9 @@ export function emptySection(template: StudySectionTemplate): StudySection {
       break
     case 'openingIds':
       section.openingIds = []
+      break
+    case 'guideIds':
+      section.guideIds = []
       break
     case 'links':
       section.links = []
@@ -467,6 +503,7 @@ export function normalizeStudySection(raw: unknown, index: number): StudySection
 
   if (Array.isArray(stored.patternIds)) section.patternIds = readIds(stored.patternIds)
   if (Array.isArray(stored.openingIds)) section.openingIds = readIds(stored.openingIds)
+  if (Array.isArray(stored.guideIds)) section.guideIds = readIds(stored.guideIds)
 
   if (Array.isArray(stored.links)) {
     section.links = stored.links
@@ -536,6 +573,9 @@ export function studySectionBody(section: StudySection): StudySection {
   if (section.openingIds) {
     body.openingIds = [...new Set(section.openingIds.filter(id => id.length > 0))]
   }
+  if (section.guideIds) {
+    body.guideIds = [...new Set(section.guideIds.filter(id => id.length > 0))]
+  }
 
   if (section.links) {
     body.links = section.links
@@ -561,6 +601,7 @@ export function sectionCount(section: StudySection): number {
     (section.games?.length ?? 0) +
     (section.patternIds?.length ?? 0) +
     (section.openingIds?.length ?? 0) +
+    (section.guideIds?.length ?? 0) +
     (section.links?.length ?? 0) +
     (section.note && section.note.trim().length > 0 ? 1 : 0)
   )

@@ -238,9 +238,8 @@ function TemplatesBody({ userId }: { userId: string }) {
         */
         <div className="py-12 flex flex-col items-center gap-4 text-center">
           <p className="text-sm text-zinc-500 max-w-md">
-            No sections yet. Make one, or start from the ten the old study page had — an
-            overview, boards, plans for both sides, patterns, the studies it leads into,
-            model games, openings, your games there, line studies and references.
+            No sections yet. Make one, or start from the usual set — an overview, boards,
+            plans for both sides, patterns, related studies, exercises, model games, openings, your games there, line studies and references.
           </p>
           <Button
             onClick={addStarterSet}

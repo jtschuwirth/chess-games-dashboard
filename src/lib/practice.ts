@@ -157,17 +157,19 @@ export function priorFens(before: string[], game: LiveGame): string[] {
 }
 
 /** Your tries at one position, newest first. */
-export function triesAt(game: GameRecord | undefined, fen: string): PracticeGame[] {
-  return Object.values(game?.practice ?? {})
+export function triesAt(practice: Record<string, PracticeGame> | undefined, fen: string): PracticeGame[] {
+  return Object.values(practice ?? {})
     .filter(played => played.fen === fen)
     .sort((a, b) => b.at - a.at)
 }
 
-/** The games with one more try on them, for a page holding the list. */
-export function withTry(games: GameRecord[], gameId: string, played: PracticeGame): GameRecord[] {
-  return games.map(game =>
-    game.id === gameId
-      ? { ...game, practice: { ...game.practice, [String(played.at)]: played } }
-      : game,
+/** The games, or the sheets, with one more try on one of them, for a page holding the list. */
+export function withTry<T extends Pick<GameRecord, 'id' | 'practice'>>(
+  list: T[],
+  id: string,
+  played: PracticeGame,
+): T[] {
+  return list.map(one =>
+    one.id === id ? { ...one, practice: { ...one.practice, [String(played.at)]: played } } : one,
   )
 }

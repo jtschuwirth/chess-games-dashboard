@@ -472,10 +472,8 @@ export const STUDY_PANELS: StudyPanel[] = [
   },
   {
     id: 'leads',
-    title: 'Leads into',
-    // the sentence this panel exists for: the Panov reaching the isolani is a fact about
-    // a line, and the line is what the note says
-    hint: 'Another study this one runs into — say which line gets there, and study it there.',
+    title: 'Related studies',
+    hint: 'Other studies worth opening from here — say how they connect.',
   },
   {
     id: 'models',

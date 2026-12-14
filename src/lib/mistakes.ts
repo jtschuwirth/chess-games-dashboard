@@ -344,6 +344,11 @@ export interface MistakeFilter {
 /** The value of the Tags row that stands for a move with no tag at all. */
 export const NO_TAG = '-'
 
+/** Whether something carries any of the tags picked. None picked asks nothing. */
+export function carriesTag(tags: string[], picked: string[]): boolean {
+  return picked.length === 0 || (tags.length === 0 ? [NO_TAG] : tags).some(tag => picked.includes(tag))
+}
+
 /** A yes-or-no row that can also not be asked. */
 export type Tri = 'any' | 'yes' | 'no'
 export const TRIS: Tri[] = ['any', 'yes', 'no']
@@ -420,12 +425,7 @@ export function matchesMistake(row: MoveFacts, filter: MistakeFilter): boolean {
   if (!triHolds(filter.reviewed, row.reviewed)) return false
   if (!triHolds(filter.starred, row.starred)) return false
   if (!triHolds(filter.hard, row.hard)) return false
-  if (
-    filter.tags.length > 0 &&
-    !(row.tags.length === 0 ? filter.tags.includes(NO_TAG) : row.tags.some(tag => filter.tags.includes(tag)))
-  ) {
-    return false
-  }
+  if (!carriesTag(row.tags, filter.tags)) return false
   /*
    * A move the second pass has not read has no reading to ask, so this drops it rather
    * than guessing — the rule a think filter follows for a game with no clocks. How many

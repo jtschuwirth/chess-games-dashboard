@@ -85,11 +85,26 @@ export function normalizeExercise(raw: unknown): Exercise | null {
     line.orientation = stored.orientation
   }
 
-  return {
-    id: typeof entry.id === 'string' && entry.id.length > 0 ? entry.id : newExerciseId(),
-    line,
-    solved: entry.solved === true,
-  }
+  return withExerciseTags(
+    {
+      id: typeof entry.id === 'string' && entry.id.length > 0 ? entry.id : newExerciseId(),
+      line,
+      solved: entry.solved === true,
+    },
+    Array.isArray(entry.tags) ? entry.tags.filter(tag => typeof tag === 'string') : [],
+  )
+}
+
+/** The exercise with these tags. With none the field is absent: Firestore refuses undefined. */
+export function withExerciseTags(exercise: Exercise, tags: string[]): Exercise {
+  const next: Exercise = { ...exercise, tags }
+  if (tags.length === 0) delete next.tags
+  return next
+}
+
+/** What an exercise is called: its own title, or its place on the sheet. */
+export function exerciseTitle(exercise: Exercise, index: number): string {
+  return exercise.line.title.trim() || `Exercise ${index + 1}`
 }
 
 /** A stored guide in the shape the code expects, whatever the document holds. */
@@ -137,6 +152,7 @@ export function exerciseHasContent(exercise: Exercise): boolean {
    */
   return (
     exercise.solved ||
+    (exercise.tags ?? []).length > 0 ||
     line.title.trim().length > 0 ||
     line.note.trim().length > 0 ||
     line.moves.length > 0 ||
@@ -158,7 +174,9 @@ export function isDrillable(exercise: Exercise): boolean {
 
 /** Whether a solution has been written, which is what "worked out" is counted from. */
 export function hasSolution(exercise: Exercise): boolean {
-  return exercise.line.moves.length > 0 || exercise.line.note.trim().length > 0
+  const { moves, note, pgn } = exercise.line
+  // the text too: moves that will not read yet are still an answer somebody wrote
+  return moves.length > 0 || note.trim().length > 0 || pgn.trim().length > 0
 }
 
 export interface GuideProgress {

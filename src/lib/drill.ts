@@ -1,6 +1,6 @@
 import { playMove, replayGame } from './board'
 import { DEFAULT_FILTERS, type Filters } from './dashboard-filters'
-import { toPlay } from './exercise'
+import { exerciseTitle, toPlay } from './exercise'
 import { mainLine } from './movetree'
 import { commentedNodes, lineTree } from './pattern'
 import { betterMovesOf, firstMoveOf, isFault, playableMoves } from './review'
@@ -9,6 +9,7 @@ import { holdsFrom, standingOf, type Standing } from './verdict'
 import { settings } from './settings'
 import {
   NO_MISTAKE_FILTER,
+  carriesTag,
   gameFacts,
   matchesMistake,
   type MistakeFilter,
@@ -48,9 +49,11 @@ export interface ExerciseFilter {
    * one the drill would spoil, so asking for those is something you choose to do.
    */
   solved: Tri
+  /** Any of these tags, the moves filter's own rule. Empty means whatever it is about. */
+  tags: string[]
 }
 
-export const DEFAULT_EXERCISE_FILTER: ExerciseFilter = { sheet: 'any', solved: 'yes' }
+export const DEFAULT_EXERCISE_FILTER: ExerciseFilter = { sheet: 'any', solved: 'yes', tags: [] }
 
 function triHolds(tri: Tri, value: boolean): boolean {
   return tri === 'any' || (tri === 'yes') === value
@@ -60,7 +63,14 @@ export function writeExerciseFilter(filter: ExerciseFilter): Record<string, stri
   const query: Record<string, string> = {}
   if (filter.sheet !== DEFAULT_EXERCISE_FILTER.sheet) query.sheet = filter.sheet
   if (filter.solved !== DEFAULT_EXERCISE_FILTER.solved) query.solved = filter.solved
+  // not `tags`, which is the moves filter's: switching source must not carry one to the other
+  if (filter.tags.length > 0) query.about = filter.tags.join(',')
   return query
+}
+
+/** The exercise tags in an address, which the sheets page keeps under the same name. */
+export function readAbout(params: URLSearchParams): string[] {
+  return (params.get('about') ?? '').split(',').filter(Boolean)
 }
 
 export function readExerciseFilter(params: URLSearchParams): ExerciseFilter {
@@ -70,7 +80,7 @@ export function readExerciseFilter(params: URLSearchParams): ExerciseFilter {
       ? value
       : DEFAULT_EXERCISE_FILTER[key]
   }
-  return { sheet: tri('sheet'), solved: tri('solved') }
+  return { sheet: tri('sheet'), solved: tri('solved'), tags: readAbout(params) }
 }
 
 /** What your own attempts say about a position, which is the drill's own filter. */
@@ -460,6 +470,8 @@ export function buildExerciseCards(
       // a position with no line has nothing to answer against
       if (exercise.line.moves.length === 0) continue
       if (!triHolds(filter.solved, exercise.solved)) continue
+      const tags = exercise.tags ?? []
+      if (!carriesTag(tags, filter.tags)) continue
 
       const tree = lineTree(exercise.line)
       const line = mainLine(tree)
@@ -475,7 +487,7 @@ export function buildExerciseCards(
           guideId: guide.id,
           guideName: guide.name,
           exerciseId: exercise.id,
-          title: exercise.line.title.trim() || `Exercise ${index + 1}`,
+          title: exerciseTitle(exercise, index),
           notes: exercise.line.note,
           comments: commentedNodes(tree).map(entry => ({ san: entry.san, text: entry.text })),
         },
@@ -497,7 +509,7 @@ export function buildExerciseCards(
         intent: '',
         cause: '',
         signal: '',
-        tags: [],
+        tags,
         stat: guide.drills?.[exercise.id] ?? null,
         opponent: guide.name,
         playedAt: guide.updatedAt ?? guide.createdAt,

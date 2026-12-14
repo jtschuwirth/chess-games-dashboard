@@ -37,7 +37,8 @@ the patterns those studies are made of, and the model games showing them played.
    study using it — so rewording one rewords it everywhere, and improving the studies is
    improving a section rather than editing each of them. What a section is *made of* is
    the part that is code: a list of lines, a paragraph, **boards**, saved **openings**,
-   **your games** there, **patterns**, other **studies**, **model games**, or **links**.
+   **your games** there, **patterns**, other **studies**, **exercise sheets**, **model
+   games**, or **links**.
    A board is a line pasted in as a PGN or a position pasted in as a FEN, played on the
    same board every other line here uses — branches, a comment on any move, and as many
    boards as the section needs. A studies section carries a note saying which line gets
@@ -141,8 +142,11 @@ the patterns those studies are made of, and the model games showing them played.
 11. `/guides` — a coach's sheet of positions written up. A guide is a name, a line
    saying what the set trains, and the exercises themselves; an exercise is a diagram
    pasted in as a FEN and the board you solve it on, with variations, a comment on any
-   move and a note on the whole thing. Tick one off when you have it, and the sheet says
-   how far through you are. A sheet can also be **starred**, which is how you say that
+   move and a note on the whole thing. Once you have written a solution the card opens on
+   the bare position, and **Show solution** brings back the moves, the notes and the tags.
+   **Play from here** takes it into a game against Maia. An exercise can carry the **tags**
+   your mistakes carry, and the list of sheets finds exercises by them across every sheet.
+   Tick one off when you have it, and the sheet says how far through you are. A sheet can also be **starred**, which is how you say that
    this handout and not that chapter is what you want drilled.
 12. `/daily` — a game played at three days a move, with the thinking written down as it
    happens. A game is an opponent, a colour and a board you enter the moves on; standing
@@ -231,7 +235,7 @@ src/
 │   └── api/
 │       └── export/route.ts     # read-only JSON export, for ADMIN_IDS only
 ├── components/                 # PageShell, SyncPanel, OpeningForm, StatBlockCard,
-│                               # AnalyseButton, Button, ConfirmDelete, DraftBanner, Label,
+│                               # TagFilterRows, AnalyseButton, Button, ConfirmDelete, DraftBanner, Label,
 │                               # Modal, Unsaved, ui.ts (field classes), MistakeEntryCard,
 │                               # VariationTable, EloPanel, GameRow, OpeningRoute, Chip, Board,
 │                               # PieceSprites,
@@ -1563,11 +1567,27 @@ src/
   their own heading, which is a second control shape for something that is exactly these
   rows set at once — so a press sets the draft like any other chip, and Apply deals it.
 
+- **An exercise's solution is hidden once there is one.** The card opened on the moves and
+  the notes, which spoils the position you opened it to solve. `ExerciseBody` decides it
+  once, on mounting, so closing a card hides it again and typing a first solution does not
+  make the form vanish. The board while hidden is a scratch one: its moves are kept nowhere,
+  so trying something can never rewrite the answer, and it has no engine. The tags are
+  hidden with the rest, since `fork` is half the answer.
+
+- **An exercise carries the mistakes' tags, by id.** The same vocabulary and the same chips
+  (`TagFilterRows`), so a fork you missed and a fork off a sheet are one word. Deleting a
+  tag takes it off exercises as well as reviews. `removeTagsEverywhere` takes **all** the
+  tags being removed at once: one at a time, the second write put back a copy of the review
+  still holding the first. It leaves a sheet's `updatedAt` alone, or a sheet being edited on
+  another device would lose its draft.
+
+  In an address the exercise tags are `about` and not `tags`, which is the moves filter's.
+
 - **Play from here: a position you had, played on against Maia.** Being told a position was
   winning is not the same as winning it. `PlayFromHere` is one button in two places — on
   the review board for whatever is on it, your own lines included, and on the drill card,
-  before you answer as well as after — and it needs a game behind it, so a coach's exercise
-  has none. Until the answer is shown the set-up does not say what the position was worth,
+  before you answer as well as after — and on an exercise, where the tries are `practice` on
+  the sheet, the shape they have on a game. Until the answer is shown the set-up does not say what the position was worth,
   which is part of the answer.
 
   **Maia-3, in the browser, and no search.** It is a network trained to play the move a
@@ -2251,6 +2271,15 @@ src/
   `kind` and `color` are **left on the document, inert**, like `ignored` and `study` on an
   opening before them: the legacy studies are still filed under them and still drawn by
   them.
+
+- **Related studies was called Leads into**, and asked which line gets there, which is a
+  question about an opening put to a study of pawn endings. A section's words are stored on
+  the account, so `normalizeSectionTemplate` reads the app's own old words as the new ones
+  and leaves anything you reworded alone.
+
+- **A kind of section you have never set up is offered where sections are added.** A new kind
+  (exercise sheets was the first) would otherwise reach only new accounts, through the
+  starter set. Pressing it sets the section up and adds it.
 
 - **The fixed studies are a tab, not a migration.** `format` says which page a study
   opens on, absent meaning `fixed` — which is every study written before sections existed.

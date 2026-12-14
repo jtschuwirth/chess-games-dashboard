@@ -839,7 +839,7 @@ function StudyDocBody({
                       onChange={event =>
                         edit(current => withRelatedNote(current, ref.studyId, event.target.value))
                       }
-                      placeholder="Which line gets there — after 5…e6 6.Nf3 Be7 7.cxd5"
+                      placeholder="How they connect — trading the last rooks leads to it"
                       className={`${INPUT} text-xs`}
                     />
                   ) : (

@@ -8,6 +8,7 @@ import DrillCardView from '@/components/DrillCard'
 import FilterPanel, { FilterFrame, FilterRow, LABEL, Segmented } from '@/components/FilterPanel'
 import MoveFilterRows from '@/components/MoveFilterRows'
 import PlayFromHere from '@/components/PlayFromHere'
+import TagFilterRows from '@/components/TagFilterRows'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import { terminateEngine } from '@/lib/engine'
 import { queueBusy } from '@/lib/analysis-queue'
@@ -20,7 +21,15 @@ import {
   writeFilters,
   type Filters,
 } from '@/lib/dashboard-filters'
-import { getGames, getGuides, getOpenings, getPatterns, getTagGroups } from '@/lib/firestore'
+import {
+  getGames,
+  getGuides,
+  getOpenings,
+  getPatterns,
+  getTagGroups,
+  saveExercisePractice,
+  savePracticeGame,
+} from '@/lib/firestore'
 import {
   NO_MISTAKE_FILTER,
   activeMoveRows,
@@ -330,6 +339,12 @@ function LearnBody({ userId }: { userId: string }) {
   const dealtSheets = useMemo(() => new Set(dealt.map(card => card.gameId)).size, [dealt])
   const cards = useMemo(() => withRecord(queue, stats), [queue, stats])
 
+  /** The tags the exercises carry under the other two rows, for the tag chips to count. */
+  const exerciseTags = useMemo(
+    () => buildExerciseCards(guides, { ...exerciseFilter, tags: [] }).map(card => card.tags),
+    [guides, exerciseFilter],
+  )
+
   /** Each row counted with the OTHER rows in force but not its own. */
   const activeRows = source === 'games' ? activeMoveRows(cardFilter) : 0
   const patternTagList = useMemo(() => patternTags(patterns), [patterns])
@@ -340,8 +355,9 @@ function LearnBody({ userId }: { userId: string }) {
   const next = cards[index] ?? null
   // only the card on screen needs its position, so only its game is replayed
   const current = useMemo(() => next && dealCard(next, gameById.get(next.gameId)), [next, gameById])
-  /** The game the card came out of, which a coach's exercise has none of. */
+  /** The game the card came out of, or the sheet a coach's exercise did. */
   const currentGame = next ? gameById.get(next.gameId) : undefined
+  const currentGuide = guides.find(guide => guide.id === next?.gameId)
   const currentLine = useMemo(() => currentGame?.moves.slice(0, next?.ply) ?? [], [currentGame, next])
 
   /**
@@ -472,7 +488,7 @@ function LearnBody({ userId }: { userId: string }) {
   }
 
   /** A sheet row: whether the sheet is starred, whether the exercise is ticked. */
-  const exerciseRow = (row: keyof ExerciseFilter, label: string, yes: string, no: string) => (
+  const exerciseRow = (row: 'sheet' | 'solved', label: string, yes: string, no: string) => (
     <FilterRow label={label}>
       <Segmented
         label={label}
@@ -616,6 +632,12 @@ function LearnBody({ userId }: { userId: string }) {
             <>
               {exerciseRow('sheet', 'Sheet', 'Starred', 'Not starred')}
               {exerciseRow('solved', 'Exercise', 'Solved', 'Not solved')}
+              <TagFilterRows
+                tagged={exerciseTags}
+                picked={exerciseFilter.tags}
+                onChange={tags => setExerciseFilter(current => ({ ...current, tags }))}
+                noun="exercise"
+              />
               <Link
                 href="/guides"
                 className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
@@ -732,20 +754,26 @@ function LearnBody({ userId }: { userId: string }) {
           }}
           onReviewed={next => setReviews(prev => ({ ...prev, [current.gameId]: next }))}
           analysis={currentGame?.analysis}
-          playFromHere={
-            currentGame &&
-            (answerShown => (
-              <PlayFromHere
-                userId={userId}
-                game={currentGame}
-                line={currentLine}
-                cp={answerShown ? current.cpBefore : null}
-                // a try changes nothing the deal is made from, so it can go into the games
-                onPlayed={played => setGames(list => withTry(list ?? [], currentGame.id, played))}
-                className="px-4 py-2 max-sm:h-11 text-sm font-medium border border-zinc-700 text-zinc-200 rounded-lg hover:border-zinc-500 transition-colors"
-              />
-            ))
-          }
+          playFromHere={answerShown => (
+            <PlayFromHere
+              practice={currentGame?.practice ?? currentGuide?.practice}
+              color={current.color}
+              opponentRating={currentGame?.opponentRating}
+              startFen={currentGame ? undefined : current.fen}
+              line={currentLine}
+              cp={answerShown ? current.cpBefore : null}
+              // a try changes nothing the deal is made from, so it can go into the lists
+              onPlayed={played => {
+                if (currentGame) {
+                  setGames(list => withTry(list ?? [], currentGame.id, played))
+                  return savePracticeGame(userId, currentGame.id, played)
+                }
+                setGuides(list => withTry(list, current.gameId, played))
+                return saveExercisePractice(userId, current.gameId, played)
+              }}
+              className="px-4 py-2 max-sm:h-11 text-sm font-medium border border-zinc-700 text-zinc-200 rounded-lg hover:border-zinc-500 transition-colors"
+            />
+          )}
           counted={current.key in results}
           onPrevious={() => setIndex(value => Math.max(0, value - 1))}
           onNext={() => setIndex(value => value + 1)}
