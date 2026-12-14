@@ -254,7 +254,7 @@ src/
 │                               # GameShapePanel, ClockPanel, ThinkPanel, ConfigNotice,
 │                               # HomeNav, NavMenu, BackLink, ColorDot,
 │                               # PatternLineCard, RatingPanel, SignInButton, StepIcon,
-│                               # PlayFromHere, PracticeBoard, TryList
+│                               # PlayFromHere, PracticeBoard, TryList, EndingRow
 ├── context/AuthContext.tsx     # onAuthStateChanged provider + useAuth()
 ├── lib/
 │   ├── firebase.ts             # app/auth/db singletons
@@ -298,6 +298,7 @@ src/
 │   ├── practice.ts             # a game against Maia from a position: clocks, endings, tries
 │   ├── pattern-drill.ts        # the boundary drill: cards off 3a/3b, and when they come back
 │   ├── mistakes.ts             # marked moves as rows: the square, the piece, the heatmap
+│   ├── endgame.ts              # which ending a position is, by what each side has left
 │   ├── exercise.ts             # a coach's sheet: guides, exercises, how far through
 │   ├── use-line-editor.ts      # editing a line on a board, cursor held as moves
 │   ├── use-task-drag.ts        # a plan task carried from one day to another
@@ -909,6 +910,24 @@ src/
   left and not whose it is. `board` is one list, `r` and `-q`, so it travels in the address
   like the others. `piecesBefore` reads it off the fast replay, kept per game. The old row
   is **Piece moved**.
+
+- **An ending is a filter of its own, named stronger side first.** Rook and pawn against
+  rook needs how many and whose, which the row above does not ask. `lib/endgame.ts` names
+  a position from what each side has left: `rp-r` whichever of the two was yours, because
+  it is one ending to study, and **I was stronger / weaker** narrows it to a side. That
+  control is there only while an ending is picked, and an ending where both sides have the
+  same has no stronger side, so asking for one drops it.
+
+  **Two sizes of it.** Pawn for pawn is the named ending and a handful of mistakes; the
+  pieces with the pawn difference (`r-r:1`) is the family it belongs to and a hundred. The
+  same box writes either, so `RP v R` under *Pawn difference* adds every rook ending a
+  pawn up.
+
+  The twelve offered are the ones your own moves reach most, up to five men besides the
+  kings, counted before the other rows so that they stay where they are while you narrow.
+  These carry their count on the chip, against the rule for the others, because which
+  ending costs you most is what the row is for. A position is read as it stands before
+  your move, so one in the middle of an exchange is read a piece short.
 
 - **A chip also carries what its count is out of, and without that every one of them
   misleads.** `506` marked moves played in under five seconds against `5` played after a

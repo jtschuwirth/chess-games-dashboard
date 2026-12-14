@@ -74,19 +74,28 @@ export function gamePositionKeys(moves: string[], limitPly: number = MAX_OPENING
 
 const onBoard = new WeakMap<string[], string[]>()
 
+const menOf = (placement: string, letters: string) =>
+  [...letters].map(piece => piece.repeat(placement.split(piece).length - 1)).join('').toLowerCase()
+
 /**
- * Which kinds of piece either side still has before each move, as letters: `prq` is pawns,
- * rooks and queens. Kings are left out, since they never go. Kept per move list, because
- * every filter press asks again.
+ * What each side still has before each move, White first: `rpp-rp` is a rook and two
+ * pawns against a rook and one. Kings are left out, since they never go. Kept per move
+ * list, because every filter press asks again.
  */
 export function piecesBefore(moves: string[]): string[] {
   let out = onBoard.get(moves)
   if (!out) {
     const keys = fastPositionKeys(moves, moves.length) ?? chessPositionKeys(moves, moves.length)
-    out = ['pnbrq', ...keys.map(key => {
-      const placement = key.slice(0, key.indexOf(' ')).toLowerCase()
-      return [...'pnbrq'].filter(piece => placement.includes(piece)).join('')
-    })]
+    let men = 'qrrbbnnpppppppp-qrrbbnnpppppppp'
+    out = [men]
+    for (const [ply, key] of keys.entries()) {
+      // only a capture or a promotion changes it
+      if (/[x=]/.test(moves[ply])) {
+        const placement = key.slice(0, key.indexOf(' '))
+        men = `${menOf(placement, 'QRBNP')}-${menOf(placement, 'qrbnp')}`
+      }
+      out.push(men)
+    }
     onBoard.set(moves, out)
   }
   return out

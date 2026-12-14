@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react'
 import Chip from '@/components/Chip'
+import EndingRow from '@/components/EndingRow'
 import { FilterRow, MoreFilters, Segmented } from '@/components/FilterPanel'
 import PieceSprites, { PieceIcon } from '@/components/PieceSprites'
 import { THINK_BANDS } from '@/lib/accuracy'
@@ -232,6 +233,8 @@ export default function MoveFilterRows({
           )
         })}
       </FilterRow>
+
+      <EndingRow facts={facts} filter={filter} onChange={onChange} noun={noun} />
 
       <FilterRow label="Piece moved" title="The piece you played, not what was on the board">
         {PIECES.map(piece => {

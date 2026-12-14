@@ -14,6 +14,7 @@
  */
 import { THINK_BANDS, thinkBandOf } from './accuracy'
 import { gamePhases, thinkPerPly, type GamePhase } from './clocks'
+import { endingOfBoard, isEndingKey } from './endgame'
 import { piecesBefore } from './opening'
 import { breadthOf, standingOf, verdictsOf } from './verdict'
 import { BREADTHS, STANDINGS, type Breadth, type Standing } from './bands'
@@ -93,7 +94,7 @@ export interface MoveFacts {
   tag: string | null
   square: string | null
   piece: Piece | null
-  /** The kinds of piece either side had when it was played, as `piecesBefore` writes them. */
+  /** What you had and what they had when it was played: `rp-r`. */
   board: string
   phase: string | null
   thinkBand: string | null
@@ -120,6 +121,7 @@ export function gameFacts(game: GameRecord, config: AnalysisSettings = settings(
   const phases = gamePhases(config)
   const spent = thinkPerPly(game)
   const boards = piecesBefore(game.moves)
+  const yours = (board: string) => (game.color === 'white' ? board : board.split('-').reverse().join('-'))
   const verdicts = verdictsOf(game, config)
   const shape = shapeOf(game, config)
   const arc = shape ? arcOf(shape, game.result, config) : null
@@ -145,7 +147,7 @@ export function gameFacts(game: GameRecord, config: AnalysisSettings = settings(
       tag,
       square: landedOn(san, game.color),
       piece: san ? pieceMoved(san) : null,
-      board: boards[ply] ?? '',
+      board: yours(boards[ply] ?? ''),
       phase: phaseOfMove(Math.floor(ply / 2) + 1, phases),
       thinkBand: think === null ? null : thinkBandOf(think),
       stood: cpBefore === null ? null : standingOf(cpBefore, config),
@@ -313,6 +315,10 @@ export interface MistakeFilter {
    * endgame. Empty means whatever is on it.
    */
   board: string[]
+  /** Endings to keep, as `Ending` names them, pawn for pawn or by the pawn difference. */
+  endings: string[]
+  /** Whether you had the stronger side of that ending. Only read while one is picked. */
+  stronger: Tri
   /** Phase labels to keep, as `gamePhases` writes them. Empty means anywhere. */
   phases: string[]
   /** Think-time band labels to keep. Empty means however long you took. */
@@ -346,6 +352,8 @@ export const NO_MISTAKE_FILTER: MistakeFilter = {
   marks: [],
   pieces: [],
   board: [],
+  endings: [],
+  stronger: 'any',
   phases: [],
   think: [],
   squares: [],
@@ -383,6 +391,12 @@ export function matchesMistake(row: MoveFacts, filter: MistakeFilter): boolean {
   }
   if (!filter.board.every(want => (want[0] === '-' ? !row.board.includes(want[1]) : row.board.includes(want)))) {
     return false
+  }
+  if (filter.endings.length > 0) {
+    const ending = endingOfBoard(row.board)
+    if (!filter.endings.includes(ending.exact) && !filter.endings.includes(ending.shape)) return false
+    // an ending where both have the same has no stronger side, so asking for one drops it
+    if (filter.stronger !== 'any' && ending.stronger !== (filter.stronger === 'yes')) return false
   }
   if (filter.phases.length > 0 && (row.phase === null || !filter.phases.includes(row.phase))) {
     return false
@@ -457,6 +471,7 @@ const LIST_KEYS = {
   marks: 'mark',
   pieces: 'piece',
   board: 'board',
+  endings: 'endgame',
   phases: 'played',
   think: 'think',
   squares: 'square',
@@ -466,7 +481,7 @@ const LIST_KEYS = {
   // `tag` is the dashboard's own review-tag filter
   tags: 'tags',
 } as const
-const TRI_KEYS = ['reviewed', 'starred', 'hard'] as const
+const TRI_KEYS = ['reviewed', 'starred', 'hard', 'stronger'] as const
 
 export function writeMoveFilter(filter: MistakeFilter): Record<string, string> {
   const query: Record<string, string> = {}
@@ -487,11 +502,15 @@ export function readMoveFilter(params: URLSearchParams): MistakeFilter {
     return value === 'yes' || value === 'no' ? value : 'any'
   }
 
+  const endings = list('endgame').filter(isEndingKey)
+
   return {
     // a mark is whatever the account shows, which is a setting rather than a fixed list
     marks: list('mark').filter(value => value === '??' || value === '?' || value === '?!'),
     pieces: known('piece', PIECES),
     board: known('board', BOARD_PIECES.flatMap(piece => [piece, `-${piece}`])),
+    endings,
+    stronger: endings.length > 0 ? tri('stronger') : 'any',
     // by shape, not against the phases in force: this is read at mount, before the
     // account's own phases have loaded, and checking then dropped every custom label
     phases: list('played').filter(value => /^\d+(-\d+|\+)$/.test(value)),
