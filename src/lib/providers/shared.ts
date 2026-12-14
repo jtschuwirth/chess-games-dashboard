@@ -1,10 +1,35 @@
 import { Chess } from 'chess.js'
-import { TIME_CLASSES, type TimeClass } from '@/types/chess'
+import type { SyncedGame } from '@/types/chess'
 
-export const USER_AGENT =
-  'chess-games-dashboard/0.1 (+https://github.com/jtschuwirth/chess-games-dashboard)'
+/** Which games to ask for: oldest first from a moment on, or newest first back from one. */
+export type Span = { after: number } | { before: number }
 
-export const MAX_GAMES = 1000
+export interface ProviderPage {
+  games: SyncedGame[]
+  warnings: string[]
+  /** Where it stopped with more still to come, or null when the span is covered. */
+  reached: number | null
+}
+
+/**
+ * A provider's answer, or an error worth showing.
+ *
+ * Asked from the browser, so each person is their own caller to the two sites rather than
+ * everyone sharing this deployment's address. No header of ours goes on it: a custom one
+ * makes the browser ask permission first, and the sites refuse.
+ */
+export async function ask(site: string, url: string, accept: string, notFound: string): Promise<Response> {
+  let response: Response
+  try {
+    response = await fetch(url, { headers: { Accept: accept } })
+  } catch {
+    throw new ProviderError(`Could not reach ${site}. Check your connection, then try again in a few minutes.`)
+  }
+  if (response.status === 404) throw new ProviderError(notFound, 404)
+  if (response.status === 429) throw new ProviderError(`${site} is asking us to slow down.`, 429)
+  if (!response.ok) throw new ProviderError(`${site} returned ${response.status}.`)
+  return response
+}
 
 /** An error whose message is safe to show the user, with the status to return. */
 export class ProviderError extends Error {
@@ -15,27 +40,12 @@ export class ProviderError extends Error {
   }
 }
 
-export function parseMax(raw: string | null): number {
-  const value = Number(raw ?? 50)
-  if (!Number.isFinite(value) || value < 1) {
-    throw new ProviderError('`max` must be a positive number.', 400)
-  }
-  return Math.min(Math.floor(value), MAX_GAMES)
-}
-
 export function parseUsername(raw: string | null): string {
   const username = (raw ?? '').trim()
   if (!/^[\w-]{1,40}$/.test(username)) {
     throw new ProviderError('Provide a valid username.', 400)
   }
   return username
-}
-
-export function parseList(raw: string | null): string[] {
-  return (raw ?? '')
-    .split(',')
-    .map(part => part.trim())
-    .filter(Boolean)
 }
 
 /**
@@ -76,28 +86,4 @@ export function clocksFromPgn(pgn: string): number[] | null {
   }
 
   return seconds.length > 0 ? seconds : null
-}
-
-export interface SyncParams {
-  username: string
-  max: number
-  timeClasses: TimeClass[]
-}
-
-/** Shared query-string contract for both provider routes. */
-export function parseSyncParams(url: string): SyncParams {
-  const params = new URL(url).searchParams
-  const timeClasses = parseList(params.get('timeClasses')).filter((value): value is TimeClass =>
-    (TIME_CLASSES as string[]).includes(value),
-  )
-
-  if (timeClasses.length === 0) {
-    throw new ProviderError('Select at least one time class.', 400)
-  }
-
-  return {
-    username: parseUsername(params.get('username')),
-    max: parseMax(params.get('max')),
-    timeClasses,
-  }
 }

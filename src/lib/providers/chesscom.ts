@@ -1,8 +1,10 @@
 import type { Color, GameResult, SyncedGame, TimeClass } from '@/types/chess'
-import { ProviderError, USER_AGENT, clocksFromPgn, movesFromPgn } from './shared'
+import { ask, clocksFromPgn, movesFromPgn, type ProviderPage, type Span } from './shared'
 
-/** Chess.com only exposes monthly archives, so we walk back at most this many months. */
-const MAX_ARCHIVES = 36
+/** Chess.com only exposes whole months, so one sync reads at most this many. */
+const MAX_MONTHS = 12
+
+const DAY = 24 * 60 * 60 * 1000
 
 /** Chess.com has no classical bucket — a selection of only `classical` yields nothing here. */
 const TIME_CLASS_BY_SELECTION: Partial<Record<TimeClass, string>> = {
@@ -39,21 +41,8 @@ interface ChessComGame {
   black: ChessComPlayer
 }
 
-async function fetchJson<T>(url: string, notFoundMessage: string): Promise<T> {
-  const response = await fetch(url, {
-    headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
-    cache: 'no-store',
-  })
-
-  if (response.status === 404) throw new ProviderError(notFoundMessage, 404)
-  if (response.status === 429) {
-    throw new ProviderError('Chess.com is rate limiting us — wait a minute and sync again.', 429)
-  }
-  if (!response.ok) {
-    throw new ProviderError(`Chess.com returned ${response.status}.`)
-  }
-
-  return response.json() as Promise<T>
+async function fetchJson<T>(url: string, notFound: string): Promise<T> {
+  return (await ask('Chess.com', url, 'application/json', notFound)).json() as Promise<T>
 }
 
 function resultFor(result: string): GameResult {
@@ -116,19 +105,23 @@ function normalize(game: ChessComGame, username: string): SyncedGame | null {
   }
 }
 
+/** When the month of an archive url (`…/games/2026/12`) starts and ends, a day wide of it. */
+function monthOf(url: string): { start: number; end: number } {
+  const [year, month] = url.split('/').slice(-2).map(Number)
+  return { start: Date.UTC(year, month - 1) - DAY, end: Date.UTC(year, month) + DAY }
+}
+
 export async function fetchChessComGames(
   username: string,
-  max: number,
   timeClasses: TimeClass[],
-): Promise<{ games: SyncedGame[]; warnings: string[] }> {
-  const warnings: string[] = []
+  span: Span,
+  max: number,
+): Promise<ProviderPage> {
   const wanted = new Set(
     timeClasses.map(tc => TIME_CLASS_BY_SELECTION[tc]).filter((tc): tc is string => Boolean(tc)),
   )
-
   if (wanted.size === 0) {
-    warnings.push('Chess.com has no classical time class — nothing to fetch there.')
-    return { games: [], warnings }
+    return { games: [], warnings: ['Chess.com has no classical games.'], reached: null }
   }
 
   const { archives } = await fetchJson<{ archives: string[] }>(
@@ -136,27 +129,29 @@ export async function fetchChessComGames(
     `No Chess.com player named "${username}".`,
   )
 
-  const newestFirst = [...archives].reverse().slice(0, MAX_ARCHIVES)
+  // listed and filled oldest first, which is the order for `after` and reversed for `before`
+  const forward = 'after' in span
+  const inOrder = <T>(list: T[]) => (forward ? list : [...list].reverse())
+  const inSpan = (from: number, to: number) => ('after' in span ? to >= span.after : from <= span.before)
+
+  const months = inOrder(archives.filter(url => inSpan(monthOf(url).start, monthOf(url).end)))
   const games: SyncedGame[] = []
 
-  for (const archiveUrl of newestFirst) {
-    if (games.length >= max) break
+  for (const url of months.slice(0, MAX_MONTHS)) {
+    const month = await fetchJson<{ games: ChessComGame[] }>(url, 'Archive not found.')
 
-    const month = await fetchJson<{ games: ChessComGame[] }>(archiveUrl, 'Archive not found.')
-
-    for (const game of [...(month.games ?? [])].reverse()) {
-      if (games.length >= max) break
-      if (game.rules !== 'chess') continue
-      if (!wanted.has(game.time_class)) continue
+    for (const game of inOrder(month.games ?? [])) {
+      const playedAt = game.end_time * 1000
+      if (game.rules !== 'chess' || !wanted.has(game.time_class) || !inSpan(playedAt, playedAt)) continue
 
       const normalized = normalize(game, username)
       if (normalized) games.push(normalized)
+      if (games.length >= max) return { games, warnings: [], reached: playedAt }
     }
   }
 
-  if (games.length < max && newestFirst.length === MAX_ARCHIVES) {
-    warnings.push(`Chess.com: only searched the last ${MAX_ARCHIVES} months of archives.`)
-  }
-
-  return { games, warnings }
+  if (months.length <= MAX_MONTHS) return { games, warnings: [], reached: null }
+  // the next sync starts at the first month this one did not read
+  const next = monthOf(months[MAX_MONTHS])
+  return { games, warnings: [], reached: forward ? next.start : next.end }
 }

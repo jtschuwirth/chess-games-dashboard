@@ -384,3 +384,7 @@ export function uploadPatch(
   }
 }
 
+/** Whether writing this over the stored game would change anything. */
+export function differs(body: object, stored: Record<string, unknown>): boolean {
+  return Object.entries(body).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(stored[key]))
+}

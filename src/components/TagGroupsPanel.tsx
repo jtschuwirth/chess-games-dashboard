@@ -60,7 +60,7 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
 
   const load = useCallback(
     () =>
-      Promise.all([getTagGroups(userId), getGames(userId, { fresh: true })])
+      Promise.all([getTagGroups(userId), getGames(userId)])
         .then(([groups, loadedGames]) => {
           setSaved(groups)
           setDraft(groups)
@@ -72,18 +72,9 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
   )
 
   /*
-   * Read fresh, and only once the panel is open.
-   *
-   * Fresh because this is the one screen that writes to many games at once: removing a
-   * tag strips it from every review carrying it, and a cache missing a game written on
-   * another device would quietly leave that one tagged — "deleted everywhere" has to
-   * mean everywhere. It is also what the footprint on each ✕ is counted from, and a
-   * number under a destructive button must not be a guess. The same reasoning as the
-   * plans page and the study, which read fresh for far less than this.
-   *
-   * Only when open because fresh means a billed read per game, and this panel sits on a
-   * page most visits are not about. Folded, it costs the one document the vocabulary is
-   * in — and that is enough to show the count in its heading.
+   * This device's copy, and only once the panel is open. Adding, renaming and moving a
+   * tag touch no game, so they are not worth a billed read of every one; removing one is,
+   * and reads them again below.
    */
   useEffect(() => {
     if (!folded) load()
@@ -123,6 +114,26 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
     ]
   }, [saved, draft, dropping])
 
+  /*
+   * The first removal reads every game fresh, once.
+   *
+   * It strips the tag from every review carrying it, and a copy missing a game written on
+   * another device would leave that one tagged — "deleted everywhere" has to mean
+   * everywhere. The count in the warning comes from the same list, and Save waits for it:
+   * a number over a destructive button must not be a guess.
+   */
+  const [checked, setChecked] = useState(false)
+  const removing = removed.length > 0
+  useEffect(() => {
+    if (!removing || checked) return
+    getGames(userId, { fresh: true })
+      .then(fresh => {
+        setGames(fresh)
+        setChecked(true)
+      })
+      .catch(caught => setError(errorText(caught, 'Could not read your reviews, so a tag cannot be removed yet.')))
+  }, [removing, checked, userId])
+
   const cost = useMemo(() => {
     if (!games) return { games: 0, entries: 0 }
     return removed.reduce(
@@ -153,7 +164,7 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
        * tag from a list that is missing a game would report "removed everywhere" while
        * leaving it on that one.
        */
-      if (removed.length > 0 && !games) {
+      if (removed.length > 0 && (!games || !checked)) {
         throw new Error('The reviews have not loaded, so a tag cannot be removed yet.')
       }
 
@@ -167,7 +178,7 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
       setDropping([])
       setDone(true)
       // the games carry the stripped reviews now, so the footprints have to be re-read
-      if (removed.length > 0) setGames(await getGames(userId, { fresh: true }))
+      if (removed.length > 0) setGames(await getGames(userId))
     } catch (caught) {
       setError(errorText(caught, 'Could not save your tags.'))
     } finally {
@@ -461,7 +472,7 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
             <button
               type="button"
               onClick={save}
-              disabled={saving || !dirty}
+              disabled={saving || !dirty || (removing && !checked)}
               className="px-4 py-2 text-xs rounded-lg bg-zinc-100 text-zinc-900 font-medium hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {saving ? 'Saving…' : 'Save tags'}

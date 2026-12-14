@@ -14,7 +14,7 @@ const DEFAULT_GAME_LIMIT = 200
 const MAX_GAME_LIMIT = 2000
 
 /**
- * Your own data, as JSON.
+ * Your own data, as JSON, for the accounts in `ADMIN_IDS`.
  *
  * Authenticated with the Firebase ID token of whoever is asking, and it returns that
  * account's data and no one else's. It used to be a shared `EXPORT_API_KEY` plus an
@@ -30,6 +30,10 @@ const MAX_GAME_LIMIT = 2000
 export async function GET(request: Request) {
   const who = await requireUser(request)
   if ('error' in who) return who.error
+
+  // one call reads every game of the account, so signing in is not enough to make it
+  const owners = (process.env.ADMIN_IDS ?? '').split(',').map(id => id.trim())
+  if (!owners.includes(who.uid)) return deny('The export is not open to this account.', 403)
 
   const params = new URL(request.url).searchParams
   const limit = Number(params.get('limit') ?? DEFAULT_GAME_LIMIT)

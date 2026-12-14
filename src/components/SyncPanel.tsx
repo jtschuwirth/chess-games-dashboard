@@ -3,23 +3,22 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import Chip from '@/components/Chip'
+import { Segmented } from '@/components/FilterPanel'
 import { Spinner } from '@/components/PageShell'
 import Panel from '@/components/Section'
 import { formatMoment } from '@/lib/days'
 import { saveGames, saveProfile } from '@/lib/firestore'
-import { fetchProviderGames } from '@/lib/sync'
+import { ProviderError } from '@/lib/providers/shared'
+import { MAX_GAMES, fetchGames, type SyncMode } from '@/lib/sync'
+import { endWait, formatWait, secondsLeft, startWait, useSecondsLeft } from '@/lib/wait'
 import { SOURCE_LABEL, TIME_CLASSES } from '@/types/chess'
-import type { GameRecord, ProviderSource, SyncedGame, TimeClass, UserProfile } from '@/types/chess'
+import type { GameRecord, ProviderSource, TimeClass, UserProfile } from '@/types/chess'
 import Button from '@/components/Button'
 
-/**
- * Ten is there because it is what a routine sync actually needs.
- *
- * You open the dashboard after an evening's play and want the four games you just
- * finished; fifty is five times over, and not a free five times — `saveGames` rewrites
- * every game it fetches, so a fifty-game sync is fifty document writes to bring in four.
- */
-const COUNTS = [10, 50, 100, 200, 500, 1000]
+/** How long the button rests after a sync, and after a site has asked us to slow down. */
+const WAIT = 2 * 60
+const LONG_WAIT = 10 * 60
+
 const SOURCES: ProviderSource[] = ['chesscom', 'lichess']
 
 function toggle<T>(values: T[], value: T): T[] {
@@ -37,11 +36,14 @@ function toggle<T>(values: T[], value: T): T[] {
 export default function SyncPanel({
   userId,
   profile,
+  games,
   startFolded,
   onSynced,
 }: {
   userId: string
   profile: UserProfile
+  /** What is stored, which is where a sync from before its reach was recorded left off. */
+  games: GameRecord[]
   startFolded?: boolean
   onSynced: (added: GameRecord[]) => void
 }) {
@@ -52,64 +54,62 @@ export default function SyncPanel({
 
   const [sources, setSources] = useState<ProviderSource[]>(['chesscom', 'lichess'])
   const [timeClasses, setTimeClasses] = useState<TimeClass[]>(['blitz', 'rapid'])
-  /*
-    The first run is seeding an empty dashboard and the rest are topping it up, which
-    are different sizes of job. Decided once, at mount, from whether this account has
-    ever synced — after that it is an ordinary choice and the chips are right there.
-  */
-  const [count, setCount] = useState(() => (profile.lastSyncAt ? 10 : 100))
+  const [mode, setMode] = useState<SyncMode>('new')
   const [running, setRunning] = useState(false)
   const [messages, setMessages] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [shortfall, setShortfall] = useState(false)
+  const wait = useSecondsLeft('sync')
 
   const active = sources.filter(source => usernames[source])
-  const canSync = active.length > 0 && timeClasses.length > 0 && !running
+  const canSync = active.length > 0 && timeClasses.length > 0 && !running && wait === 0
 
   async function handleSync() {
+    // read again, since another tab may have started one since this was drawn
+    if (secondsLeft('sync') > 0) return
+    // from the start rather than the end, so reloading half way is not a way round it
+    startWait('sync', WAIT)
     setRunning(true)
     setError(null)
     setMessages([])
-    setShortfall(false)
 
-    try {
-      const fetched: SyncedGame[] = []
-      const notes: string[] = []
+    const notes: string[] = []
+    const problems: string[] = []
+    const added: GameRecord[] = []
+    let misspelt = 0
 
-      for (const source of active) {
-        const { games, warnings } = await fetchProviderGames(
+    // one site at a time, each saved before the next is asked, so one failing keeps the other
+    for (const source of active) {
+      const name = SOURCE_LABEL[source]
+      try {
+        const found = await fetchGames(
           source,
           usernames[source] as string,
-          count,
           timeClasses,
+          mode,
+          profile.syncReach,
+          games,
         )
-        fetched.push(...games)
-        notes.push(`${SOURCE_LABEL[source]}: fetched ${games.length} game(s).`, ...warnings)
+        const saved = await saveGames(userId, found.games)
+        // after the games, or a failed save would be skipped over next time
+        await saveProfile(userId, { lastSyncAt: Date.now(), syncReach: found.reach })
+
+        added.push(...saved.added)
+        notes.push(`${name}: ${saved.added.length} new game(s).`, ...found.warnings)
+        if (found.more) notes.push(`${name}: there are more. Sync again to carry on.`)
+      } catch (caught) {
+        problems.push(caught instanceof Error ? caught.message : `${name}: sync failed.`)
+        const status = caught instanceof ProviderError ? caught.status : 0
+        if (status === 429) startWait('sync', LONG_WAIT)
+        if (status === 404 || status === 400) misspelt++
       }
-
-      const { added, updated } = await saveGames(userId, fetched)
-      const syncedAt = Date.now()
-      await saveProfile(userId, { lastSyncAt: syncedAt })
-
-      notes.push(
-        `Saved ${added.length} new game(s) and refreshed ${updated} already stored.`,
-      )
-
-      /*
-        What makes a small default safe. If every game fetched was new, the window never
-        reached back to anything already stored — so there is no way to know it caught
-        everything, whatever number was asked for. Saying so turns "I picked too small a
-        number" from something you find out weeks later into something the sync tells you.
-      */
-      setShortfall(fetched.length > 0 && added.length === fetched.length)
-
-      setMessages(notes)
-      onSynced(added)
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Sync failed.')
-    } finally {
-      setRunning(false)
     }
+
+    // a wrong username is fixed and tried again, not waited out
+    if (misspelt === active.length) endWait('sync')
+    setMessages(notes)
+    setError(problems.length > 0 ? problems.join(' ') : null)
+    setRunning(false)
+    if (notes.length > 0) onSynced(added)
   }
 
   return (
@@ -152,27 +152,26 @@ export default function SyncPanel({
         </div>
       </div>
 
-      <div className="flex flex-col gap-2">
-        <span className="text-xs uppercase tracking-wide text-zinc-500">
-          How many games per account
-        </span>
-        <div className="flex gap-2 flex-wrap">
-          {COUNTS.map(value => (
-            <Chip key={value} active={count === value} onClick={() => setCount(value)}>
-              last {value}
-            </Chip>
-          ))}
-        </div>
+      <div className="flex flex-col gap-2 max-w-sm">
+        <span className="text-xs uppercase tracking-wide text-zinc-500">Which games</span>
+        <Segmented<SyncMode>
+          label="Which games"
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: 'new', label: 'New games', title: `From where the last sync stopped, up to ${MAX_GAMES} a site` },
+            { value: 'older', label: 'Older games', title: `Further back than you have, ${MAX_GAMES} a site at a time` },
+          ]}
+        />
       </div>
 
       <div className="flex items-center gap-3">
         <Button
           onClick={handleSync}
           disabled={!canSync}
-          title="Games already stored are rewritten, so a re-sync also backfills anything added since"
           size="md"
         >
-          {running ? 'Syncing…' : 'Sync games'}
+          {running ? 'Syncing…' : wait > 0 ? `Sync again in ${formatWait(wait)}` : 'Sync games'}
         </Button>
         {running && <Spinner size="w-4 h-4" />}
         {!running && active.length === 0 && (
@@ -195,12 +194,6 @@ export default function SyncPanel({
         </ul>
       )}
 
-      {shortfall && (
-        <p className="text-xs text-amber-400">
-          Every game fetched was new, so this did not reach back to anything already
-          stored — there may be more. Sync a larger number to be sure.
-        </p>
-      )}
     </Panel>
   )
 }

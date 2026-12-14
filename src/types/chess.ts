@@ -960,12 +960,15 @@ export interface UserProfile {
   chesscomUsername: string | null
   lichessUsername: string | null
   lastSyncAt: number | null
+  /** The stretch each class has been synced over. Absent until the first sync records it. */
+  syncReach?: SyncReach
 }
 
-export interface ProviderResponse {
-  games: SyncedGame[]
-  warnings: string[]
-}
+/**
+ * What has been synced, keyed `site:username:class`: everything from `until` to `since`.
+ * An `until` of 0 is the start of the account.
+ */
+export type SyncReach = Record<string, { since: number; until: number }>
 
 /* ------------------------------------------------------------- daily games */
 

@@ -45,7 +45,7 @@ import {
 import { opponentMoves } from '@/lib/analysis'
 import { onAnalysed } from '@/lib/analysis-queue'
 import { readFilters, writeFilters } from '@/lib/dashboard-filters'
-import { getGames, getOpenings, getPatterns, getTagGroups, saveVariations } from '@/lib/firestore'
+import { getGame, getGames, getOpenings, getPatterns, getTagGroups, saveVariations } from '@/lib/firestore'
 import { formatDelta, ratingChanges } from '@/lib/rating-change'
 import { buildOpeningTree, openingRoute, routeSteps } from '@/lib/opening'
 import { patternTags } from '@/lib/pattern'
@@ -232,19 +232,19 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
 
   const game = games?.find(entry => entry.id === gameId) ?? null
 
-  /** A game missing from the cached collection is worth one server read before giving up. */
+  /** A game missing from the cached collection is worth one read, of that game, before giving up. */
   useEffect(() => {
     if (games === null || game || missing) return
 
     let cancelled = false
-    getGames(userId, { fresh: true })
-      .then(fresh => {
+    getGame(userId, gameId)
+      .then(found => {
         if (cancelled) return
-        setGames(fresh)
-        if (!fresh.some(entry => entry.id === gameId)) setMissing(true)
+        if (found) setGames([...games, found].sort((a, b) => b.playedAt - a.playedAt))
+        else setMissing(true)
       })
       .catch(caught => {
-        if (!cancelled) setLoadError(errorText(caught, 'Could not re-read your games.'))
+        if (!cancelled) setLoadError(errorText(caught, 'Could not read that game.'))
       })
 
     return () => {
@@ -545,7 +545,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
         message={loadError}
         onRetry={() => {
           setLoadError(null)
-          load({ fresh: true })
+          load()
         }}
       />
     )

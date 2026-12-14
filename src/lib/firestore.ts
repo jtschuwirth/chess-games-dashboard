@@ -37,7 +37,7 @@ import { normalizeStudyRecord, studyRecordBody } from './studies'
 import { normalizeStudyTags, studyTagsBody, type StudyTag } from './study-tags'
 import { normalizeSectionTemplate, sectionTemplateBody } from './study-sections'
 import { modelGameBody, normalizeModelGame } from './model-game'
-import { isUnnamed, type UploadPatch } from './upload'
+import { differs, isUnnamed, type UploadPatch } from './upload'
 import {
   closingRatings,
   joinYears,
@@ -45,7 +45,7 @@ import {
   splitByYear,
   type RatingHistory,
 } from './rating-history'
-import type { Query, QuerySnapshot } from 'firebase/firestore'
+import type { DocumentData, Query, QuerySnapshot } from 'firebase/firestore'
 import type {
   DailyGame,
   DrillStat,
@@ -204,6 +204,7 @@ export async function getProfile(userId: string, options?: ReadOptions): Promise
     chesscomUsername: data.chesscomUsername ?? null,
     lichessUsername: data.lichessUsername ?? null,
     lastSyncAt: data.lastSyncAt ?? null,
+    ...(data.syncReach ? { syncReach: data.syncReach } : {}),
   }
 }
 
@@ -318,35 +319,42 @@ export async function getGames(userId: string, options?: ReadOptions): Promise<G
 
   // the one place a stored game becomes the shape the rest of the code expects: the
   // marks are re-derived here, so moving a threshold never means re-analysing anything
-  return snapshot.docs.map(d => {
-    const game = { ...d.data(), id: d.id } as GameRecord
-    return game.analysis
-      ? { ...game, analysis: normalizeAnalysis(game.analysis, thresholds) }
-      : game
-  })
+  return snapshot.docs.map(d => toGame(d.id, d.data(), thresholds))
 }
 
-/** Ids of every stored game, used to skip games a previous sync already wrote. */
-export async function getGameIds(userId: string, options?: ReadOptions): Promise<Set<string>> {
-  const snapshot = await readDocs(collection(db, 'users', userId, 'games'), options)
-  return new Set(snapshot.docs.map(d => d.id))
+function toGame(id: string, data: DocumentData, thresholds: AnalysisSettings): GameRecord {
+  const game = { ...data, id } as GameRecord
+  return game.analysis
+    ? { ...game, analysis: normalizeAnalysis(game.analysis, thresholds) }
+    : game
+}
+
+/** One game off the server, for one this device's copy is missing. Null when there is none. */
+export async function getGame(userId: string, gameId: string): Promise<GameRecord | null> {
+  const thresholds = await getSettings(userId)
+  const snapshot = await getDoc(doc(db, 'users', userId, 'games', gameId))
+  return snapshot.exists() ? toGame(snapshot.id, snapshot.data(), thresholds) : null
 }
 
 export interface SaveGamesResult {
   added: GameRecord[]
-  /** Games that were already stored and have been rewritten with fresh data. */
+  /** Games already stored that came back different, and were rewritten. */
   updated: number
+  /** Games already stored exactly as they came. Nothing was written for them. */
+  unchanged: number
 }
 
 /**
- * Upserts every fetched game. Rewriting the ones already stored is what lets a re-sync
- * backfill fields added later — clock readings, for one — and `merge` leaves anything
- * not in the payload alone.
+ * Upserts the fetched games that are new or have changed. A write is billed, and most of
+ * what a sync reads back is what it read last time. `merge` leaves anything not in the
+ * payload alone.
  */
 export async function saveGames(userId: string, games: SyncedGame[]): Promise<SaveGamesResult> {
-  const existing = await getGameIds(userId)
+  const stored = await readDocs(collection(db, 'users', userId, 'games'))
+  const existing = new Map(stored.docs.map(d => [d.id, d.data()]))
   const seen = new Set<string>()
-  const records: GameRecord[] = []
+  const changed: { id: string; body: Partial<SyncedGame> }[] = []
+  let unchanged = 0
   const added: GameRecord[] = []
 
   for (const game of games) {
@@ -354,32 +362,36 @@ export async function saveGames(userId: string, games: SyncedGame[]): Promise<Sa
     if (seen.has(id)) continue
 
     seen.add(id)
-    const record: GameRecord = { ...game, id }
-    records.push(record)
-    if (!existing.has(id)) added.push(record)
-  }
-
-  for (let i = 0; i < records.length; i += BATCH_LIMIT) {
-    const batch = writeBatch(db)
-    for (const game of records.slice(i, i + BATCH_LIMIT)) {
-      const { id, ...all } = game
+    const before = existing.get(id)
+    const body: Partial<SyncedGame> = { ...game }
+    if (before && game.source === 'upload') {
       // a re-pasted upload whose PGN names no clock must not wipe the one set on it by hand
-      const keepClock = game.source === 'upload' && !game.timeControl && existing.has(id)
-      const rest: Partial<typeof all> = { ...all }
-      if (keepClock) {
-        delete rest.timeControl
-        delete rest.timeClass
+      if (!game.timeControl) {
+        delete body.timeControl
+        delete body.timeClass
       }
       // nor one whose PGN names no opponent wipe the name typed in since
-      if (game.source === 'upload' && isUnnamed(game.opponent) && existing.has(id)) delete rest.opponent
+      if (isUnnamed(game.opponent)) delete body.opponent
       // nor one whose PGN names no round move a game placed in its round by hand
-      if (game.source === 'upload' && game.round === undefined && existing.has(id)) {
-        delete rest.round
-        delete rest.playedAt
+      if (game.round === undefined) {
+        delete body.round
+        delete body.playedAt
       }
+    }
+
+    if (!before) added.push({ ...game, id })
+    if (!before || differs(body, before)) changed.push({ id, body })
+    else unchanged++
+  }
+
+  if (changed.length === 0) return { added, updated: 0, unchanged }
+
+  for (let i = 0; i < changed.length; i += BATCH_LIMIT) {
+    const batch = writeBatch(db)
+    for (const { id, body } of changed.slice(i, i + BATCH_LIMIT)) {
       batch.set(
         doc(db, 'users', userId, 'games', id),
-        { ...rest, syncedAt: serverTimestamp() },
+        { ...body, syncedAt: serverTimestamp() },
         { merge: true },
       )
     }
@@ -401,7 +413,7 @@ export async function saveGames(userId: string, games: SyncedGame[]): Promise<Sa
     // a sync that stored its games has done its job; the history catches up next time
   }
 
-  return { added, updated: records.length - added.length }
+  return { added, updated: changed.length - added.length, unchanged }
 }
 
 /**

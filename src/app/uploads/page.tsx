@@ -35,7 +35,7 @@ function UploadsBody({ userId }: { userId: string }) {
 
   const load = useCallback(
     () =>
-      Promise.all([getGames(userId, { fresh: true }), getProfile(userId)])
+      Promise.all([getGames(userId), getProfile(userId)])
         .then(([loadedGames, loadedProfile]) => {
           setGames(loadedGames)
           setProfile(loadedProfile)

@@ -457,7 +457,7 @@ function LearnBody({ userId }: { userId: string }) {
         message={loadError}
         onRetry={() => {
           setLoadError(null)
-          load({ fresh: true })
+          load()
         }}
       />
     )

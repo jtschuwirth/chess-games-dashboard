@@ -1,6 +1,6 @@
 import type { Color, SyncedGame, TimeClass } from '@/types/chess'
 import { alignClocks } from '@/lib/clocks'
-import { ProviderError, USER_AGENT } from './shared'
+import { ask, type ProviderPage, type Span } from './shared'
 
 /** Our time classes mapped onto Lichess perf types. */
 const PERF_TYPES_BY_SELECTION: Record<TimeClass, string[]> = {
@@ -119,57 +119,40 @@ function normalize(game: LichessGame, username: string): SyncedGame | null {
 
 export async function fetchLichessGames(
   username: string,
-  max: number,
   timeClasses: TimeClass[],
-): Promise<{ games: SyncedGame[]; warnings: string[] }> {
-  const warnings: string[] = []
-  const perfTypes = timeClasses.flatMap(tc => PERF_TYPES_BY_SELECTION[tc] ?? [])
-
-  if (perfTypes.length === 0) return { games: [], warnings }
-
+  span: Span,
+  max: number,
+): Promise<ProviderPage> {
   const params = new URLSearchParams({
     max: String(max),
-    perfType: perfTypes.join(','),
+    perfType: timeClasses.flatMap(tc => PERF_TYPES_BY_SELECTION[tc]).join(','),
     moves: 'true',
     opening: 'true',
     clocks: 'true',
     evals: 'false',
     tags: 'false',
+    ...('after' in span
+      ? { since: String(Math.floor(span.after)), sort: 'dateAsc' }
+      : { until: String(Math.floor(span.before)), sort: 'dateDesc' }),
   })
 
-  const response = await fetch(
+  const response = await ask(
+    'Lichess',
     `https://lichess.org/api/games/user/${encodeURIComponent(username)}?${params}`,
-    {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'application/x-ndjson' },
-      cache: 'no-store',
-    },
+    'application/x-ndjson',
+    `No Lichess player named "${username}".`,
   )
 
-  if (response.status === 404) throw new ProviderError(`No Lichess player named "${username}".`, 404)
-  if (response.status === 429) {
-    throw new ProviderError('Lichess is rate limiting us — wait a minute and sync again.', 429)
+  const listed = (await response.text())
+    .split('\n')
+    .filter(line => line.trim())
+    .map(line => JSON.parse(line) as LichessGame)
+  const standard = listed.filter(game => game.variant === 'standard')
+  const skipped = listed.length - standard.length
+
+  return {
+    games: standard.map(game => normalize(game, username)).filter((game): game is SyncedGame => game !== null),
+    warnings: skipped > 0 ? [`Lichess: skipped ${skipped} variant game(s).`] : [],
+    reached: listed.length >= max ? listed[listed.length - 1].createdAt : null,
   }
-  if (!response.ok) throw new ProviderError(`Lichess returned ${response.status}.`)
-
-  const games: SyncedGame[] = []
-  let skippedVariants = 0
-
-  for (const line of (await response.text()).split('\n')) {
-    if (!line.trim()) continue
-
-    const game = JSON.parse(line) as LichessGame
-    if (game.variant !== 'standard') {
-      skippedVariants++
-      continue
-    }
-
-    const normalized = normalize(game, username)
-    if (normalized) games.push(normalized)
-  }
-
-  if (skippedVariants > 0) {
-    warnings.push(`Lichess: skipped ${skippedVariants} variant game(s).`)
-  }
-
-  return { games, warnings }
 }

@@ -15,6 +15,7 @@ import { SINCE_OPTIONS } from '@/lib/game-filters'
 import { openingLabel } from '@/lib/opening'
 import { ARC_LABEL, cycleDecider, deciders, BY_CLOCK, gameNames } from '@/lib/shape'
 import { tagName } from '@/lib/tags'
+import { formatWait, startWait, useSecondsLeft } from '@/lib/wait'
 import {
   COLOR_LABEL,
   SOURCE_LABEL,
@@ -63,6 +64,9 @@ const COLOR_OPTIONS: { value: Color | 'both'; label: string }[] = [
   { value: 'white', label: COLOR_LABEL.white },
   { value: 'black', label: COLOR_LABEL.black },
 ]
+
+/** A refresh is a billed read for every stored game, so it rests between presses. */
+const REFRESH_WAIT = 2 * 60
 
 export const LABEL = 'text-[11px] font-semibold uppercase tracking-[0.06em] text-zinc-500'
 
@@ -658,14 +662,18 @@ export default function FilterPanel({
   const gamesCount =
     scoped.length === games.length ? `${games.length} games` : `${scoped.length} of ${games.length} games`
 
+  const refreshWait = useSecondsLeft('refresh')
   const refreshButton = (
     <button
-      onClick={refresh}
-      disabled={refreshing}
-      title="Games load from a local cache — this re-reads them from Firestore"
+      onClick={() => {
+        startWait('refresh', REFRESH_WAIT)
+        refresh()
+      }}
+      disabled={refreshing || refreshWait > 0}
+      title="Games load from this device — this reads every one of them again, to pick up what another device saved"
       className="h-9 sm:h-8 px-2.5 rounded-lg text-[13px] font-medium text-zinc-500 hover:text-zinc-200 transition-colors disabled:opacity-40"
     >
-      {refreshing ? 'Refreshing…' : 'Refresh'}
+      {refreshing ? 'Refreshing…' : refreshWait > 0 ? `Refresh in ${formatWait(refreshWait)}` : 'Refresh'}
     </button>
   )
 

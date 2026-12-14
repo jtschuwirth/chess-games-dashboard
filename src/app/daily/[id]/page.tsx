@@ -172,8 +172,8 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
     setError(null)
     try {
       await saveGames(userId, [uploadFrom(game)])
-      // fresh, because the write has to be visible to the lookup that draws the panel
-      setGames(await getGames(userId, { fresh: true }))
+      // the write went through this device's copy, so the copy already has it
+      setGames(await getGames(userId))
 
       const id = gameDocId('upload', `daily${game.id}`)
       await updateDailyGame(userId, gameId, dailyBody({ ...savedGame, gameId: id }))

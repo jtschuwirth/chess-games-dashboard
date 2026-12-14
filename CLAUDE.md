@@ -229,9 +229,7 @@ src/
 │   ├── daily/steps/page.tsx    # The loop: the steps it is made of, as documents
 │   ├── learn/page.tsx          # Drill over the reviewed positions
 │   └── api/
-│       ├── chesscom/games/route.ts
-│       ├── lichess/games/route.ts
-│       └── export/route.ts     # read-only JSON export, API-key gated
+│       └── export/route.ts     # read-only JSON export, for ADMIN_IDS only
 ├── components/                 # PageShell, SyncPanel, OpeningForm, StatBlockCard,
 │                               # AnalyseButton, Button, ConfirmDelete, DraftBanner, Label,
 │                               # Modal, Unsaved, ui.ts (field classes), MistakeEntryCard,
@@ -281,7 +279,8 @@ src/
 │   ├── termination.ts          # one ending vocabulary across the two providers
 │   ├── auth.ts                 # signInWithGoogle / signOut
 │   ├── firestore.ts            # profile, games, openings CRUD
-│   ├── sync.ts                 # client calls to the provider routes
+│   ├── sync.ts                 # what a sync asks each site for, and how far it got
+│   ├── wait.ts                 # a button that rests between presses, on this device
 │   ├── fast-replay.ts          # a stored game's positions without chess.js, for matching
 │   ├── opening.ts              # position keys, opening parsing, matching
 │   ├── study.ts                # a write-up's body: the ideas, the links, the sections
@@ -321,11 +320,31 @@ src/
 ```
 
 ## Key Decisions
-- **Provider fetching happens in route handlers**, not the browser: chess.com needs a real
-  `User-Agent`, and it keeps both providers behind one normalized `SyncedGame` shape.
-- **Deterministic game ids** (`chesscom_{uuid}`, `lichess_{id}`), and `saveGames` upserts with
-  `merge`. Rewriting games already stored is what lets a re-sync backfill fields added later —
-  clock readings were added this way.
+- **Games are fetched from the browser, not through a route.** They went through two route
+  handlers, on the belief that chess.com needs our `User-Agent`. It does not, and both sites
+  allow a browser to ask. Through the server everybody was one caller: lichess takes one
+  request at a time, chess.com refuses overlapping ones and can block an application, so two
+  people syncing at once were each other's problem. From the browser each is on their own
+  connection. `ask` in `lib/providers/shared.ts` sends no header of ours, because a custom
+  one makes the browser ask permission first and the sites refuse it. Both providers still
+  come out as one `SyncedGame` shape.
+- **A sync has brakes, and they are on the device.** 200 games a site, at most twelve months
+  of chess.com a time, one request after another. The button rests two minutes from the
+  *start* of a sync, so a reload is not a way round it, and ten after a 429; a username that
+  does not exist is not waited out. `lib/wait.ts` keeps it in localStorage, and the same
+  clock rests **Refresh**. It stops accidents, not somebody determined to get past it.
+- **A sync knows how far it got, so the cap cannot leave a hole.** Asking for *the last N*
+  did: anything past N was lost to every later sync. `syncReach` on the user document holds
+  the stretch covered per site, username and class. **New games** reads oldest first from
+  its end, so stopping at the cap is a place to carry on from; **Older games** reads back
+  from its start. Classes that are level share one request. An account from before it was
+  recorded reads its stretch off the games it holds. A sync starts two days behind the last
+  one, because chess.com publishes late, and sixty for daily games, which lichess dates by
+  when they began.
+- **Deterministic game ids** (`chesscom_{uuid}`, `lichess_{id}`), and `saveGames` writes with
+  `merge`, **only the games that are new or came back different**. It rewrote every game it
+  was handed, and the free plan is 20,000 writes a day between everyone. A field added later
+  still lands on a game the next time that game is fetched.
 - **Phase entry clock is normalized to the control's base time**, not absolute seconds, so 3+2 and
   15+10 can be compared in one column. It can read above 100% when the increment has outpaced the
   time spent.
@@ -2857,15 +2876,16 @@ src/
   plain text: making every sentence look clickable would promise something three quarters
   of them cannot do.
 
-- **The maintainer reads the games fresh, and only once it is open.** It is the one screen that
-  writes to many games at once, and the footprint under every ✕ is counted from that list — a
-  cache missing a game written on another device would quote a number it does not have and then
-  leave that game still tagged, so "deleted everywhere" would not be everywhere. It bit immediately:
-  a review written the same morning was missing from the cache, and the panel listed four unfiled
-  tags where there were five. Fresh means a billed read per game, so it waits for the panel to be
-  opened — folded, it costs the one document the vocabulary is in, which is enough for the count in
-  its heading. The same reasoning as the plans page and the study, for considerably more at stake.
-
+- **The maintainer reads the games fresh when a tag is about to go, and not before.** It is
+  the one screen that writes to many games at once: a cache missing a game written on another
+  device would leave that one tagged, so "deleted everywhere" would not be everywhere, and the
+  count in the warning would be wrong. But fresh is a billed read per game, and it was paid on
+  every opening of the panel, when adding and renaming touch no game at all. So the panel opens
+  on this device's copy, the first removal reads them fresh once, and Save waits for it.
+- **A full read of the games is something you press, or nothing.** The free plan is 50,000
+  reads a day for everybody and one account here is 1,866 games. Uploads read them fresh on
+  every visit, a wrong game link read all of them to find one, and so did every Try again.
+  Now only **Refresh** and removing a tag do; `getGame` reads the one game a link names.
 - **A tag written before the vocabulary offered it is `UNFILED`, and the maintainer is where it
   gets a home.** Everything hand-written before there was a list lands there, with the number of
   entries carrying it and a group to drop it into — which is how a personal word gets into the
@@ -3976,12 +3996,10 @@ src/
   `source + timeClass`, since a site keeps one rating per class, not per clock. It is derived at
   read time rather than stored, because syncs arrive newest-first and a game's predecessor often
   lands in a later sync.
-- **One token check for every route, and it is the only one.** `lib/api-auth.ts` holds it:
-  `requireUser`, with one verified-token cache. The sync routes and the export all ask it —
-  the sync routes too, because an open one is a proxy for anybody to spend the deployment's
-  function time and the provider's patience with our User-Agent on. A second copy would be
-  a second place to be subtly wrong. It checks tokens against Google's `accounts:lookup`
-  rather than firebase-admin, for the loading reason under the engine note above.
+- **The token check is `lib/api-auth.ts`, and the export is its only caller.** It checks
+  tokens against Google's `accounts:lookup` rather than firebase-admin, for the loading
+  reason under the engine note above. The export also asks that the uid is in `ADMIN_IDS`:
+  one call reads every game of an account, so signing in is not enough to make it.
 - **The export authenticates as you and returns your data.** It was a shared `EXPORT_API_KEY` plus
   an `EXPORT_UID` naming whose data to hand over: two things to configure, one secret that could
   leak everything, and a design that could only ever serve one person. Now it takes the Firebase ID
@@ -4004,21 +4022,6 @@ src/
   since then it is the only thing on the page worth doing. Pasting a PGN stays on the
   profile page: an upload is a game you brought in to study, not your record, and it is not
   something you do weekly.
-- **The first sync is seeding and every later one is topping up.** They are different
-  sizes of job, so the count defaults to the last 100 on an account that has never
-  synced and the last 10 on one that has. Ten exists because it is what a routine sync
-  actually needs — you open the dashboard after an evening's play and want the four
-  games you just finished — and it is not only faster: `saveGames` rewrites every game
-  it fetches, so asking for fifty is fifty document writes to bring in four, against the
-  cost model the rest of the app is built around. The default is decided once, at mount,
-  and after that it is an ordinary choice with the chips right there.
-- **A sync that fetched nothing it already had says so.** That is what makes a small
-  default safe. If every game fetched was new, the window never reached back to anything
-  already stored, so there is no way to know it caught everything — whatever number was
-  asked for. Without the warning, picking too small a number is something you discover
-  weeks later as a hole in the data; with it, the sync tells you to run a larger one.
-  The test is `added.length === fetched.length` rather than anything about the count,
-  which is why it holds for 1000 as well as for 10.
 - **A form control is drawn by a shared piece, never by its own class string.** Twenty-five
   files each spelled the same text-box classes and forty buttons spelled the same white
   button nine slightly different ways, which only stayed alike by luck. So: `ui.ts` holds
@@ -5031,6 +5034,8 @@ yarn test   # vitest: src/**/*.test.ts, the rules that have broken before
 - `clocks` is null on games synced before clock capture existed; a re-sync backfills them.
 - Lichess games synced before `ratingAfter` existed carry the rating from *before* the game.
   A re-sync fixes them; nothing can at read time, because the rating change was never stored.
+- A sync no longer reads games it already has, beyond the last two days, so where this file
+  says a re-sync repairs an old game, nothing in the app does that any more.
 
 ## Not built yet
 - A drill over a study. The pieces are all there — a study names its patterns, and those

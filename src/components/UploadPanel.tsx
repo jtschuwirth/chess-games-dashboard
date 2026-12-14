@@ -149,7 +149,7 @@ export default function UploadPanel({
       setAdded(result.added)
       setNotes([
         `${result.added.length} added${
-          result.updated > 0 ? `, ${result.updated} already stored and refreshed` : ''
+          result.updated + result.unchanged > 0 ? `, ${result.updated + result.unchanged} already stored` : ''
         }.`,
       ])
       onUploaded(result.added)

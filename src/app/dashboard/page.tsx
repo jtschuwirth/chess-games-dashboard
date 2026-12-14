@@ -417,7 +417,7 @@ function DashboardBody({ userId }: { userId: string }) {
         message={loadError}
         onRetry={() => {
           setLoadError(null)
-          load({ fresh: true })
+          load()
         }}
       />
     )
@@ -440,6 +440,7 @@ function DashboardBody({ userId }: { userId: string }) {
     <SyncPanel
       userId={userId}
       profile={profile}
+      games={games}
       startFolded={games.length > 0}
       onSynced={() => load()}
     />

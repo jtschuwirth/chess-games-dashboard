@@ -7,8 +7,9 @@ lines you play, and see how each one actually scores.
 
 - **Google sign-in** (Firebase Auth).
 - **Link accounts** — public chess.com and lichess usernames; no OAuth on either site.
-- **Sync games** — pick the time formats (one or more) and how many recent games to pull per
-  account. Games already stored are never rewritten, so anything you ignored stays ignored.
+- **Sync games** — pick the time formats (one or more), then new games or older ones, up to 200
+  a site at a time. Your browser asks the two sites itself, and only new or changed games are
+  written.
 - **Save openings** — paste a line such as
   `1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Nxf6+ exf6 6. Bd3` and name it
   "Caro-Kann Tartakower, with Bd3". A game follows the line whenever it *reaches the position* at
@@ -44,7 +45,8 @@ lines you play, and see how each one actually scores.
 
 A read-only endpoint that returns everything the dashboard derives, so the data can be analysed
 outside the app. It is authenticated with your Firebase ID token and returns **your** data — there
-is no API key, and no account can ask for another's.
+is no API key, and no account can ask for another's. Only the uids listed in `ADMIN_IDS` may call
+it, since each call reads every game of the account.
 
 Add to `.env.local`:
 
@@ -125,7 +127,7 @@ will just show the setup notice until the Firebase ones are in.
 | Variable | Needed for |
 | --- | --- |
 | `NEXT_PUBLIC_FIREBASE_*` (six) | signing in and reading your games; also what the server routes check a sign-in against |
-| `FIREBASE_ADMIN_CREDENTIALS` | only `GET /api/export` |
+| `FIREBASE_ADMIN_CREDENTIALS`, `ADMIN_IDS` | only `GET /api/export` |
 
 Two things to do in the Firebase console afterwards:
 
@@ -144,7 +146,7 @@ Stockfish runs in your browser, in a worker, and nowhere else.
 ## Data model
 
 ```
-users/{uid}                     chesscomUsername, lichessUsername, lastSyncAt
+users/{uid}                     chesscomUsername, lichessUsername, lastSyncAt, syncReach
 users/{uid}/games/{id}          id = `chesscom_{uuid}` | `lichess_{id}`
                                 source, url, playedAt, timeClass, timeControl, color, result,
                                 termination, opponent, ratings, eco, openingName,
