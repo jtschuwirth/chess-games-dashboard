@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import type { BoardMove } from '@/components/Board'
 import { AnalysedBoard, AnalysisSettingsButton } from '@/components/BoardAnalysis'
 import {
+  drawAt,
   fenAt,
   moveLabel,
   nodeAt,
@@ -11,6 +12,7 @@ import {
   playAt,
   promoteAt,
   removeAt,
+  shapesAt,
   type MoveNode,
   type MoveTree,
   type Path,
@@ -105,6 +107,7 @@ export default function MoveTreeBoard({
   const current = nodes[nodes.length - 1] ?? null
   const fen = fenAt(tree, path)
   const editable = onTree !== undefined
+  const shapes = shapesAt(tree, path)
 
   /** The next move along the line you are standing on, for `▶`. */
   const forward = useMemo(() => {
@@ -130,6 +133,8 @@ export default function MoveTreeBoard({
         highlight={current ? [current.from, current.to] : []}
         badge={badge}
         engine={engine}
+        shapes={shapes}
+        onShapes={onTree && edits ? next => onTree(drawAt(tree, path, next), path) : undefined}
         onPlay={editable ? play : undefined}
       />
 
@@ -181,27 +186,41 @@ export default function MoveTreeBoard({
 
       {footer}
 
-      {editable && edits && path.length > 0 && (
+      {editable && edits && (path.length > 0 || shapes.length > 0) && (
         <div className="flex items-center gap-3 text-xs">
-          <button
-            type="button"
-            onClick={() => {
-              onTree(removeAt(tree, path), path.slice(0, -1))
-              onPath(path.slice(0, -1))
-            }}
-            title="Remove this move and everything after it"
-            className="py-2 sm:py-0 text-zinc-600 hover:text-red-400 transition-colors"
-          >
-            remove this move
-          </button>
-          <button
-            type="button"
-            onClick={() => onTree(promoteAt(tree, path), path)}
-            title="Move this line ahead of the one beside it"
-            className="py-2 sm:py-0 text-zinc-600 hover:text-zinc-200 transition-colors"
-          >
-            promote the line
-          </button>
+          {path.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  onTree(removeAt(tree, path), path.slice(0, -1))
+                  onPath(path.slice(0, -1))
+                }}
+                title="Remove this move and everything after it"
+                className="py-2 sm:py-0 text-zinc-600 hover:text-red-400 transition-colors"
+              >
+                remove this move
+              </button>
+              <button
+                type="button"
+                onClick={() => onTree(promoteAt(tree, path), path)}
+                title="Move this line ahead of the one beside it"
+                className="py-2 sm:py-0 text-zinc-600 hover:text-zinc-200 transition-colors"
+              >
+                promote the line
+              </button>
+            </>
+          )}
+          {shapes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onTree(drawAt(tree, path, []), path)}
+              title="Right-click draws: a press is a circle, a drag an arrow. Shift is red, Alt blue, both yellow"
+              className="py-2 sm:py-0 text-zinc-600 hover:text-zinc-200 transition-colors"
+            >
+              clear the drawings
+            </button>
+          )}
         </div>
       )}
 

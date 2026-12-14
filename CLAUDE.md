@@ -298,6 +298,7 @@ src/
 │   ├── study-tags.ts           # the words a study is filed under: ids, names, adoption
 │   ├── model-game.ts           # a game somebody else played: headers, commentary, plies
 │   ├── model-drill.ts          # guess the next move: the deal, and what is remembered
+│   ├── shapes.ts               # circles and arrows on a position, as a PGN writes them
 │   ├── movetree.ts             # the branch model: one tree behind every board
 │   ├── game-tree.ts            # a game's played moves, variations and proposals as one tree
 │   ├── draft.ts                # anything edited and not yet saved, kept on the device
@@ -2281,6 +2282,20 @@ src/
   `kind` and `color` are **left on the document, inert**, like `ignored` and `study` on an
   opening before them: the legacy studies are still filed under them and still drawn by
   them.
+
+- **The right button draws on every board, and a line keeps what was drawn.** A press
+  circles a square, a drag is an arrow, and the colours are lichess's keys. A drawing is
+  part of the position, so it sits on the node of the tree (`shapes`, and on the tree itself
+  for the starting position) and is written into the PGN as `[%csl Ge5][%cal Gd4e5]`, which is
+  lichess's own form: no new field is stored, and a pasted lichess chapter brings its own.
+
+  `MoveTreeBoard` saves them only where the line can be edited. On any other board they are
+  scratch, kept in the board and gone with the next left click or the next position.
+
+  The reader used to strip every `[ ]` before it looked at anything, which took the drawings
+  and any bracket you typed in a comment. Headers are now skipped where they stand, and
+  `readComment` splits a comment into what it draws and what it says. Two comments on one
+  move are joined, since that is how lichess writes words and arrows.
 
 - **A section is named on the study as well as on its template.** Two boards sections both
   read *Boards*, with the concept in small type under it. `title` on the section wins over

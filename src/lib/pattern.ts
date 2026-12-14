@@ -1,3 +1,4 @@
+import { readablePgn } from './providers/shared'
 import { Chess } from 'chess.js'
 import {
   commentAt as setComment,
@@ -319,7 +320,7 @@ export function commentedPlies(line: PatternLine): Set<number> {
  * and an example with an empty PGN is simply one with nothing to step through yet.
  */
 export function parsePatternPgn(pgn: string, startFen?: string): string[] {
-  const trimmed = pgn.trim()
+  const trimmed = readablePgn(pgn)
 
   // the position has to be checked even with no moves on it: a FEN is the whole example
   // in the common tactical case, and an unreadable one must not reach a board

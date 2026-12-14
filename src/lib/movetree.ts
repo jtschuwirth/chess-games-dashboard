@@ -22,6 +22,7 @@
  * whether a move is legal; it is the bookkeeping around it that it will not do.
  */
 import { Chess } from 'chess.js'
+import { readComment, shapesToPgn, type Shape } from './shapes'
 
 /** The position a tree with no moves starts from. */
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
@@ -38,6 +39,8 @@ export interface MoveNode {
   children: MoveNode[]
   /** What is worth saying about this move. The `{ }` of a PGN. */
   comment?: string
+  /** What is drawn on the position it leads to. */
+  shapes?: Shape[]
 }
 
 export interface MoveTree {
@@ -45,6 +48,8 @@ export interface MoveTree {
   startFen: string
   /** The moves from `startFen`. The first is the main line. */
   children: MoveNode[]
+  /** What is drawn on the starting position. */
+  shapes?: Shape[]
 }
 
 /** Which node you are standing on: the ids from the start down to it. */
@@ -312,6 +317,26 @@ export function commentAt(tree: MoveTree, path: Path, comment: string): MoveTree
   )
 }
 
+/** What is drawn on the position at a path. */
+export function shapesAt(tree: MoveTree, path: Path): Shape[] {
+  return (path.length === 0 ? tree.shapes : nodeAt(tree, path)?.shapes) ?? []
+}
+
+/** Sets what is drawn at a path. No drawings is no field, like an empty comment. */
+export function drawAt(tree: MoveTree, path: Path, shapes: Shape[]): MoveTree {
+  const set = <T extends { shapes?: Shape[] }>(on: T): T => {
+    const next = { ...on }
+    if (shapes.length > 0) next.shapes = shapes
+    else delete next.shapes
+    return next
+  }
+  if (path.length === 0) return set(tree)
+  const id = path[path.length - 1]
+  return withChildren(tree, path.slice(0, -1), children =>
+    children.map(child => (child.id === id ? set(child) : child)),
+  )
+}
+
 /** A linear tree from a move list — a game, an opening, a pattern as they are stored. */
 export function treeFromMoves(sans: string[], startFen: string = START_FEN): MoveTree {
   return addLine(emptyTree(startFen), [], sans).tree
@@ -436,10 +461,16 @@ export function moveLabel(startFen: string, ply: number, san: string, forceNumbe
  * reads as a continuation rather than a replacement.
  */
 export function toPgn(tree: MoveTree): string {
+  /** What is written and drawn on a move, as one comment: two in a row are not valid PGN. */
+  const braces = (on: { comment?: string; shapes?: Shape[] }): string[] => {
+    const inside = [shapesToPgn(on.shapes), on.comment].filter(Boolean).join(' ')
+    return inside ? [`{${inside}}`] : []
+  }
+
   /** One branch: the move, what is written on it, and everything below it. */
   const branch = (node: MoveNode, ply: number, numberNext: boolean): string => {
     const parts: string[] = [moveLabel(tree.startFen, ply, node.san, numberNext)]
-    if (node.comment) parts.push(`{${node.comment}}`)
+    parts.push(...braces(node))
 
     // its own siblings-below are handled by `write`, which treats child 0 as the line
     const below = write(node.children, ply + 1, false)
@@ -453,7 +484,7 @@ export function toPgn(tree: MoveTree): string {
 
     const [main, ...variations] = children
     const parts: string[] = [moveLabel(tree.startFen, ply, main.san, numberNext)]
-    if (main.comment) parts.push(`{${main.comment}}`)
+    parts.push(...braces(main))
 
     // each variation is an alternative to `main`, written straight after it and
     // always carrying its move number — a bracket opening with a bare SAN reads as a
@@ -469,7 +500,7 @@ export function toPgn(tree: MoveTree): string {
     return parts.join(' ')
   }
 
-  return write(tree.children, 0, true)
+  return [...braces({ shapes: tree.shapes }), write(tree.children, 0, true)].filter(Boolean).join(' ')
 }
 
 interface Token {
@@ -482,14 +513,17 @@ function tokenize(pgn: string): Token[] {
   const tokens: Token[] = []
   let at = 0
 
-  // headers first: everything in [ ] before the moves start
-  const body = pgn.replace(/\[[^\]]*\]/g, ' ')
+  const body = pgn
 
   while (at < body.length) {
     const char = body[at]
 
     if (/\s/.test(char)) {
       at++
+    } else if (char === '[') {
+      // a header; a bracket inside a comment is read with the comment
+      const end = body.indexOf(']', at)
+      at = end === -1 ? body.length : end + 1
     } else if (char === '(') {
       tokens.push({ kind: 'open', text: '(' })
       at++
@@ -521,7 +555,7 @@ function tokenize(pgn: string): Token[] {
       while (at < body.length && !/[\s()]/.test(body[at])) at++
     } else {
       let end = at
-      while (end < body.length && !/[\s(){};]/.test(body[end])) end++
+      while (end < body.length && !/[\s(){};[]/.test(body[end])) end++
       const word = body.slice(at, end)
       at = end
 
@@ -596,7 +630,13 @@ export function fromPgn(pgn: string, startFen: string = START_FEN): MoveTree {
     if (skipping > 0) continue
 
     if (token.kind === 'comment') {
-      if (path.length > 0) tree = commentAt(tree, path, token.text)
+      const { shapes, text } = readComment(token.text)
+      // lichess writes what you said and what you drew as two comments on one move
+      if (shapes.length > 0) tree = drawAt(tree, path, [...new Set([...shapesAt(tree, path), ...shapes])])
+      if (path.length > 0 && text.trim().length > 0) {
+        const said = nodeAt(tree, path)?.comment
+        tree = commentAt(tree, path, said ? `${said} ${text}` : text)
+      }
       continue
     }
 

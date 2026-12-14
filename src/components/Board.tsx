@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import PieceSprites, { spriteId } from '@/components/PieceSprites'
 import { legalMovesFrom, sideToMove, squaresFrom } from '@/lib/board'
 import { markBadge } from '@/lib/review'
+import { SHAPE_COLOR, shapeColor, toggleShape, type Shape } from '@/lib/shapes'
 import type { Color } from '@/types/chess'
 
 /**
@@ -60,6 +61,10 @@ export interface BoardMove {
  * help; it is composited the same way. The second reason is that HTML5 dragging does
  * not happen at all on a touch screen, and half of this app is used on a phone.
  *
+ * The right button draws, the way lichess does: a press circles a square, a drag is an
+ * arrow, and drawing it again takes it off. Whoever can keep a drawing passes `onShapes`;
+ * on any other board it is scratch, gone with the next left click or the next position.
+ *
  * The board does not know what a line or a game is. It reports a move from one square
  * to another; whoever owns the position decides what that means.
  */
@@ -68,6 +73,8 @@ export default function Board({
   orientation,
   highlight = [],
   badge = null,
+  shapes = [],
+  onShapes,
   onPlay,
 }: {
   fen: string
@@ -82,6 +89,10 @@ export default function Board({
    * square it is the same fact where you are already looking.
    */
   badge?: { square: string; mark: string } | null
+  /** Circles and arrows kept with the position. */
+  shapes?: Shape[]
+  /** Omit where a drawing has nowhere to be kept. */
+  onShapes?: (shapes: Shape[]) => void
   /** Omit to leave the board read-only, which is what most of them are. */
   onPlay?: (move: BoardMove) => void
 }) {
@@ -90,6 +101,12 @@ export default function Board({
   const [promoting, setPromoting] = useState<{ from: string; to: string } | null>(null)
   /** The piece under the cursor, drawn over the page while it is being carried. */
   const [carrying, setCarrying] = useState<Carrying | null>(null)
+
+  /** The shape being drawn, while the right button is down. */
+  const [drawing, setDrawing] = useState<{ color: string; from: string; to: string } | null>(null)
+  /** Drawings nobody keeps, and the position they belong to. */
+  const [scratch, setScratch] = useState<{ fen: string; shapes: Shape[] }>({ fen, shapes: [] })
+  const loose = scratch.fen === fen ? scratch.shapes : []
 
   const boardRef = useRef<HTMLDivElement | null>(null)
   /**
@@ -142,6 +159,36 @@ export default function Board({
     const file = 'abcdefgh'[orientation === 'white' ? column : 7 - column]
     const rank = orientation === 'white' ? 8 - row : row + 1
     return `${file}${rank}`
+  }
+
+  function startDrawing(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button === 0 && loose.length > 0) setScratch({ fen, shapes: [] })
+    if (event.button !== 2) return
+    const from = squareAt(event.clientX, event.clientY)
+    if (!from) return
+    setDrawing({ color: shapeColor(event), from, to: from })
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    } catch {
+      // the same as a carried piece: worth less than losing the gesture
+    }
+  }
+
+  function moveDrawing(event: React.PointerEvent<HTMLDivElement>) {
+    if (!drawing) return
+    const to = squareAt(event.clientX, event.clientY)
+    if (to && to !== drawing.to) setDrawing({ ...drawing, to })
+  }
+
+  function endDrawing(event: React.PointerEvent<HTMLDivElement>) {
+    if (!drawing || event.button !== 2) return
+    setDrawing(null)
+    // let go off the board: that is how you change your mind
+    const to = squareAt(event.clientX, event.clientY)
+    if (!to) return
+    const shape = drawing.color + drawing.from + (to === drawing.from ? '' : to)
+    if (onShapes) onShapes(toggleShape(shapes, shape))
+    else setScratch({ fen, shapes: toggleShape(loose, shape) })
   }
 
   function pickUp(square: string, piece: { color: 'white' | 'black' } | null) {
@@ -253,6 +300,11 @@ export default function Board({
       */}
       <div
         ref={boardRef}
+        onPointerDown={startDrawing}
+        onPointerMove={moveDrawing}
+        onPointerUp={endDrawing}
+        onPointerCancel={() => setDrawing(null)}
+        onContextMenu={event => event.preventDefault()}
         className="grid grid-cols-[repeat(8,minmax(0,1fr))] grid-rows-[repeat(8,minmax(0,1fr))] w-full h-full"
       >
         {rows.flat().map((square, index) => {
@@ -424,6 +476,17 @@ export default function Board({
         })}
       </div>
 
+      <Drawings
+        shapes={[
+          ...shapes,
+          ...loose,
+          ...(drawing
+            ? [drawing.color + drawing.from + (drawing.to === drawing.from ? '' : drawing.to)]
+            : []),
+        ]}
+        orientation={orientation}
+      />
+
       {/*
         The promotion choice, over the board rather than in a dialog: you are looking
         at the square, and the four pieces belong beside it. Dismissed by the backdrop,
@@ -493,6 +556,49 @@ export default function Board({
       )}
 
     </>
+  )
+}
+
+/** The circles and arrows, over the pieces, in a box eight squares wide. */
+function Drawings({ shapes, orientation }: { shapes: Shape[]; orientation: Color }) {
+  if (shapes.length === 0) return null
+
+  const centre = (square: string) => {
+    const file = 'abcdefgh'.indexOf(square[0])
+    const rank = Number(square[1]) - 1
+    return orientation === 'white' ? { x: file + 0.5, y: 7.5 - rank } : { x: 7.5 - file, y: rank + 0.5 }
+  }
+
+  return (
+    <svg
+      viewBox="0 0 8 8"
+      role="img"
+      aria-label={`Drawn: ${shapes.map(one => (one.length === 5 ? `${one.slice(1, 3)} to ${one.slice(3)}` : one.slice(1))).join(', ')}`}
+      className="absolute inset-0 w-full h-full pointer-events-none"
+    >
+      {shapes.map((shape, index) => {
+        const color = SHAPE_COLOR[shape[0]]
+        const from = centre(shape.slice(1, 3))
+        if (shape.length === 3) {
+          return (
+            <circle key={index} cx={from.x} cy={from.y} r="0.46" fill="none" stroke={color} strokeWidth="0.08" opacity="0.95" />
+          )
+        }
+        const to = centre(shape.slice(3))
+        const length = Math.hypot(to.x - from.x, to.y - from.y)
+        // drawn flat and turned into place, so the head is one shape at any angle
+        const turn = (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI
+        return (
+          <path
+            key={index}
+            transform={`translate(${from.x} ${from.y}) rotate(${turn})`}
+            d={`M0 -0.08 H${length - 0.5} V-0.24 L${length - 0.1} 0 L${length - 0.5} 0.24 V0.08 H0 Z`}
+            fill={color}
+            opacity="0.75"
+          />
+        )
+      })}
+    </svg>
   )
 }
 

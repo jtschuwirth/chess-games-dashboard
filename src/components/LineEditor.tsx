@@ -170,14 +170,15 @@ export default function LineEditor({
           )}
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        {/* the board beside it is taller than the fields, and what is left is the note's */}
+        <div className="flex flex-col gap-1.5 flex-1">
           <Label>Note</Label>
           <textarea
             value={line.note}
             onChange={event => onChange({ ...line, note: event.target.value })}
-            rows={2}
+            rows={5}
             placeholder={notePlaceholder}
-            className={`${INPUT} resize-y`}
+            className={`${INPUT} resize-y flex-1 leading-relaxed`}
           />
         </div>
       </div>
