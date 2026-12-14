@@ -1,6 +1,6 @@
 import Panel from '@/components/Section'
 import type { PhaseBucket } from '@/lib/clocks'
-import { FLAGGED } from '@/lib/shape'
+import { BY_CLOCK } from '@/lib/shape'
 import type { StatBlock } from '@/lib/stats'
 
 const GROUP = 'border-l border-zinc-800'
@@ -112,12 +112,12 @@ export default function ThinkPanel({
   onPickDecided,
 }: {
   phases: PhaseBucket[]
-  /** Results of the games each phase decided, by the phase's label, and the flagged ones. */
+  /** Results of the games each phase decided, by the phase's label, and the clock. */
   decided: Map<string, StatBlock>
   totalGames: number
   /** Label of the phase the games list is currently pinned to, if any. */
   endedIn: string | null
-  /** Each a phase's label or `flagged`, or the same after a `-` when left out. */
+  /** Each a phase's label or `clock`, or the same after a `-` when left out. */
   decidedIn: string[]
   onPickEnded: (label: string) => void
   onPickDecided: (label: string) => void
@@ -203,11 +203,11 @@ export default function ThinkPanel({
             ))}
             <tr className="group bg-zinc-900 hover:bg-zinc-800/60">
               <td className="px-5 py-3 whitespace-nowrap">
-                <div className="text-zinc-100">Flagged</div>
-                <div className="text-xs text-zinc-600 mt-0.5">either clock ran out</div>
+                <div className="text-zinc-100">Decided by clock</div>
+                <div className="text-xs text-zinc-600 mt-0.5">time changed the result</div>
               </td>
               <td className={GROUP} />
-              {decidedCells(FLAGGED, 'that ended on the clock')}
+              {decidedCells(BY_CLOCK, 'decided by the clock')}
               <td className={GROUP} colSpan={5} />
             </tr>
           </tbody>

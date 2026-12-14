@@ -12,7 +12,7 @@ export interface VariationRow {
   name: string
   note?: string
   stats: StatBlock
-  /** Average move the analysed games were decided on, flagged ones aside. */
+  /** Average move the analysed games were decided on, the clock's own aside. */
   decidedAt: number | null
   /** Omitted for the catch-all row, which has no variation to drill into. */
   onSelect?: () => void
@@ -69,7 +69,7 @@ export default function VariationTable({
               <th className="text-right font-medium px-2 py-2">Score</th>
               <th
                 className="text-right font-medium px-2 py-2 whitespace-nowrap"
-                title="Average move the games were won, lost or levelled for good. Analysed games only, flagged ones left out"
+                title="Average move the games were won, lost or levelled for good. Analysed games only, without the ones the clock decided"
               >
                 Decided
               </th>

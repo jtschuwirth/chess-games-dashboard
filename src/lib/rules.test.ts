@@ -50,7 +50,7 @@ describe('dashboard filters in the address', () => {
       reviewed: 'no',
       tag: 'hung a piece',
       endedIn: '51+',
-      decidedIn: ['16-30', '-flagged', '-51+'],
+      decidedIn: ['16-30', '-clock', '-51+'],
     }
     expect(roundTrip(filters)).toEqual(filters)
   })
@@ -86,16 +86,18 @@ describe('the phase that decided a game', () => {
     expect(decidingPhaseOf(played('loss', 12, 600))).toBe('51+')
   })
 
-  it('files a flagged game under the clock, and can leave those out', () => {
+  it('files a game under the clock only where time changed the result', () => {
     const flagged = { ...played('loss', 20, 600), source: 'chesscom', termination: 'timeout' } as GameRecord
-    const lost = { ...played('loss', 20, -600), source: 'chesscom' } as GameRecord
+    // flagged too, but already lost on the board: move 20 decided it
+    const lost = { ...played('loss', 20, -600), source: 'chesscom', termination: 'timeout' } as GameRecord
     const kept = (decidedIn: string[]) =>
       [flagged, lost].filter(game => matchesCriteria(game, { ...DEFAULT_FILTERS, decidedIn }))
 
-    expect(decidingPhaseOf(flagged)).toBe('flagged')
-    expect(kept(['flagged'])).toEqual([flagged])
-    expect(kept(['-flagged'])).toEqual([lost])
-    expect(kept(['flagged', '16-30'])).toEqual([flagged, lost])
+    expect(decidingPhaseOf(flagged)).toBe('clock')
+    expect(decidingPhaseOf(lost)).toBe('16-30')
+    expect(kept(['clock'])).toEqual([flagged])
+    expect(kept(['-clock'])).toEqual([lost])
+    expect(kept(['clock', '16-30'])).toEqual([flagged, lost])
     // the clock decided that one, not a move
     expect(averageDecidingMove([flagged, lost])).toBe(20)
     expect(averageDecidingMove([flagged])).toBeNull()

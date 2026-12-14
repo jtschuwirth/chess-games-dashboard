@@ -3206,22 +3206,23 @@ src/
   you flagged was not lost in the opening where you won it. `tellingOf` moves `settledIndex`
   to the last point for those, so the sentence on the game changed with the table.
 
-- **A game that ended on the clock is its own row, Flagged, and not a phase.** Flagging a
+- **A game whose result the clock changed is its own row, Decided by clock.** Flagging a
   won game is not giving it back in the endgame, and filed there it was noise over the
-  figure the table is for. It is **every** flagged game, either clock, analysed or not:
-  one word, one meaning, and the same games the Clock panel counts. A game already lost on
-  the board and then flagged is in there too, which its own graph still tells apart.
-  Ended in is untouched, since the move a flagged game stopped on is a fact about it.
+  figure the table is for. It is only the games where the board was **not** sending the
+  point that way: a won or level game lost on time, or a lost or level one won on time. A
+  game already lost on the board and then flagged stays in the phase that lost it. Every
+  flagged game went in at first, under the name Flagged, and that took 154 of 271 time
+  losses out of the phase that cost them. A flagged game nobody analysed is not placed.
 
   **Decided in is with, without or either**, the *On the board* chips one panel along,
-  because leaving the flagged games out is the press that matters. `decidedIn` is a list,
-  `16-30` and `-flagged`: any of the ones picked and none of the ones struck out, so
-  without Flagged keeps a game nobody analysed. `cycleDecider` is the one press rule, used
-  by the chips and by the counts in the table.
+  because leaving those games out is the press that matters. `decidedIn` is a list,
+  `16-30` and `-clock`: any of the ones picked and none of the ones struck out, so a game
+  nobody analysed stays in. `cycleDecider` is the one press rule, used by the chips and by
+  the counts in the table.
 
 - **The openings table says which move a line is usually decided on.** `averageDecidingMove`
-  is the same turning point as a move number, averaged over the row's analysed games, with
-  the flagged ones left out because the clock decided them.
+  is the same turning point as a move number, averaged over the row's analysed games, without
+  the ones the clock decided.
 
 - **The screens that explain a rule render the rule.** `AnalysisSettingsPanel` draws
   `TRANSITIONS` and `GameShapePanel` draws `GAME_NAMES` and `OFF_BOARD`, rather than

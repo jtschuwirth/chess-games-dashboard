@@ -87,7 +87,7 @@ await (await fetch('/api/export', {
 | `tc=180%2B2,900%2B10` | all | Restrict to time controls (canonical ids) |
 | `source=chesscom` | both | Restrict to one site |
 | `phase=11-15` | any | Only games that ended in that phase |
-| `decided=16-30,-flagged` | any | Only games decided in those phases, or by `flagged`; `-` leaves them out |
+| `decided=16-30,-clock` | any | Only games decided in those phases, or by the `clock`; `-` leaves them out |
 | `mistakes=blunder` | any | `blunder`, `mistake`, `clean` or `analysed` |
 | `color=white` | both | Restrict to one side |
 | `since=3m` | all time | Window: `1m`, `3m`, `6m`, `12m`, `24m`, `36m` |

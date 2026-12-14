@@ -172,22 +172,22 @@ function decidingMove(shape: GameShape): number | null {
   return shape.settledIndex === null ? null : Math.floor(shape.settledIndex / 2) + 1
 }
 
-/** What the phase table files a game under when a clock ran out, instead of a phase. */
-export const FLAGGED = 'flagged'
+/** What the phase table files a game under when the clock changed its result, not a phase. */
+export const BY_CLOCK = 'clock'
 
 /** Everything that can decide a game: your phases, then the clock. */
 export function deciders(config = settings()): { label: string; name: string }[] {
-  return [...gamePhases(config), { label: FLAGGED, name: 'Flagged' }]
+  return [...gamePhases(config), { label: BY_CLOCK, name: 'Decided by clock' }]
 }
 
 /**
- * Your average move number when these games were decided. Flagged games are left out,
- * since the clock decided them and not a move; null when none of the rest is analysed.
+ * Your average move number when these games were decided. The ones the clock decided are
+ * left out, since no move did; null when none of the rest is analysed.
  */
 export function averageDecidingMove(games: GameRecord[], config = settings()): number | null {
   const moves = games.flatMap(game => {
-    const telling = isFlagged(game) ? null : tellingOf(game, config)
-    return (telling && decidingMove(telling.shape)) ?? []
+    const telling = tellingOf(game, config)
+    return (telling && !telling.onClock && decidingMove(telling.shape)) || []
   })
   if (moves.length === 0) return null
   return Math.round(moves.reduce((sum, move) => sum + move, 0) / moves.length)
@@ -205,9 +205,9 @@ export function cycleDecider(picked: string[], label: string): string[] {
 
 /** What decided a game, by its label. Null on a game the engine has not seen. */
 export function decidingPhaseOf(game: GameRecord, config = settings()): string | null {
-  if (isFlagged(game)) return FLAGGED
   const telling = tellingOf(game, config)
-  return telling ? (decidedIn(telling.shape, config)?.label ?? null) : null
+  if (!telling) return null
+  return telling.onClock ? BY_CLOCK : (decidedIn(telling.shape, config)?.label ?? null)
 }
 
 /** Results of the games each phase decided, keyed by the phase's label. */

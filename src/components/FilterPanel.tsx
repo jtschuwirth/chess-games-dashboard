@@ -13,7 +13,7 @@ import {
 } from '@/lib/dashboard-filters'
 import { SINCE_OPTIONS } from '@/lib/game-filters'
 import { openingLabel } from '@/lib/opening'
-import { ARC_LABEL, cycleDecider, deciders, FLAGGED, gameNames } from '@/lib/shape'
+import { ARC_LABEL, cycleDecider, deciders, BY_CLOCK, gameNames } from '@/lib/shape'
 import { tagName } from '@/lib/tags'
 import {
   COLOR_LABEL,
@@ -515,7 +515,7 @@ function activeFilters(
     const name = deciders().find(decider => decider.label === label)?.name ?? label
     active.push({
       key: `decided:${entry}`,
-      label: `${entry === label ? '' : 'not '}${label === FLAGGED ? 'flagged' : `decided in ${name}`}`,
+      label: `${entry === label ? '' : 'not '}${label === BY_CLOCK ? 'decided by the clock' : `decided in ${name}`}`,
       clear: { decidedIn: filters.decidedIn.filter(other => other !== entry) },
     })
   }
@@ -971,7 +971,7 @@ export default function FilterPanel({
                     active={decidedIn.includes(label)}
                     excluded={without}
                     onClick={() => patch({ decidedIn: cycleDecider(decidedIn, label) })}
-                    title={label === FLAGGED ? 'Either clock ran out' : `Moves ${label}`}
+                    title={label === BY_CLOCK ? 'Time changed the result: a won or level game lost on time, or a lost or level one won' : `Moves ${label}`}
                   >
                     <span className={without ? 'line-through' : ''}>{name}</span>
                   </Chip>

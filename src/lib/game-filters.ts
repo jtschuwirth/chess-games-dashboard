@@ -50,7 +50,7 @@ export interface GameCriteria {
   /** Only games whose last move fell in this phase, by its label. Null for any. */
   endedIn: string | null
   /**
-   * What decided the game: a phase by its label, or `flagged`. Any of the ones picked,
+   * What decided the game: a phase by its label, or `clock`. Any of the ones picked,
    * and none of the ones marked `-`. Empty for any.
    */
   decidedIn: string[]
