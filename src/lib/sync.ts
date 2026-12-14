@@ -4,7 +4,7 @@ import { parseUsername } from './providers/shared'
 import type { Span } from './providers/shared'
 import type { GameRecord, ProviderSource, SyncReach, SyncedGame, TimeClass } from '@/types/chess'
 
-/** The most games one sync brings in from one site. */
+/** The most games one sync brings in from one site, and one paste. */
 export const MAX_GAMES = 200
 
 /** `new` carries on from the last sync, `older` goes further back than the first one did. */

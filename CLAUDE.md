@@ -280,6 +280,7 @@ src/
 │   ├── auth.ts                 # signInWithGoogle / signOut
 │   ├── firestore.ts            # profile, games, openings CRUD
 │   ├── sync.ts                 # what a sync asks each site for, and how far it got
+│   ├── changed-reads.ts        # reading a collection again for the price of what changed
 │   ├── wait.ts                 # a button that rests between presses, on this device
 │   ├── fast-replay.ts          # a stored game's positions without chess.js, for matching
 │   ├── opening.ts              # position keys, opening parsing, matching
@@ -2882,10 +2883,26 @@ src/
   count in the warning would be wrong. But fresh is a billed read per game, and it was paid on
   every opening of the panel, when adding and renaming touch no game at all. So the panel opens
   on this device's copy, the first removal reads them fresh once, and Save waits for it.
-- **A full read of the games is something you press, or nothing.** The free plan is 50,000
-  reads a day for everybody and one account here is 1,866 games. Uploads read them fresh on
-  every visit, a wrong game link read all of them to find one, and so did every Try again.
-  Now only **Refresh** and removing a tag do; `getGame` reads the one game a link names.
+- **A fresh read of the games costs what changed in them.** The free plan is 50,000 reads a
+  day for everybody, one account here is 1,866 games, and a full read per Refresh was nine
+  tenths of everything billed. Every write to a game or a saved opening stamps `changedAt`
+  (`patchGame` is the one place a stored game is written), and `readChanged` in
+  `lib/changed-reads.ts` asks only for what came after this device's last read.
+
+  Two traps in it. The mark is the last **read**, never the newest stamp in the cache: this
+  device's own writes are in there, and starting from one skips what another device wrote
+  before it. And a deleted document has no stamp to find, so the count is compared and a
+  mismatch reads everything. A new write to either collection has to carry the stamp, the
+  scripts' included, or other devices never hear of it.
+
+  `getGame` reads the one game a link names. The small collections are still read whole.
+
+- **The heavy fields of a game are not indexed, and that is a setting on the database.**
+  Firestore indexes every field on its own, every move of every analysis included: 12 MB of
+  games took 277 MB of the free 1 GB. `analysis`, `verdicts`, `annotatedPgn`,
+  `variationsPgn`, `moves`, `clocks`, `review`, `drills` and `practice` are exempt, since
+  nothing queries them. A new heavy field on a game wants the same; the command is in the
+  README.
 - **A tag written before the vocabulary offered it is `UNFILED`, and the maintainer is where it
   gets a home.** Everything hand-written before there was a list lands there, with the number of
   entries carrying it and a group to drop it into — which is how a personal word gets into the
@@ -3553,6 +3570,9 @@ src/
   The row says the clock or says **no clock** in amber, and the heading counts the second
   kind — because that is work left rather than a statistic, and it is the one field only
   this page's game view can supply.
+
+- **A paste is read 200 games at a time**, `MAX_GAMES` again, since a file of games is a
+  write for each. What is past that goes back in the box once the first are in.
 
 - **A paste is read into a table, and only Import writes.** A lichess study export is
   sixty chapters, and some of them are not games of yours: a tournament's header

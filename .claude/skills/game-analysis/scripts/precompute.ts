@@ -19,7 +19,7 @@
 import { readFileSync } from 'node:fs'
 import { Chess } from 'chess.js'
 import { applicationDefault, initializeApp } from 'firebase-admin/app'
-import { getFirestore } from 'firebase-admin/firestore'
+import { FieldValue, getFirestore } from 'firebase-admin/firestore'
 import { ENGINE_DEPTH, normalizeAnalysis } from '@/lib/analysis'
 import { analyzeOnServer } from '@/lib/server-engine'
 import { isFault } from '@/lib/review'
@@ -115,7 +115,11 @@ async function flush(gameId: string) {
   const judged = pending.get(gameId)
   if (!judged || Object.keys(judged).length === 0) return
 
-  await user.collection('games').doc(gameId).set({ verdicts: judged }, { merge: true })
+  await user.collection('games').doc(gameId).set(
+    // stamped like every write the app makes, or no device would know to read it again
+    { verdicts: judged, changedAt: FieldValue.serverTimestamp() },
+    { merge: true },
+  )
   pending.delete(gameId)
 }
 

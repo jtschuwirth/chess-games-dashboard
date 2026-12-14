@@ -47,9 +47,8 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
     let live = true
 
     /*
-      Fresh, the one read in the app besides plans and studies that is: a line you save
-      on a laptop and open on a phone must not come from the phone's cache. The
-      dashboard's hot path keeps the cache-first default.
+      Fresh, because a line you save on a laptop and open on a phone must not come from the
+      phone's cache. That costs the lines that changed rather than all of them.
     */
     Promise.all([getOpenings(userId, { fresh: true }), getStudies(userId)])
       .then(([loadedOpenings, loadedStudies]) => {

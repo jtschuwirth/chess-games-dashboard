@@ -40,6 +40,16 @@ lines you play, and see how each one actually scores.
 4. **Firestore Database →** create a database.
 5. Deploy the rules in `firestore.rules` (paste them into **Firestore → Rules**, or
    `firebase deploy --only firestore:rules`).
+6. Turn off the indexes nothing uses. Firestore indexes every field by itself, which takes far
+   more room than the games do:
+
+   ```bash
+   for f in analysis verdicts annotatedPgn variationsPgn moves clocks review drills practice; do
+     gcloud firestore indexes fields update "$f" --collection-group=games --disable-indexes --async
+   done
+   ```
+
+   `--clear-exemption` in place of `--disable-indexes` puts one back.
 
 ## JSON export (`GET /api/export`)
 

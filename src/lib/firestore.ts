@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getCountFromServer,
   getDoc,
   getDocFromCache,
   getDocs,
@@ -12,10 +13,12 @@ import {
   updateDoc,
   query,
   orderBy,
+  where,
   writeBatch,
   serverTimestamp,
 } from 'firebase/firestore'
 import { db } from './firebase'
+import { readAll, readChanged, type Mark, type Source as ReadSource } from './changed-reads'
 import { normalizeAnalysis } from './analysis'
 import { normalizeOpening, openingBody } from './opening'
 import {
@@ -103,6 +106,57 @@ async function readDocs(query: Query, options?: ReadOptions): Promise<QuerySnaps
   }
 
   return getDocs(query)
+}
+
+/** The two collections big enough to be read by what changed. Every write to them stamps it. */
+type Stamped = 'games' | 'patterns'
+
+const stamp = () => ({ changedAt: serverTimestamp() })
+
+/**
+ * Cache first like `readDocs`; `fresh` asks the server only for what has changed since
+ * this device last read the collection. See `lib/changed-reads.ts`.
+ */
+async function readStamped(
+  userId: string,
+  name: Stamped,
+  order: ReturnType<typeof orderBy>,
+  options?: ReadOptions,
+): Promise<QuerySnapshot> {
+  const ref = collection(db, 'users', userId, name)
+  const ordered = query(ref, order)
+  const source: ReadSource<QuerySnapshot> = {
+    cached: () => getDocsFromCache(ordered),
+    all: () => getDocs(ordered),
+    changedSince: moment => getDocs(query(ref, where('changedAt', '>', new Date(moment)))),
+    count: async () => (await getCountFromServer(ref)).data().count,
+  }
+  const key = `read-up-to:${userId}:${name}`
+  // blocked storage costs the saving and not the read: no mark is a full read
+  const mark: Mark = {
+    get: () => {
+      try {
+        const stored = window.localStorage.getItem(key)
+        return stored === null ? null : Number(stored)
+      } catch {
+        return null
+      }
+    },
+    set: moment => {
+      try {
+        window.localStorage.setItem(key, String(moment))
+      } catch {}
+    },
+  }
+
+  if (options?.fresh) return readChanged(source, mark)
+  try {
+    const cached = await source.cached()
+    if (!cached.empty) return cached
+  } catch {
+    // no IndexedDB (private window, prerender) — fall through to the server
+  }
+  return readAll(source, mark)
 }
 
 /**
@@ -314,8 +368,7 @@ export async function saveTagGroups(userId: string, groups: TagGroup[]): Promise
 
 export async function getGames(userId: string, options?: ReadOptions): Promise<GameRecord[]> {
   const thresholds = await getSettings(userId)
-  const ref = collection(db, 'users', userId, 'games')
-  const snapshot = await readDocs(query(ref, orderBy('playedAt', 'desc')), options)
+  const snapshot = await readStamped(userId, 'games', orderBy('playedAt', 'desc'), options)
 
   // the one place a stored game becomes the shape the rest of the code expects: the
   // marks are re-derived here, so moving a threshold never means re-analysing anything
@@ -350,7 +403,7 @@ export interface SaveGamesResult {
  * payload alone.
  */
 export async function saveGames(userId: string, games: SyncedGame[]): Promise<SaveGamesResult> {
-  const stored = await readDocs(collection(db, 'users', userId, 'games'))
+  const stored = await readStamped(userId, 'games', orderBy('playedAt', 'desc'))
   const existing = new Map(stored.docs.map(d => [d.id, d.data()]))
   const seen = new Set<string>()
   const changed: { id: string; body: Partial<SyncedGame> }[] = []
@@ -391,7 +444,7 @@ export async function saveGames(userId: string, games: SyncedGame[]): Promise<Sa
     for (const { id, body } of changed.slice(i, i + BATCH_LIMIT)) {
       batch.set(
         doc(db, 'users', userId, 'games', id),
-        { ...body, syncedAt: serverTimestamp() },
+        { ...body, syncedAt: serverTimestamp(), ...stamp() },
         { merge: true },
       )
     }
@@ -426,11 +479,12 @@ export async function saveAnalysis(
   analysis: StoredAnalysis,
   annotatedPgn: string,
 ): Promise<void> {
-  await setDoc(
-    doc(db, 'users', userId, 'games', gameId),
-    { analysis, annotatedPgn },
-    { merge: true },
-  )
+  await patchGame(userId, gameId, { analysis, annotatedPgn })
+}
+
+/** Every write to one stored game. It merges, and it stamps the game as changed. */
+async function patchGame(userId: string, gameId: string, patch: DocumentData): Promise<void> {
+  await setDoc(doc(db, 'users', userId, 'games', gameId), { ...patch, ...stamp() }, { merge: true })
 }
 
 /**
@@ -446,15 +500,11 @@ export async function saveAnalysis(
  */
 export async function updateUpload(userId: string, gameId: string, patch: UploadPatch): Promise<void> {
   const { round, ratingChange, ...rest } = patch
-  await setDoc(
-    doc(db, 'users', userId, 'games', gameId),
-    {
-      ...rest,
-      round: round === null ? deleteField() : round,
-      ratingChange: ratingChange === null ? deleteField() : ratingChange,
-    },
-    { merge: true },
-  )
+  await patchGame(userId, gameId, {
+    ...rest,
+    round: round === null ? deleteField() : round,
+    ratingChange: ratingChange === null ? deleteField() : ratingChange,
+  })
 }
 
 export async function saveReview(
@@ -464,7 +514,7 @@ export async function saveReview(
 ): Promise<GameReview> {
   // stamped here rather than in the form: reading the clock during a render is not allowed
   const review: GameReview = { ...draft, reviewedAt: Date.now() }
-  await setDoc(doc(db, 'users', userId, 'games', gameId), { review }, { merge: true })
+  await patchGame(userId, gameId, { review })
   return review
 }
 
@@ -482,15 +532,11 @@ export async function saveVariations(
   pgn: string,
   hasBranches = true,
 ): Promise<void> {
-  await setDoc(
-    doc(db, 'users', userId, 'games', gameId),
-    { variationsPgn: hasBranches ? pgn : deleteField() },
-    { merge: true },
-  )
+  await patchGame(userId, gameId, { variationsPgn: hasBranches ? pgn : deleteField() })
 }
 
 export async function deleteReview(userId: string, gameId: string): Promise<void> {
-  await updateDoc(doc(db, 'users', userId, 'games', gameId), { review: deleteField() })
+  await patchGame(userId, gameId, { review: deleteField() })
 }
 
 /**
@@ -573,7 +619,7 @@ export async function removeTagEverywhere(
         next.moveNotes = review.moveNotes.map(note => ({ ...note, tags: without(note.tags) }))
       }
 
-      return setDoc(doc(db, 'users', userId, 'games', game.id), { review: next }, { merge: true })
+      return patchGame(userId, game.id, { review: next })
     }),
   )
 
@@ -613,11 +659,7 @@ export async function saveDrillResult(
   ply: number,
   stat: DrillStat,
 ): Promise<void> {
-  await setDoc(
-    doc(db, 'users', userId, 'games', gameId),
-    { drills: { [String(ply)]: stat } },
-    { merge: true },
-  )
+  await patchGame(userId, gameId, { drills: { [String(ply)]: stat } })
 }
 
 /** One game against Maia from a position of this one, merged in by when it started. */
@@ -626,11 +668,7 @@ export async function savePracticeGame(
   gameId: string,
   played: PracticeGame,
 ): Promise<void> {
-  await setDoc(
-    doc(db, 'users', userId, 'games', gameId),
-    { practice: { [String(played.at)]: played } },
-    { merge: true },
-  )
+  await patchGame(userId, gameId, { practice: { [String(played.at)]: played } })
 }
 
 /**
@@ -665,7 +703,7 @@ export async function saveVerdicts(
 ): Promise<void> {
   if (Object.keys(verdicts).length === 0) return
 
-  await setDoc(doc(db, 'users', userId, 'games', gameId), { verdicts }, { merge: true })
+  await patchGame(userId, gameId, { verdicts })
 }
 
 /**
@@ -680,11 +718,7 @@ export async function dismissVerdict(
   ply: number,
   dismissed: boolean,
 ): Promise<void> {
-  await setDoc(
-    doc(db, 'users', userId, 'games', gameId),
-    { verdicts: { [String(ply)]: { dismissed } } },
-    { merge: true },
-  )
+  await patchGame(userId, gameId, { verdicts: { [String(ply)]: { dismissed } } })
 }
 
 /* --------------------------------------------------------------- openings */
@@ -700,19 +734,23 @@ export async function getOpenings(
   userId: string,
   options?: LiveReadOptions<OpeningLine[]>,
 ): Promise<OpeningLine[]> {
-  const ref = collection(db, 'users', userId, 'patterns')
-  return readLive(
-    query(ref, orderBy('name')),
+  const read = async (from?: ReadOptions) =>
     // the one place a stored line becomes the shape the rest of the code expects
-    snapshot => snapshot.docs.map(d => normalizeOpening({ ...d.data(), id: d.id } as OpeningLine)),
-    options,
-    false,
-  )
+    (await readStamped(userId, 'patterns', orderBy('name'), from)).docs.map(d =>
+      normalizeOpening({ ...d.data(), id: d.id } as OpeningLine),
+    )
+  const openings = await read(options)
+  if (options?.onFresh && !options.fresh) revalidate(openings, () => read({ fresh: true }), options.onFresh)
+  return openings
 }
 
 export async function saveOpening(userId: string, opening: NewOpeningLine): Promise<string> {
   const ref = collection(db, 'users', userId, 'patterns')
-  const docRef = await addDoc(ref, { ...openingBody(opening), createdAt: serverTimestamp() })
+  const docRef = await addDoc(ref, {
+    ...openingBody(opening),
+    createdAt: serverTimestamp(),
+    ...stamp(),
+  })
   return docRef.id
 }
 
@@ -732,6 +770,7 @@ export async function updateOpening(
     // an update merges, so a line whose last other way in was removed has to be told so
     alts: opening.alts && opening.alts.length > 0 ? opening.alts : deleteField(),
     updatedAt: Date.now(),
+    ...stamp(),
   })
 }
 

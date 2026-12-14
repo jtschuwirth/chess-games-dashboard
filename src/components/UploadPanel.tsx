@@ -7,6 +7,7 @@ import { Spinner } from '@/components/PageShell'
 import { formatTimeControl, parseControlInput } from '@/lib/clocks'
 import { saveGames } from '@/lib/firestore'
 import { withFrom } from '@/lib/nav'
+import { MAX_GAMES } from '@/lib/sync'
 import {
   hasPgnDate,
   isUnnamed,
@@ -65,6 +66,8 @@ export default function UploadPanel({
   onUploaded: (added: GameRecord[]) => void
 }) {
   const [pgn, setPgn] = useState('')
+  /** What was pasted past the cap, put back in the box once these are in. */
+  const [leftOver, setLeftOver] = useState('')
   const [side, setSide] = useState<UploadSide>('detect')
   const [rows, setRows] = useState<Row[] | null>(null)
   const [allClock, setAllClock] = useState('')
@@ -78,7 +81,9 @@ export default function UploadPanel({
   function read() {
     setError(null)
     setAdded([])
-    const pgns = splitPgnGames(pgn)
+    const pasted = splitPgnGames(pgn)
+    const pgns = pasted.slice(0, MAX_GAMES)
+    setLeftOver(pasted.slice(MAX_GAMES).join('\n\n'))
     const regular = side === 'detect' ? regularPlayer(pgns) : null
     const options = { side, usernames: regular ? [...usernames, regular] : usernames }
     const read: Row[] = []
@@ -101,6 +106,11 @@ export default function UploadPanel({
 
     // in the order they were played: by day, then by round
     setRows(read.sort((a, b) => a.game.playedAt - b.game.playedAt))
+    if (pasted.length > MAX_GAMES) {
+      warnings.unshift(
+        `Only the first ${MAX_GAMES} of ${pasted.length} games. The rest will be in the box after you import these.`,
+      )
+    }
     setNotes(read.length === 0 && warnings.length === 0 ? ['Nothing to read — paste a PGN first.'] : warnings)
   }
 
@@ -154,7 +164,7 @@ export default function UploadPanel({
       ])
       onUploaded(result.added)
       setRows(null)
-      setPgn('')
+      setPgn(leftOver)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not import those games.')
     } finally {
