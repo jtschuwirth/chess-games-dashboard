@@ -5,6 +5,7 @@ import EntryQuestions from '@/components/EntryQuestions'
 import MoveLinks from '@/components/MoveLinks'
 import ProposedMoves, { type ProposedRow, type Verdict } from '@/components/ProposedMoves'
 import StarToggle from '@/components/StarToggle'
+import TagLinks from '@/components/TagLinks'
 import TagPicker from '@/components/TagPicker'
 import { ENGINE_DEPTH } from '@/lib/analysis'
 import { parseLine, plyLabel } from '@/lib/board'
@@ -246,13 +247,16 @@ export default function MistakeEntryCard({
       </div>
 
       {folded ? (
-        <p className="text-xs text-zinc-500">
-          {draft.unreasonable
-            ? 'Hard to find'
-            : draft.tags.length > 0
-              ? draft.tags.map(id => tagName(id, tagGroups)).join(' · ')
-              : 'Nothing written down yet.'}
-        </p>
+        <>
+          <p className="text-xs text-zinc-500">
+            {draft.unreasonable
+              ? 'Hard to find'
+              : draft.tags.length > 0
+                ? draft.tags.map(id => tagName(id, tagGroups)).join(' · ')
+                : 'Nothing written down yet.'}
+          </p>
+          <TagLinks tags={draft.tags} groups={tagGroups} />
+        </>
       ) : (
         <>
           {!draft.unreasonable && (

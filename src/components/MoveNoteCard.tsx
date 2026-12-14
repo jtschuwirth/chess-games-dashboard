@@ -1,6 +1,7 @@
 'use client'
 
 import ProposedMoves, { type ProposedRow, type Verdict } from '@/components/ProposedMoves'
+import TagLinks from '@/components/TagLinks'
 import TagPicker from '@/components/TagPicker'
 import { ENGINE_DEPTH } from '@/lib/analysis'
 import { plyLabel } from '@/lib/board'
@@ -126,11 +127,14 @@ export default function MoveNoteCard({
       </div>
 
       {folded ? (
-        <p className="text-xs text-zinc-500 truncate">
-          {draft.tags.length > 0
-            ? draft.tags.map(id => tagName(id, tagGroups)).join(' · ')
-            : draft.note.trim() || 'Nothing written yet.'}
-        </p>
+        <>
+          <p className="text-xs text-zinc-500 truncate">
+            {draft.tags.length > 0
+              ? draft.tags.map(id => tagName(id, tagGroups)).join(' · ')
+              : draft.note.trim() || 'Nothing written yet.'}
+          </p>
+          <TagLinks tags={draft.tags} groups={tagGroups} />
+        </>
       ) : (
         <>
           <div className="flex flex-col gap-1.5">

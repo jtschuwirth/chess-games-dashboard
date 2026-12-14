@@ -9,7 +9,7 @@
  * vocabulary that drifts.
  *
  * So the list is still fixed at the moment you use it — and you are the one who fixes it.
- * `DEFAULT_TAG_GROUPS` is the seed; the maintainer on the profile page is where they are
+ * `DEFAULT_TAG_GROUPS` is the seed; the Tags page is where they are
  * edited, and what you save is stored on your own user document. Two people using this
  * app are not obliged to agree about what went wrong in a game.
  */
@@ -29,6 +29,41 @@ export interface Tag {
   id: string
   /** What it is called now. Changing it reaches every review at once. */
   name: string
+  /** The write-ups to go to for this one. Kept here only: they list their tags by reading this. */
+  patternIds?: string[]
+  studyIds?: string[]
+}
+
+export type TagLinkField = 'patternIds' | 'studyIds'
+
+/** A tag with its links set. None is no field: Firestore refuses undefined. */
+export function withTagLinks(tag: Tag, links: { patternIds?: unknown; studyIds?: unknown }): Tag {
+  const next = { ...tag }
+  for (const field of ['patternIds', 'studyIds'] as const) {
+    if (!(field in links)) continue
+    const raw = links[field]
+    const ids = Array.isArray(raw) ? raw.filter(id => typeof id === 'string' && id.length > 0) : []
+    if (ids.length > 0) next[field] = [...new Set<string>(ids)]
+    else delete next[field]
+  }
+  return next
+}
+
+/** Every write-up the given tags point at, each once. */
+export function linksOfTags(
+  ids: string[],
+  groups: TagGroup[] = current,
+): Record<TagLinkField, string[]> {
+  const tags = groups.flatMap(group => group.tags).filter(tag => ids.includes(tag.id))
+  return {
+    patternIds: [...new Set(tags.flatMap(tag => tag.patternIds ?? []))],
+    studyIds: [...new Set(tags.flatMap(tag => tag.studyIds ?? []))],
+  }
+}
+
+/** The same link read from the other end: the tags that point at one write-up. */
+export function tagsLinkedTo(field: TagLinkField, id: string, groups: TagGroup[] = current): Tag[] {
+  return groups.flatMap(group => group.tags).filter(tag => tag[field]?.includes(id))
 }
 
 export interface TagGroup {
@@ -224,11 +259,13 @@ export function normalizeTagGroups(raw: unknown): TagGroup[] {
 
       seen.add(tag.id)
       // a tag whose name was cleared still has to be pickable, and its id is what it was
-      tags.push({ id: tag.id, name: tag.name.length > 0 ? tag.name : tag.id })
+      tags.push(
+        withTagLinks(
+          { id: tag.id, name: tag.name.length > 0 ? tag.name : tag.id },
+          typeof raw === 'object' ? (raw as Tag) : {},
+        ),
+      )
     }
-
-    // an empty heading in the picker is a row of nothing
-    if (tags.length === 0) continue
 
     out.push({
       id: typeof group.id === 'string' && group.id.length > 0 ? group.id : newTagId(),
@@ -239,7 +276,7 @@ export function normalizeTagGroups(raw: unknown): TagGroup[] {
   }
 
   // a vocabulary that normalises to nothing would leave the review form with no tags
-  return out.length > 0 ? out : DEFAULT_TAG_GROUPS
+  return seen.size > 0 ? out : DEFAULT_TAG_GROUPS
 }
 
 /**

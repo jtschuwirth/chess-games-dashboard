@@ -5,14 +5,16 @@ import Link from 'next/link'
 import LinkPicker, { type PickerItem } from '@/components/LinkPicker'
 import { getPatterns, getStudies } from '@/lib/firestore'
 
-type Kind = 'patterns' | 'studies'
+export type LinkKind = 'patterns' | 'studies'
+type Kind = LinkKind
 
 /*
- * The account's patterns and studies, read once per page load and only once a section is
- * opened — a review form showing three entries must not cost three reads of each list.
+ * The account's patterns and studies, read only once something asks for them and shared for
+ * half a minute — a review form showing three entries must not cost three reads of each
+ * list, and a study written a moment ago has to be there to link.
  */
 const lists = new Map<string, Promise<PickerItem[]>>()
-function itemsOf(userId: string, kind: Kind): Promise<PickerItem[]> {
+export function itemsOf(userId: string, kind: Kind): Promise<PickerItem[]> {
   const key = `${userId}:${kind}`
   let found = lists.get(key)
   if (!found) {
@@ -25,26 +27,29 @@ function itemsOf(userId: string, kind: Kind): Promise<PickerItem[]> {
       throw error
     })
     lists.set(key, found)
+    setTimeout(() => lists.delete(key), 30_000)
   }
   return found
 }
 
 const TITLE: Record<Kind, string> = { patterns: 'Patterns', studies: 'Studies' }
-const HREF: Record<Kind, string> = { patterns: '/patterns/', studies: '/studies/' }
+export const LINK_HREF: Record<Kind, string> = { patterns: '/patterns/', studies: '/studies/' }
 
 /** One folded section: the linked ones as pills, and the picker to link more. */
 function Section({
   userId,
   kind,
   ids,
+  startOpen,
   onChange,
 }: {
   userId: string
   kind: Kind
   ids: string[]
+  startOpen: boolean
   onChange: (ids: string[]) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(startOpen)
   const [items, setItems] = useState<PickerItem[] | null>(null)
   const [error, setError] = useState(false)
 
@@ -89,7 +94,7 @@ function Section({
                     key={id}
                     className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 px-2.5 py-0.5 text-xs text-zinc-200"
                   >
-                    <Link href={`${HREF[kind]}${id}`} className="hover:underline">
+                    <Link href={`${LINK_HREF[kind]}${id}`} className="hover:underline">
                       {label(id)}
                     </Link>
                     <button
@@ -119,24 +124,26 @@ function Section({
 }
 
 /**
- * The patterns and studies a move is about, by id — not tags, which are the words the
- * Mistake database counts. Both folded, since most moves link to neither.
+ * The patterns and studies a move or a tag is about, by id. Both folded on a move, since
+ * most link to neither.
  */
 export default function MoveLinks({
   userId,
   patternIds,
   studyIds,
+  startOpen = false,
   onChange,
 }: {
   userId: string
   patternIds: string[]
   studyIds: string[]
+  startOpen?: boolean
   onChange: (links: { patternIds?: string[]; studyIds?: string[] }) => void
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <Section userId={userId} kind="patterns" ids={patternIds} onChange={ids => onChange({ patternIds: ids })} />
-      <Section userId={userId} kind="studies" ids={studyIds} onChange={ids => onChange({ studyIds: ids })} />
+      <Section userId={userId} kind="patterns" ids={patternIds} startOpen={startOpen} onChange={ids => onChange({ patternIds: ids })} />
+      <Section userId={userId} kind="studies" ids={studyIds} startOpen={startOpen} onChange={ids => onChange({ studyIds: ids })} />
     </div>
   )
 }

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import AddLineDialog from '@/components/AddLineDialog'
+import TagLinks from '@/components/TagLinks'
 import MistakeEntryCard, { blankEntry, entryDraft, entryOf, type EntryDraft } from '@/components/MistakeEntryCard'
 import StarToggle from '@/components/StarToggle'
 import { parseLine, playMove } from '@/lib/board'
@@ -312,6 +313,7 @@ export default function DrillReview({
               ))}
             </div>
           )}
+          <TagLinks tags={entry.tags} groups={tagGroups} />
         </div>
       )}
 

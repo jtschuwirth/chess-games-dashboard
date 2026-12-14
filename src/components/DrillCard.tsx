@@ -44,6 +44,7 @@ import {
   type DrillVerdict,
 } from '@/lib/drill'
 import { saveDrillResult, saveExerciseDrill } from '@/lib/firestore'
+import TagLinks from '@/components/TagLinks'
 import type { TagGroup } from '@/lib/tags'
 import type { DrillStat, GameReview, StoredAnalysis } from '@/types/chess'
 import Button from '@/components/Button'
@@ -1150,6 +1151,7 @@ export default function DrillCardView({
                   at the one moment the position is still in front of you — which is the
                   moment the review form has always had to reconstruct days later.
                 */}
+                {!canReview && <TagLinks tags={card.tags} groups={tagGroups ?? []} />}
                 {canReview && (
                   <DrillReview
                     userId={userId}

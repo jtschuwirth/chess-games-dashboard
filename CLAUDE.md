@@ -13,9 +13,12 @@ the patterns those studies are made of, and the model games showing them played.
    pasting a PGN in lives at `/uploads`, which also lists what you have brought in and is
    where a game with no clock in its headers is told which one it was played at. The two screens that explain the analysis live here as
    well: the thresholds the move marks are a judgement about, and what a whole game's
-   descriptor is read from. So does **your tag vocabulary** — the words the Mistake
-   database counts, in groups you name, where renaming one renames it on every review
-   already carrying it and removing one takes it off them.
+   descriptor is read from.
+   The words the Mistake database counts are at `/tags`: in groups you name, where renaming
+   one renames it on everything carrying it, removing one takes it off them, and moving one
+   to another group costs nothing. A tag can be **linked to studies and patterns**: wherever
+   it is used, on a mistake, a note or an exercise, they are one press away, and the study
+   or pattern has the way back, **Practise**, which opens Learn with that tag already on.
 3. `/openings` — paste an opening line, name it, optionally tie it to a colour; a line that
    continues an existing one nests under it as a sub-variation. Saved lines can be edited,
    and one can carry **other ways in**: the move orders that reach the same idea from
@@ -225,6 +228,7 @@ src/
 │   ├── patterns/page.tsx       # Thematic patterns: list + create
 │   ├── patterns/drill/page.tsx # Does the pattern still work here?
 │   ├── patterns/tags/page.tsx  # The words a pattern can be filed under
+│   ├── tags/page.tsx           # The words mistakes and exercises carry, and what to study for each
 │   ├── guides/page.tsx         # Exercise guides: list + create
 │   ├── guides/[id]/page.tsx    # One sheet: the positions, solved on a board
 │   ├── patterns/[id]/page.tsx  # One write-up: the method or the conditions, lines, games
@@ -248,7 +252,7 @@ src/
 │                               # EnginePanel, PatternForm, TagGroupsPanel,
 │                               # StudyIdeaList, StudyIdeaRow, StudyLinks, LinkPicker,
 │                               # StudyComposer, StudySectionCard, DragHandle, AddLineDialog,
-│                               # TagVocabularyEditor, TagPills,
+│                               # TagVocabularyEditor, TagPills, TagLinks, TagPractice,
 │                               # LineEditor, LineBoards, Outline, OutlineEditor,
 │                               # UploadPanel, AccuracyPanel, StatusTag, Section,
 │                               # PlanDayCard, PlanWeekCard, PlanTemplateCard,
@@ -2606,7 +2610,7 @@ src/
 - **The tag vocabulary is fixed when you use it, and you are the one who fixes it.** It lives in
   `lib/tags.ts` and on your own user document, seeded with `DEFAULT_TAG_GROUPS` — grouped by what
   actually broke: tactics missed, tactics allowed, calculation, strategy, endgame, opening,
-  mindset — and edited in the maintainer on the profile page. A count is only comparable across
+  mindset — and edited on the Tags page. A count is only comparable across
   months if the words stay the same, which is what a fixed list bought and what the review form's
   free-text box quietly took back: anything typed into it became a tag, so `fork` and
   `italian fork` were two rows of the Mistake database describing one mistake and neither total
@@ -2948,11 +2952,30 @@ src/
   plain text: making every sentence look clickable would promise something three quarters
   of them cannot do.
 
+- **A tag links to what you should study for it, and the link is kept on the tag.** Writing
+  *R+P v R* on a mistake says what went wrong and not where you wrote down the answer.
+  `studyIds` and `patternIds` sit on the `Tag` itself, so one link reaches every mistake and
+  exercise already carrying it, and a study finds its tags by reading the same list
+  (`tagsLinkedTo`) rather than storing a second copy.
+
+  `TagLinks` draws them inside `TagPicker`, which is every form with tags, and on the folded
+  cards, since a saved entry opens folded. They open in a new tab: the forms hold unsaved
+  words and a drill is half way through. `TagPractice` is the other direction, on both study
+  pages and the pattern page, with a link to Learn for your mistakes and one for exercises.
+  Learn still waits for Apply, its own rule.
+
+  This is not the link on a move (`MoveLinks`), which says *this* mistake is about that
+  study. The Tags page uses the same control to set both.
+
+- **The tag list is read from the server on its own page.** It is written whole, so saving
+  over a stale copy would lose what another device added. A group with no tags is now kept,
+  since you make one before you fill it; the picker leaves it out.
+
 - **The maintainer reads the games fresh when a tag is about to go, and not before.** It is
   the one screen that writes to many games at once: a cache missing a game written on another
   device would leave that one tagged, so "deleted everywhere" would not be everywhere, and the
   count in the warning would be wrong. But fresh is a billed read per game, and it was paid on
-  every opening of the panel, when adding and renaming touch no game at all. So the panel opens
+  every opening of the page, when adding and renaming touch no game at all. So the page opens
   on this device's copy, the first removal reads them fresh once, and Save waits for it.
 - **A fresh read of the games costs what changed in them.** The free plan is 50,000 reads a
   day for everybody, one account here is 1,866 games, and a full read per Refresh was nine

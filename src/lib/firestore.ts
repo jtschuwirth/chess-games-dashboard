@@ -287,8 +287,8 @@ interface AccountConfig {
 
 const configCache = new Map<string, Promise<AccountConfig>>()
 
-function getConfig(userId: string): Promise<AccountConfig> {
-  const cached = configCache.get(userId)
+function getConfig(userId: string, options?: ReadOptions): Promise<AccountConfig> {
+  const cached = options?.fresh ? undefined : configCache.get(userId)
   if (cached) return cached
 
   /*
@@ -296,7 +296,7 @@ function getConfig(userId: string): Promise<AccountConfig> {
     list, and saving it would write the seed over the real vocabulary. The error reaches
     the page's own LoadError, and the next read tries again.
   */
-  const loading = getProfileDoc(userId)
+  const loading = getProfileDoc(userId, options)
     .then(data => {
       const raw = (data ?? {}) as { analysis?: Partial<AnalysisSettings>; tags?: unknown }
       return { analysis: normalizeSettings(raw.analysis), tags: normalizeTagGroups(raw.tags) }
@@ -317,8 +317,8 @@ export function getSettings(userId: string): Promise<AnalysisSettings> {
 }
 
 /** The account's own tag vocabulary. Seeded from `DEFAULT_TAG_GROUPS` until one is saved. */
-export function getTagGroups(userId: string): Promise<TagGroup[]> {
-  return getConfig(userId).then(config => config.tags)
+export function getTagGroups(userId: string, options?: ReadOptions): Promise<TagGroup[]> {
+  return getConfig(userId, options).then(config => config.tags)
 }
 
 /** Replaces whichever field was saved, and leaves the other exactly as it was. */

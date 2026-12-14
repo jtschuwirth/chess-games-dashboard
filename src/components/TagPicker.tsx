@@ -1,6 +1,8 @@
 'use client'
 
+import Link from 'next/link'
 import Chip from '@/components/Chip'
+import TagLinks from '@/components/TagLinks'
 import { tagName, type TagGroup } from '@/lib/tags'
 
 /**
@@ -12,7 +14,7 @@ import { tagName, type TagGroup } from '@/lib/tags'
  * **There is no free-text box any more**, and its absence is the feature. Anything typed
  * into it became a tag, so the list grew a near-duplicate every time a word was reached
  * for rather than picked — `fork` beside `italian fork`, each counted separately, neither
- * total true about either. Adding a tag is now a deliberate act on the profile page,
+ * total true about either. Adding a tag is now a deliberate act on the Tags page,
  * which is the difference between a vocabulary and a pile of words.
  *
  * What is stored is the tag's **id**; what is drawn is its current name. That is what
@@ -64,6 +66,8 @@ export default function TagPicker({
         ))}
       </div>
 
+      <TagLinks tags={tags} groups={groups} />
+
       {/*
         A plain button rather than <details>: React nulls `currentTarget` on a toggle
         event, and reading it there crashed the page.
@@ -92,7 +96,7 @@ export default function TagPicker({
             </div>
           )}
 
-          {groups.map(group => (
+          {groups.filter(group => group.tags.length > 0).map(group => (
             <div key={group.id} className="flex flex-col gap-1.5">
               <span className="text-xs uppercase tracking-wide text-zinc-500">{group.name}</span>
               <div className="flex gap-1 flex-wrap">
@@ -128,7 +132,11 @@ export default function TagPicker({
                   ))}
               </div>
               <span className="text-xs text-zinc-600">
-                Add it on the profile page to use it again, or click to take it off.
+                Add it on the{' '}
+                <Link href="/tags" target="_blank" className="underline hover:text-zinc-300">
+                  Tags page
+                </Link>{' '}
+                to use it again, or click to take it off.
               </span>
             </div>
           )}

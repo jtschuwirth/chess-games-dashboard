@@ -68,6 +68,13 @@ export const NAV_SECTIONS: NavSection[] = [
     description: 'Write up the ideas you keep missing, and tag mistakes with them',
   },
   {
+    href: '/tags',
+    title: 'Tags',
+    short: 'Tags',
+    icon: '🏷️',
+    description: 'The words your mistakes and exercises carry, and what to study for each',
+  },
+  {
     href: '/models',
     title: 'Model games',
     short: 'Models',

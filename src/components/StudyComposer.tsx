@@ -6,6 +6,7 @@ import BackLink from '@/components/BackLink'
 import Chip from '@/components/Chip'
 import { FilterGrid, FilterRow } from '@/components/FilterPanel'
 import { LoadError, Spinner, errorText } from '@/components/PageShell'
+import TagPractice from '@/components/TagPractice'
 import StudySectionCard, { type SectionData } from '@/components/StudySectionCard'
 import { DEFAULT_FILTERS } from '@/lib/dashboard-filters'
 import { clearDraft, draftSuperseded, readDraft, writeDraft } from '@/lib/draft'
@@ -557,6 +558,8 @@ export default function StudyComposer({
           </div>
         )
       )}
+
+      {!editing && <TagPractice userId={userId} field="studyIds" id={studyId} />}
 
       {restored !== null && <DraftBanner at={restored} what="study" discard />}
 

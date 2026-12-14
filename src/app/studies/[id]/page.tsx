@@ -29,6 +29,7 @@ import {
   updateStudyRecord,
 } from '@/lib/firestore'
 import { studyTagName, type StudyTag } from '@/lib/study-tags'
+import TagPractice from '@/components/TagPractice'
 import TagPills from '@/components/TagPills'
 import { modelGameLabel, modelGameMeta, plyLabel, sortModelGames } from '@/lib/model-game'
 import { withFrom } from '@/lib/nav'
@@ -522,6 +523,8 @@ function StudyDocBody({
           </Button>
         </div>
       </div>
+
+      {!editing && <TagPractice userId={userId} field="studyIds" id={studyId} />}
 
       {restored !== null && <DraftBanner at={restored} what="study" discard />}
 

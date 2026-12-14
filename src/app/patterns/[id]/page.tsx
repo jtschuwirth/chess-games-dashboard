@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import PatternForm from '@/components/PatternForm'
 import PatternStudy from '@/components/PatternStudy'
+import TagPractice from '@/components/TagPractice'
 import BackLink from '@/components/BackLink'
 import { withFrom } from '@/lib/nav'
 import {
@@ -209,6 +210,8 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
             ))}
           </div>
         )}
+
+        <TagPractice userId={userId} field="patternIds" id={patternId} />
       </div>
 
       {error && <p className="text-xs text-red-400">{error}</p>}
