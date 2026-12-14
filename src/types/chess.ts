@@ -111,7 +111,40 @@ export interface GameRecord extends SyncedGame {
    * re-analysis should not silently throw these away.
    */
   verdicts?: Record<string, MoveVerdict>
+  /**
+   * Games you played against Maia from a position of this one, keyed by when each
+   * started. Not games of their own: they begin half way through and were played against
+   * a bot, so nothing that counts your results may see them.
+   */
+  practice?: Record<string, PracticeGame>
 }
+
+/** One try at beating Maia from a position. */
+export interface PracticeGame {
+  /** When it started, which is also its key. */
+  at: number
+  /** The position it started from. What ties the tries at one position together. */
+  fen: string
+  color: Color
+  /** The rating Maia played at. */
+  level: number
+  /** `600+5`, or empty when it was played without a clock. */
+  control: string
+  result: GameResult
+  ending: PracticeEnding
+  /** Set when a move was taken back, so a win says how it was won. */
+  tookBack?: boolean
+  moves: string[]
+}
+
+export type PracticeEnding =
+  | 'checkmate'
+  | 'stalemate'
+  | 'repetition'
+  | 'fifty moves'
+  | 'insufficient material'
+  | 'resignation'
+  | 'time'
 
 /** Your record on one position in the drill. */
 export interface DrillStat {

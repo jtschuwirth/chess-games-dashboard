@@ -216,6 +216,7 @@ export default function DrillCardView({
   onAnswered,
   onReviewed,
   analysis,
+  playFromHere,
   onNext,
 }: {
   userId: string
@@ -234,6 +235,8 @@ export default function DrillCardView({
   onReviewed?: (review: GameReview | null) => void
   /** The game's analysis, so the write-up can offer its other marked moves as repeats. */
   analysis?: StoredAnalysis
+  /** The button that plays this position against Maia, shown once the answer is. */
+  playFromHere?: React.ReactNode
   onNext: () => void
 }) {
   /* the page this card is on, so a link out of it knows the way back to here */
@@ -1178,6 +1181,7 @@ export default function DrillCardView({
               >
                 Next{held ? <span className="max-sm:hidden"> position</span> : ' position'}
               </Button>
+              {!held && playFromHere}
             </div>
           </div>
 

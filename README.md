@@ -133,8 +133,9 @@ Two things to do in the Firebase console afterwards:
   any custom one), or Google sign-in is refused on the deployment.
 - Nothing else — Firestore rules already scope every document to its owner.
 
-The Stockfish binaries are copied into `public/` by `postinstall`, which Vercel runs,
-and are gitignored rather than committed.
+The Stockfish binaries and the Maia model are copied into `public/` by `postinstall`,
+which Vercel runs, and are gitignored rather than committed. Maia-3 is the work of the
+[CSSLab](https://github.com/CSSLab/maia3) and is AGPL-3.0.
 
 ## The engine
 

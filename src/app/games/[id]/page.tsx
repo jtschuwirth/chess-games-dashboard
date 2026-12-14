@@ -23,6 +23,7 @@ import {
 } from '@/lib/movetree'
 import EnginePanel from '@/components/EnginePanel'
 import EvalGraph from '@/components/EvalGraph'
+import PlayFromHere from '@/components/PlayFromHere'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import ReviewEditor from '@/components/ReviewEditor'
 import OpeningRoute from '@/components/OpeningRoute'
@@ -58,6 +59,7 @@ import {
 } from '@/lib/review'
 import { DEFAULT_TAG_GROUPS, type TagGroup } from '@/lib/tags'
 import { endingOf } from '@/lib/termination'
+import { withTry } from '@/lib/practice'
 import { COLOR_LABEL, SOURCE_LABEL } from '@/types/chess'
 import type { Color, GameRecord, GameResult, GameReview, OpeningLine, PatternRecord } from '@/types/chess'
 
@@ -299,6 +301,8 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
     [moveTree, movedSans],
   )
   const path = moved ?? openingPath
+  /** The moves that reach the position on the board, down whichever line it is on. */
+  const boardLine = useMemo(() => sansAlong(moveTree, path), [moveTree, path])
   const onLine = useMemo(
     () => mainPath(moveTree, path.length).join('/') === path.join('/'),
     [moveTree, path],
@@ -576,6 +580,8 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
   const analysed = game.analysis
   const shownMove = analysed?.moves.find(move => move.ply === cursor)
   const theirMove = theirs.get(cursor)
+  /** What the position on the board was worth to you, where the first pass read it. */
+  const standingCp = onLine ? (shownMove?.cpAfter ?? theirMove?.cpAfter ?? null) : null
 
   return (
     <>
@@ -845,6 +851,15 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
                   `, ${formatClock(remainingByPly.get(current.index) as number)} left`}
               </span>
             )}
+            <span className="ml-auto">
+              <PlayFromHere
+                userId={userId}
+                game={game}
+                line={boardLine}
+                cp={standingCp}
+                onPlayed={played => setGames(current => withTry(current ?? [], game.id, played))}
+              />
+            </span>
           </div>
         </div>
 

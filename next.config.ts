@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
   turbopack: {
     resolveAlias: {
       '@opentelemetry/api': '@opentelemetry/api/build/src/index.js',
+      // maia3-js asks for the full runtime; the plain WebAssembly build is half the size
+      'onnxruntime-web': 'onnxruntime-web/wasm',
     },
   },
 }

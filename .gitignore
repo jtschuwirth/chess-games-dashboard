@@ -44,6 +44,7 @@ yarn-error.log*
 # copied out of node_modules by scripts/copy-stockfish.js on postinstall
 /public/stockfish-19-lite-single.js
 /public/stockfish-19-lite-single.wasm
+/public/maia3_5m.onnx
 
 # typescript
 *.tsbuildinfo

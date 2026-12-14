@@ -130,6 +130,11 @@ export function legalMovesFrom(fen: string, square: string): Destination[] {
   }
 }
 
+/** How many moves the side to move has. None means the game is over here. */
+export function legalMoveCount(fen: string): number {
+  return new Chess(fen).moves().length
+}
+
 /** Whose turn it is. A board only lets you pick up a piece of the side to move. */
 export function sideToMove(fen: string): 'white' | 'black' {
   return fen.split(' ')[1] === 'b' ? 'black' : 'white'

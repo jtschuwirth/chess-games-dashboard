@@ -92,7 +92,9 @@ the patterns those studies are made of, and the model games showing them played.
    top; a board you can step through, the engine's marks on the move list,
    and your own root-cause analysis of the one to three moves that decided it. A second
    pass over the marked moves says what *kind* of mistake each was — a line missed, a
-   won game thrown, an edge mishandled — and any reading can be thrown out. Reached from any
+   won game thrown, an edge mishandled — and any reading can be thrown out. **Play from
+   here** takes the position on the board into a game against Maia, a bot that plays like a
+   person of the rating you pick, at the clock you pick. Reached from any
    row in the dashboard's game list, which carries the filters along so Back returns to the same
    slice and Next walks it. The Mistake database panel on the dashboard adds up the tags those
    reviews carry; clicking a tag filters the games down to it.
@@ -177,7 +179,8 @@ the patterns those studies are made of, and the model games showing them played.
    wrote down and the drill plays their reply and asks what you do about it, down the
    whole line you recorded. Once you have answered, the position can be **written up
    from here** — the same four questions, the tags, the line you would play — and
-   starred, which is the mark that fills `from my starred moves`. Two more sources come
+   starred, which is the mark that fills `from my starred moves`. Or played on against
+   Maia, with **Play from here**. Two more sources come
    off your coach's sheets rather than
    your games: `from my solved exercises`, once you have ticked them Solved, and `from my
    starred sheets`, the same thing narrowed to the sheets you starred — with what you
@@ -250,7 +253,8 @@ src/
 │                               # AnalysisSettingsPanel, VerdictPanel, ShapePanel, EvalGraph,
 │                               # GameShapePanel, ClockPanel, ThinkPanel, ConfigNotice,
 │                               # HomeNav, NavMenu, BackLink, ColorDot,
-│                               # PatternLineCard, RatingPanel, SignInButton, StepIcon
+│                               # PatternLineCard, RatingPanel, SignInButton, StepIcon,
+│                               # PlayFromHere, PracticeBoard, TryList
 ├── context/AuthContext.tsx     # onAuthStateChanged provider + useAuth()
 ├── lib/
 │   ├── firebase.ts             # app/auth/db singletons
@@ -290,6 +294,8 @@ src/
 │   ├── game-tree.ts            # a game's played moves, variations and proposals as one tree
 │   ├── draft.ts                # anything edited and not yet saved, kept on the device
 │   ├── pattern.ts              # thematic patterns: kinds, PGN parsing, tag plumbing
+│   ├── maia.ts                 # Maia-3, the human-like bot, in a worker of its own
+│   ├── practice.ts             # a game against Maia from a position: clocks, endings, tries
 │   ├── pattern-drill.ts        # the boundary drill: cards off 3a/3b, and when they come back
 │   ├── mistakes.ts             # marked moves as rows: the square, the piece, the heatmap
 │   ├── exercise.ts             # a coach's sheet: guides, exercises, how far through
@@ -1511,6 +1517,44 @@ src/
   **The presets became the last row of the same table.** They were a strip under it with
   their own heading, which is a second control shape for something that is exactly these
   rows set at once — so a press sets the draft like any other chip, and Apply deals it.
+
+- **Play from here: a position you had, played on against Maia.** Being told a position was
+  winning is not the same as winning it. `PlayFromHere` is one button in two places — on
+  the review board for whatever is on it, your own lines included, and on the drill card
+  once the answer is shown — and it needs a game behind it, so a coach's exercise has none.
+
+  **Maia-3, in the browser, and no search.** It is a network trained to play the move a
+  Lichess player of a given rating would, 600 to 2600, so it errs the way people do where a
+  weakened Stockfish errs at random. The 5M model is 22 MB, fetched on the first Start and
+  kept in Cache Storage under a versioned URL; a move takes about 30 ms, in
+  `maia.worker.ts`. `maia3-js` asks for the whole of `onnxruntime-web`, so the bundler is
+  pointed at its plain WebAssembly build. Moves are drawn from its distribution with the
+  bottom tenth cut off, so a second try is a different game. The model is AGPL-3.0, which is
+  fine while this repository is public and is the thing to look at if that changes.
+
+  **It takes the time a person would.** Answering at once would make its clock decoration,
+  so `thinkTime` spends a slice of what it has left, less where there are few moves to
+  choose from, and never over twelve seconds.
+
+  **It covers the page rather than being one.** A `<dialog>` the size of the window, so the
+  drill's deal and the review's board are where you left them. The position is kept as it
+  was when the button was pressed. Escape and a phone's back gesture do not close a game
+  being played; a reload does lose it, and the browser asks first.
+
+  **`lib/practice.ts` is the game and takes the time as an argument**: every function
+  returns a new game, and the screen says what happened and when. `checkFlag` runs before a
+  move is taken, so one made after the flag fell does not count.
+
+  **A try is not a game.** It starts half way through and is against a bot, so it is
+  `practice` on the game it came from, keyed by when it started — a map, so a `merge` write
+  adds one without reading the rest — and nothing that counts results can see it. Tries are
+  tied to a position by its FEN. A win with a move taken back says so.
+
+- **A tap picks a piece up, and the press had already done it.** The board selects on the
+  press, so a drag has something to carry, and the click that followed found the piece
+  selected and put it down: click-to-move did nothing on any board in the app and only
+  dragging worked. `wasUp` is whether it was already up when pressed, which is the only
+  case a click should put down.
 
 - **A board can be told it has no business with the engine.** The analysis setting is per
   device and deliberately global: turning it on over a drill leaves it on over a pattern's

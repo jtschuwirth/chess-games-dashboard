@@ -7,6 +7,7 @@ import Chip from '@/components/Chip'
 import DrillCardView from '@/components/DrillCard'
 import FilterPanel, { FilterFrame, FilterRow, LABEL, Segmented } from '@/components/FilterPanel'
 import MoveFilterRows from '@/components/MoveFilterRows'
+import PlayFromHere from '@/components/PlayFromHere'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import { terminateEngine } from '@/lib/engine'
 import { queueBusy } from '@/lib/analysis-queue'
@@ -31,6 +32,7 @@ import {
 } from '@/lib/mistakes'
 import { buildOpeningTree, findPath, flattenTree } from '@/lib/opening'
 import { patternTags } from '@/lib/pattern'
+import { withTry } from '@/lib/practice'
 import { arrivalCounts, positionKeyMap, scopeGames } from '@/lib/scope'
 import {
   DEFAULT_EXERCISE_FILTER,
@@ -338,6 +340,9 @@ function LearnBody({ userId }: { userId: string }) {
   const next = cards[index] ?? null
   // only the card on screen needs its position, so only its game is replayed
   const current = useMemo(() => next && dealCard(next, gameById.get(next.gameId)), [next, gameById])
+  /** The game the card came out of, which a coach's exercise has none of. */
+  const currentGame = next ? gameById.get(next.gameId) : undefined
+  const currentLine = useMemo(() => currentGame?.moves.slice(0, next?.ply) ?? [], [currentGame, next])
 
   /**
    * Everything a preset sets, in one press — see `DRILL_PRESETS`.
@@ -716,7 +721,7 @@ function LearnBody({ userId }: { userId: string }) {
           review={
             current.gameId in reviews
               ? reviews[current.gameId]
-              : (gameById.get(current.gameId)?.review ?? null)
+              : (currentGame?.review ?? null)
           }
           tagGroups={vocabulary}
           patternTags={patternTagList}
@@ -726,7 +731,20 @@ function LearnBody({ userId }: { userId: string }) {
             setStats(prev => ({ ...prev, [current.key]: stat }))
           }}
           onReviewed={next => setReviews(prev => ({ ...prev, [current.gameId]: next }))}
-          analysis={gameById.get(current.gameId)?.analysis}
+          analysis={currentGame?.analysis}
+          playFromHere={
+            currentGame && (
+              <PlayFromHere
+                userId={userId}
+                game={currentGame}
+                line={currentLine}
+                cp={current.cpBefore}
+                // a try changes nothing the deal is made from, so it can go into the games
+                onPlayed={played => setGames(list => withTry(list ?? [], currentGame.id, played))}
+                className="px-4 py-2 text-sm font-medium border border-zinc-700 text-zinc-200 rounded-lg hover:border-zinc-500 transition-colors"
+              />
+            )
+          }
           onNext={() => setIndex(value => value + 1)}
         />
       ) : cards.length === 0 ? (

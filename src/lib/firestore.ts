@@ -49,6 +49,7 @@ import type { Query, QuerySnapshot } from 'firebase/firestore'
 import type {
   DailyGame,
   DrillStat,
+  PracticeGame,
   ExerciseGuide,
   GameRecord,
   GameReview,
@@ -603,6 +604,19 @@ export async function saveDrillResult(
   await setDoc(
     doc(db, 'users', userId, 'games', gameId),
     { drills: { [String(ply)]: stat } },
+    { merge: true },
+  )
+}
+
+/** One game against Maia from a position of this one, merged in by when it started. */
+export async function savePracticeGame(
+  userId: string,
+  gameId: string,
+  played: PracticeGame,
+): Promise<void> {
+  await setDoc(
+    doc(db, 'users', userId, 'games', gameId),
+    { practice: { [String(played.at)]: played } },
     { merge: true },
   )
 }

@@ -101,6 +101,11 @@ export default function Board({
    */
   const dragged = useRef(false)
   /**
+   * Whether the piece was already picked up when it was pressed. The press selects it, so
+   * the click that follows cannot tell putting it down from having just picked it up.
+   */
+  const wasUp = useRef(false)
+  /**
    * Where the piece was picked up, in a ref rather than measured against the carried
    * state. Several pointer events can land in one React batch, and every handler in a
    * batch reads the same rendered snapshot — so comparing against the state would be
@@ -176,6 +181,7 @@ export default function Board({
     if (!box) return
 
     dragged.current = false
+    wasUp.current = selected === square
     grabbedAt.current = { x: event.clientX, y: event.clientY }
     setSelected(square)
     setCarrying({ from: square, piece, x: event.clientX, y: event.clientY, size: box.width / 8 })
@@ -225,7 +231,7 @@ export default function Board({
 
     if (selected) {
       if (square === selected) {
-        setSelected(null)
+        if (wasUp.current) setSelected(null)
         return
       }
       // a move if it can be one, otherwise treat it as picking up the piece there
