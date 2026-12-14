@@ -510,6 +510,14 @@ function activeFilters(
       clear: { endedIn: null },
     })
   }
+  if (filters.decidedIn) {
+    const phase = gamePhases().find(entry => entry.label === filters.decidedIn)
+    active.push({
+      key: 'decidedIn',
+      label: `decided in ${phase ? phase.name : filters.decidedIn}`,
+      clear: { decidedIn: null },
+    })
+  }
   if (filters.mistakes) {
     active.push({
       key: 'mistakes',
@@ -630,12 +638,13 @@ export default function FilterPanel({
   /** Which of the two panels is showing where there is room for one: the page's own first. */
   const [tab, setTab] = useState<'games' | 'extra'>('extra')
   const active = scope ? activeFilters(filters, allNodes, availableControls) : []
-  const { endedIn, shape, mistakes, reviewed, opening } = filters
+  const { endedIn, decidedIn, shape, mistakes, reviewed, opening } = filters
   const { source, timeControls, color, since, minRating, maxRating } = filters
   const unclassifiedView = opening === UNCLASSIFIED_OPENING
 
   const hiddenActive = [
     endedIn !== null,
+    decidedIn !== null,
     mistakes !== null,
     shape !== null,
     reviewed !== null,
@@ -878,11 +887,29 @@ export default function FilterPanel({
   const moreRows = (
     <MoreFilters id="filters-more" hint="Phase, engine, shape, review, rating" active={hiddenActive}>
         <>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <FilterRow label="Ended in">
               <select
                 value={endedIn ?? ''}
                 onChange={event => patch({ endedIn: event.target.value || null })}
+                className={`${SELECT} w-full`}
+              >
+                <option value="">Any phase</option>
+                {gamePhases().map(phase => (
+                  <option key={phase.label} value={phase.label}>
+                    {phase.name} ({phase.label})
+                  </option>
+                ))}
+              </select>
+            </FilterRow>
+
+            <FilterRow
+              label="Decided in"
+              title="Where the game was won, lost or levelled for good. Only analysed games have one"
+            >
+              <select
+                value={decidedIn ?? ''}
+                onChange={event => patch({ decidedIn: event.target.value || null })}
                 className={`${SELECT} w-full`}
               >
                 <option value="">Any phase</option>

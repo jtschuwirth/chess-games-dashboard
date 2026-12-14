@@ -44,6 +44,7 @@ import {
   writeFilters,
   type Filters,
 } from '@/lib/dashboard-filters'
+import { decidedByPhase } from '@/lib/shape'
 import { computeClockStats, computePhases, controlsByClass, timeControlsIn } from '@/lib/clocks'
 import {
   eloTally,
@@ -74,7 +75,7 @@ function DashboardBody({ userId }: { userId: string }) {
   const [refreshing, setRefreshing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
 
-  const { opening, endedIn, shape } = filters
+  const { opening, endedIn, decidedIn, shape } = filters
 
   /** Mirror the filters into the address bar so a reload — or a shared link — restores the view. */
   useEffect(() => {
@@ -201,6 +202,7 @@ function DashboardBody({ userId }: { userId: string }) {
   const split = useMemo(() => computeSplit(scoped), [scoped])
   const clock = useMemo(() => computeClockStats(scoped), [scoped])
   const phases = useMemo(() => computePhases(scoped), [scoped])
+  const decided = useMemo(() => decidedByPhase(scoped), [scoped])
 
   /** How each visible game got where it got, computed only for the rendered slice. */
   const routesByGame = useMemo(() => {
@@ -581,8 +583,12 @@ function DashboardBody({ userId }: { userId: string }) {
 
       <ThinkPanel
         phases={phases}
+        decided={decided}
+        totalGames={scoped.length}
         endedIn={endedIn}
-        onPickPhase={label => patch({ endedIn: endedIn === label ? null : label })}
+        decidedIn={decidedIn}
+        onPickEnded={label => patch({ endedIn: endedIn === label ? null : label })}
+        onPickDecided={label => patch({ decidedIn: decidedIn === label ? null : label })}
       />
 
       <Panel

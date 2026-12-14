@@ -75,7 +75,8 @@ the patterns those studies are made of, and the model games showing them played.
    Variation → with 4.Nf3`, where the arrow is a move order you did not play into — and
    with a line picked, the **Arrived** chips narrow to the games that played into it or
    the ones that transposed in. The "Ended in" dropdown scopes
-   to games that finished in one phase (`?phase=11-15`); clicking a phase's *ended* count sets the
+   to games that finished in one phase (`?phase=11-15`) and "Decided in" to games that turned for good
+   in one (`?decided=16-30`); clicking a phase's *ended* or *decided* count sets the
    same filter, the way clicking a variation row sets the opening. A game the engine has
    never seen carries a control to analyse it right there in the list; press it on several
    and they queue up rather than fighting each other for the one engine.
@@ -3190,6 +3191,20 @@ src/
   it, because "never had it in the opening" says the wrong thing and "shared in the
   endgame" says nothing. It reads as well as you have named your phases, which is the
   point of their being yours.
+
+- **The phase table answers which phase costs you games.** It is two splits of the same
+  slice side by side: won, drew and lost by the phase a game was **decided** in, and by the
+  phase it **ended** in. They are different questions, since most games lost in the duel
+  are played on into the endgame. Each count is the filter for itself (`decidedIn`,
+  `?decided=`), so the phase's name is no longer a button: it could only have meant one of
+  the two. The clock and engine columns came off; `computePhases` still works them out
+  because `/api/export` returns them.
+
+  `decidingPhaseOf` is the phrase on the game's own graph, so the two cannot disagree, and
+  only analysed games have one, which is why the heading counts them. **Where the board at
+  your last move was still sending the point elsewhere, the end decided it**: a won game
+  you flagged was not lost in the opening where you won it. `tellingOf` moves `settledIndex`
+  to the last point for those, so the sentence on the game changed with the table.
 
 - **The screens that explain a rule render the rule.** `AnalysisSettingsPanel` draws
   `TRANSITIONS` and `GameShapePanel` draws `GAME_NAMES` and `OFF_BOARD`, rather than

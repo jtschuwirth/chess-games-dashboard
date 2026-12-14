@@ -5,8 +5,9 @@ import { DEFAULT_FILTERS, readFilters, writeFilters, type Filters } from './dash
 import { normalizePlan, planBody } from './plan'
 import { withLine } from './review'
 import { DEFAULT_SETTINGS } from './settings'
+import { decidedByPhase, decidingPhaseOf } from './shape'
 import { parseUsername } from './providers/shared'
-import type { StudyPlan } from '@/types/chess'
+import type { GameRecord, StudyPlan } from '@/types/chess'
 
 /** The rules CLAUDE.md says have broken before, each pinned by one case. */
 
@@ -47,12 +48,48 @@ describe('dashboard filters in the address', () => {
       mistakes: 'blunder',
       reviewed: 'no',
       tag: 'hung a piece',
+      endedIn: '51+',
+      decidedIn: '16-30',
     }
     expect(roundTrip(filters)).toEqual(filters)
   })
 
   it('does not take a prototype key for a site', () => {
     expect(readFilters(new URLSearchParams('source=toString')).source).toBe('both')
+  })
+})
+
+describe('the phase that decided a game', () => {
+  /** Sixty moves of yours, level until `turn` and at `after` from that move on. */
+  const played = (result: string, turn: number, after: number) =>
+    ({
+      result,
+      color: 'white',
+      termination: 'resigned',
+      moves: Array(119).fill('e4'),
+      analysis: {
+        moves: Array.from({ length: 60 }, (_, index) => ({
+          ply: index * 2,
+          cpBefore: index + 1 > turn ? after : 0,
+          cpAfter: index + 1 >= turn ? after : 0,
+        })),
+      },
+    }) as unknown as GameRecord
+
+  it('is where the evaluation turned for good, not where the game ended', () => {
+    expect(decidingPhaseOf(played('loss', 20, -600))).toBe('16-30')
+    expect(decidingPhaseOf(played('win', 12, 600))).toBe('11-15')
+  })
+
+  it('is the end when the board was still sending the point elsewhere', () => {
+    expect(decidingPhaseOf(played('loss', 12, 600))).toBe('51+')
+  })
+
+  it('counts results by phase and leaves out games with no analysis', () => {
+    const unseen = { result: 'loss', moves: [] } as unknown as GameRecord
+    const counts = decidedByPhase([played('loss', 20, -600), played('win', 20, 600), unseen])
+    expect([...counts.keys()]).toEqual(['16-30'])
+    expect(counts.get('16-30')).toMatchObject({ total: 2, wins: 1, losses: 1 })
   })
 })
 

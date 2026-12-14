@@ -16,6 +16,7 @@ import { ACCURACY_CAP } from './accuracy'
 import { standingOf, type Standing } from './bands'
 import { gamePhases, type GamePhase } from './clocks'
 import { settings } from './settings'
+import { computeStats, type StatBlock } from './stats'
 import { endingOf, type Ending } from './termination'
 import type { GameRecord, GameResult } from '@/types/chess'
 
@@ -164,6 +165,22 @@ export function decidedIn(shape: GameShape, config = settings()): GamePhase | nu
 
   const move = Math.floor(shape.settledIndex / 2) + 1
   return gamePhases(config).find(phase => move >= phase.from && move <= phase.to) ?? null
+}
+
+/** The phase that decided a game, by its label. Null on a game the engine has not seen. */
+export function decidingPhaseOf(game: GameRecord, config = settings()): string | null {
+  const telling = tellingOf(game, config)
+  return telling ? (decidedIn(telling.shape, config)?.label ?? null) : null
+}
+
+/** Results of the games each phase decided, keyed by the phase's label. */
+export function decidedByPhase(games: GameRecord[], config = settings()): Map<string, StatBlock> {
+  const groups = new Map<string, GameRecord[]>()
+  for (const game of games) {
+    const label = decidingPhaseOf(game, config)
+    if (label) groups.set(label, [...(groups.get(label) ?? []), game])
+  }
+  return new Map([...groups].map(([label, group]) => [label, computeStats(group)]))
 }
 
 /**
@@ -479,8 +496,14 @@ export interface GameTelling {
 
 /** What kind of game this was. Null when the engine has not been over it. */
 export function tellingOf(game: GameRecord, config = settings()): GameTelling | null {
-  const shape = shapeOf(game, config)
-  if (!shape) return null
+  const measured = shapeOf(game, config)
+  if (!measured) return null
+
+  // a board still pointing elsewhere at your last move decided nothing: the end did
+  const shape =
+    boardSaid(measured, config) === game.result
+      ? measured
+      : { ...measured, settledAt: 1, settledIndex: measured.points.length - 1 }
 
   const arc = arcOf(shape, game.result, config)
   const texture = textureOf(shape)
