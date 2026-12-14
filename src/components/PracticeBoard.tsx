@@ -13,8 +13,10 @@ import { MAIA_MAX, MAIA_STEP, type Maia } from '@/lib/maia'
 import { moveNumberAt } from '@/lib/movetree'
 import {
   checkFlag,
+  claimWin,
   clockAt,
   makeMove,
+  matesLoneKing,
   priorFens,
   resign,
   startGame,
@@ -241,6 +243,20 @@ export default function PracticeBoard({
           </div>
         ) : (
           <div className="flex items-center gap-3">
+            {matesLoneKing(game.fen, color) && (
+              <Button
+                size="md"
+                disabled={maiaToMove}
+                title="Maia has only its king: count this as won without playing the mate out"
+                onClick={() => {
+                  const at = Date.now()
+                  setNow(at)
+                  setGame(current => claimWin(current, at))
+                }}
+              >
+                Claim win
+              </Button>
+            )}
             <button
               type="button"
               className={QUIET}

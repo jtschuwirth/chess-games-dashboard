@@ -145,6 +145,8 @@ export type PracticeEnding =
   | 'insufficient material'
   | 'resignation'
   | 'time'
+  /** You had a mate you know against a lone king, and did not play it out. */
+  | 'claim'
 
 /** Your record on one position in the drill. */
 export interface DrillStat {

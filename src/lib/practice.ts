@@ -120,6 +120,36 @@ export function resign(game: LiveGame, at: number): LiveGame {
   return { ...game, clocks: stopped(game, at), over: { result: 'loss', ending: 'resignation' } }
 }
 
+/**
+ * Whether what you have always mates a lone king: a queen, a rook, bishops on both colours,
+ * or a bishop and a knight. Pawns do not count, since one still has to promote.
+ */
+export function matesLoneKing(fen: string, color: Color): boolean {
+  const pieces = new Chess(fen).board().flat().filter(piece => piece !== null)
+  if (pieces.some(piece => piece.color !== color[0] && piece.type !== 'k')) return false
+
+  const mine = pieces.filter(piece => piece.color === color[0])
+  if (mine.some(piece => piece.type === 'q' || piece.type === 'r')) return true
+  const bishops = new Set(
+    mine
+      .filter(piece => piece.type === 'b')
+      .map(piece => (piece.square.charCodeAt(0) + Number(piece.square[1])) % 2),
+  )
+  return bishops.size === 2 || (bishops.size === 1 && mine.some(piece => piece.type === 'n'))
+}
+
+/**
+ * A win without playing the mate out. Only on your turn: on Maia's, the king might be about
+ * to take the piece you would mate with.
+ * shortcut: a king forking two minor pieces can still be claimed, check for it if it matters
+ */
+export function claimWin(game: LiveGame, at: number): LiveGame {
+  const current = checkFlag(game, at)
+  if (current.over || turnOf(current.fen) !== current.color) return current
+  if (!matesLoneKing(current.fen, current.color)) return current
+  return { ...current, clocks: stopped(current, at), over: { result: 'win', ending: 'claim' } }
+}
+
 /** How many half-moves taking back undoes: to your last turn, or none when there is none. */
 export function takeBackPlies(game: LiveGame): number {
   const plies = turnOf(game.fen) === game.color ? 2 : 1

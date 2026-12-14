@@ -1612,6 +1612,12 @@ src/
   returns a new game, and the screen says what happened and when. `checkFlag` runs before a
   move is taken, so one made after the flag fell does not count.
 
+  **Claim win ends a game you have already won.** Practising a Lucena meant playing out king
+  and rook against king every time. Once Maia has only its king and you have a queen, a
+  rook, bishops on both colours or a bishop and knight, the button counts it as a win, and
+  the try says `claim`. Only on your turn, since on Maia's the king may be about to take the
+  piece. A pawn does not count: promoting it can be the thing you are practising.
+
   **A try is not a game.** It starts half way through and is against a bot, so it is
   `practice` on the game it came from, keyed by when it started — a map, so a `merge` write
   adds one without reading the rest — and nothing that counts results can see it. Tries are

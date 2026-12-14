@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkFlag,
+  claimWin,
   clockAt,
   makeMove,
+  matesLoneKing,
   priorFens,
   resign,
   startGame,
@@ -43,6 +45,23 @@ describe('a practice game', () => {
     expect(go(startGame(ROOK_UP, 'black', '', 0), 'd1d8').over?.result).toBe('loss')
     const shuffle = ['g1f3', 'g8f6', 'f3g1', 'f6g8']
     expect(go(startGame(START_FEN, 'white', '', 0), ...shuffle, ...shuffle).over?.ending).toBe('repetition')
+  })
+
+  it('lets you claim a win only with enough to mate a lone king', () => {
+    const mates = (white: string) => matesLoneKing(`4k3/8/8/8/8/8/8/${white} w - - 0 1`, 'white')
+    expect(['Q3K3', 'R3K3', 'BB2K3', 'BN2K3'].map(mates)).toEqual([true, true, true, true])
+    // two knights, bishops on one colour, a lone minor piece, and a pawn still to promote
+    expect(['NN2K3', 'B1B1K3', 'B3K3', '4K3'].map(mates)).toEqual([false, false, false, false])
+    expect(matesLoneKing('4k3/8/8/8/8/8/P7/4K3 w - - 0 1', 'white')).toBe(false)
+    expect(matesLoneKing(ROOK_UP, 'white')).toBe(false)
+    expect(matesLoneKing('4k3/8/8/8/8/8/8/R3K3 w - - 0 1', 'black')).toBe(false)
+  })
+
+  it('claims on your own turn, and not after the flag fell', () => {
+    const rook = startGame('4k3/8/8/8/8/8/8/R3K3 w - - 0 1', 'white', '60+0', 0)
+    expect(claimWin(rook, 5_000)).toMatchObject({ over: { result: 'win', ending: 'claim' }, clocks: { white: 55 } })
+    expect(claimWin(rook, 60_000).over?.ending).toBe('time')
+    expect(claimWin(go(rook, 'a1a7'), 0).over).toBeNull()
   })
 
   it('takes back to your own turn, keeping the time spent', () => {
