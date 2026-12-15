@@ -146,7 +146,11 @@ export function EngineLines({
         {depth === 0 && <span className="text-zinc-600">reading…</span>}
       </div>
 
-      <div className="flex flex-col gap-0.5 mt-1">
+      {/* room for every line asked for, so a new search does not shrink the box and move the page */}
+      <div
+        className="flex flex-col gap-0.5 mt-1"
+        style={{ minHeight: `calc(${lines}rem + ${lines - 1} * 0.125rem)` }}
+      >
         {(candidates?.moves ?? []).slice(0, lines).map(move => (
           <p key={move.rank} className="flex gap-2 min-w-0">
             <span className="font-mono tabular-nums text-zinc-300 w-12 shrink-0 text-right">
