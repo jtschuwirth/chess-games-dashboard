@@ -48,7 +48,24 @@ export const TRACKED_POOLS: TrackedPool[] = [
     label: 'lichess classical',
     short: 'li classical',
   },
+  /*
+    Over the board, from the games you paste in. The rating is the one the PGN or the
+    game's Edit form gives you, which for a federation is the published list rather than
+    a figure that moves after every game — so this reads as a step at each new list.
+  */
+  {
+    id: 'upload:classical',
+    source: 'upload',
+    timeClass: 'classical',
+    label: 'OTB classical',
+    short: 'OTB',
+  },
 ]
+
+/** The pools a plan follows: the ones it names, in the app's order, or all of them. */
+export function poolsFollowed(ids: string[] | undefined): TrackedPool[] {
+  return ids ? TRACKED_POOLS.filter(pool => ids.includes(pool.id)) : TRACKED_POOLS
+}
 
 /** `{ '2026-10-04': { 'chesscom:rapid': 1624 } }` — only days that had a game. */
 export type RatingHistory = Record<string, Record<string, number>>
@@ -62,11 +79,12 @@ export interface RatingYear {
 /**
  * Which pool a game counts towards, or null when it counts towards none.
  *
- * Uploads are left out for the same reason they are left out of every split: a game you
- * brought in to study is not your record. Engine games never were.
+ * An uploaded game counts only as classical, which is the OTB pool — and a game with no
+ * clock reads as classical, which is what an over-the-board PGN usually is. Engine games
+ * never count.
  */
 function poolOf(game: GameRecord): TrackedPool | null {
-  if (game.opponentIsBot || game.source === 'upload' || game.userRating === null) return null
+  if (game.opponentIsBot || game.userRating == null) return null
   return (
     TRACKED_POOLS.find(
       pool => pool.source === game.source && pool.timeClass === game.timeClass,

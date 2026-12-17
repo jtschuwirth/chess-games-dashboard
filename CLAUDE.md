@@ -133,7 +133,10 @@ the patterns those studies are made of, and the model games showing them played.
    with the template's tasks as they stand, so a plan is built over the template rather
    than typed out eighty-four times. Count things off — three of five
    puzzles — mark one as **not done** when the evening disappeared, write a note on the
-   day, and see the games you played that day beside it. A
+   day, and see the games you played that day beside it. A task can carry a **score** —
+   how many right and wrong, which exercises, which went wrong — and the plan adds those
+   up per task and lists every wrong one, for the weeks that review them. The plan opens
+   on its **goals** and the **books** it works from. A
    task can be picked up by the grip beside it and dropped somewhere else: further up its
    own day, or onto another day entirely, including a folded one and one in another open
    week.
@@ -257,7 +260,7 @@ src/
 │                               # UploadPanel, AccuracyPanel, StatusTag, Section,
 │                               # PlanDayCard, PlanWeekCard, PlanTemplateCard,
 │                               # TemplateEditor,
-│                               # PlanForm, PlanRatings,
+│                               # PlanForm, PlanRatings, PlanBrief, PlanScores,
 │                               # MethodCard, MoveLogForm, DailyReviewPanel, CalcLines,
 │                               # AnalysisSettingsPanel, VerdictPanel, ShapePanel, EvalGraph,
 │                               # GameShapePanel, ClockPanel, ThinkPanel, ConfigNotice,
@@ -1615,9 +1618,6 @@ src/
   every time. Leela was asked for and is not here: there is no maintained browser build
   of lc0, and its networks are tens of megabytes on top.
 
-
-  **It covers the page rather than being one.** A `<dialog>` the size of the window, so the
-  drill's deal and the review's board are where you left them. The position is kept as it
   **The engine says when the game has changed hands, so a bot's gift is not technique.**
   The starting position is read once at `ENGINE_DEPTH`, and every position on your turn
   after that. `practiceVerdict` compares the bands: a winning or better start gone level
@@ -1631,6 +1631,9 @@ src/
   **It moves as soon as it has one.** It was made to wait as long as a person would, so
   that it could lose on time, and waiting for a move that is already decided is dull. The
   clock is there for yours.
+
+  **It covers the page rather than being one.** A `<dialog>` the size of the window, so the
+  drill's deal and the review's board are where you left them. The position is kept as it
   was when the button was pressed. Escape and a phone's back gesture do not close a game
   being played; a reload does lose it, and the browser asks first. **← Back** at the top
   always leaves, asking once mid-game, and a game left unfinished is not kept as a try.
@@ -3669,10 +3672,10 @@ src/
 
   So the filter is only the filter. Narrowing to Chess.com or Lichess is how your own
   record is read, and both exclude uploads by simply not being `upload` — the ordinary
-  meaning of the row rather than a special case inside it. The **rating history** still
-  leaves them out and should: a pool is `source + timeClass`, your rating *on a site*,
-  and an uploaded game has no rating in one. That is the same word asking a different
-  question, which is why it stays where it is rather than following the filter.
+  meaning of the row rather than a special case inside it. The **rating history** takes
+  uploads into one pool of their own, `upload:classical` (OTB classical), and nowhere
+  else: a pool is `source + timeClass`, and an over-the-board rating is the one place an
+  upload has one.
 
 - **Uploads are a section, not a box at the bottom of the profile.** Pasting a PGN lived
   among the linked accounts and the analysis settings — a page about who you are and how
@@ -4207,8 +4210,10 @@ src/
   reads as volatility that never happened, where a flat stretch is the truth.
 - **Three pools, named pairs, because a rating only means something against its own.** A site
   keeps one rating per time class, so `TRACKED_POOLS` holds `chesscom:rapid`, `chesscom:blitz` and
-  `lichess:classical` rather than one number. Uploads and engine games are left out, as everywhere
-  else.
+  `lichess:classical` rather than one number, plus `upload:classical` for your OTB rating,
+  read off the games you paste in (a game with no clock counts as classical). Engine games
+  are left out. A plan follows all of them unless `pools` on it names which; the chips on
+  its Rating panel set that, saved with the plan.
 - **A plan and each of its weeks are measured the same way, start against now.** The
   start is your close the day before the first day; the end stops at the stretch's own last
   day once that day is behind you, because a week that ran in March answers for March and
@@ -5117,6 +5122,15 @@ src/
   The per-game panel still carries its own, because that is the one you read while filing.
 
 ## Checking the app on a throwaway account
+**Signed-in checks run in Brave, through Claude in Chrome.** The desktop app's own
+browser pane is not signed in and cannot be, since a Google sign-in is the user's to do.
+The Brave window that the Claude in Chrome extension drives already holds the throwaway
+test account, so open `http://localhost:3000` there (`yarn dev`) to check any screen
+behind the sign-in. Before you write anything, confirm which account is signed in:
+read the `firebase:authUser:<apiKey>` entry in `firebaseLocalStorageDb` and match its
+key against `NEXT_PUBLIC_FIREBASE_API_KEY`, because two projects are signed in there.
+It should be the test account. If it is the real one, only read, never save.
+
 `scripts/dev-games.mjs` writes a sheet of games to paste into **Upload a game** on the
 profile page, for a fresh account with nothing in it. Every move is played through
 chess.js, so the file cannot hold an illegal one — which is the point of generating

@@ -458,15 +458,20 @@ export async function saveGames(userId: string, games: SyncedGame[]): Promise<Sa
     merging a stale close over a real one would quietly corrupt the series. Reading the
     games back is cache-first and the writes above went through that cache.
   */
+  await refreshRatingHistory(userId)
+
+  return { added, updated: changed.length - added.length, unchanged }
+}
+
+/** Rebuilds the stored rating history from every game, adding and never removing. */
+export async function refreshRatingHistory(userId: string): Promise<void> {
   try {
     const all = await getGames(userId)
     const stored = await getRatingHistory(userId)
     await saveRatingHistory(userId, mergeHistory(stored, closingRatings(all)), stored)
   } catch {
-    // a sync that stored its games has done its job; the history catches up next time
+    // the write that called this has done its job; the history catches up next time
   }
-
-  return { added, updated: changed.length - added.length, unchanged }
 }
 
 /**
@@ -505,6 +510,8 @@ export async function updateUpload(userId: string, gameId: string, patch: Upload
     round: round === null ? deleteField() : round,
     ratingChange: ratingChange === null ? deleteField() : ratingChange,
   })
+  // an upload's rating is the OTB pool's, so a corrected one has to reach the history
+  await refreshRatingHistory(userId)
 }
 
 export async function saveReview(

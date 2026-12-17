@@ -5,6 +5,8 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import { PlanRatings } from '@/components/PlanRatings'
+import PlanBrief from '@/components/PlanBrief'
+import PlanScores from '@/components/PlanScores'
 import type { DaySave } from '@/components/PlanDayCard'
 import PlanTemplateCard from '@/components/PlanTemplateCard'
 import PlanWeekCard from '@/components/PlanWeekCard'
@@ -33,7 +35,7 @@ import {
   weekProgress,
   type TaskAt,
 } from '@/lib/plan'
-import type { RatingHistory } from '@/lib/rating-history'
+import { closingRatings, mergeHistory, type RatingHistory } from '@/lib/rating-history'
 import { ghostTarget, useTaskDrag } from '@/lib/use-task-drag'
 import type { GameRecord, NewStudyPlan, OpeningLine, StudyPlan } from '@/types/chess'
 import Button from '@/components/Button'
@@ -146,7 +148,9 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
         setStored(body)
         setMissing(found === null)
         setGames(loadedGames)
-        setHistory(loadedHistory)
+        // the games on hand laid over what is stored, so a pool the stored history has
+        // not caught up on yet (OTB, before the next upload or sync) still reads
+        setHistory(mergeHistory(loadedHistory, closingRatings(loadedGames)))
         setError(null)
       })
       .catch(caught => {
@@ -421,7 +425,15 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
 
       {error && <p className="text-xs text-red-400">{error}</p>}
 
-      <PlanRatings plan={plan} history={history} />
+      <PlanBrief plan={plan} onChange={save} />
+
+      <PlanRatings
+        plan={plan}
+        history={history}
+        onPools={pools => save(current => ({ ...current, pools }))}
+      />
+
+      <PlanScores plan={plan} />
 
       {/*
         Above the weeks because it is what they are made of — the thing you set up once,

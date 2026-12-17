@@ -4,10 +4,12 @@ import type {
   GameRecord,
   NewStudyPlan,
   PlanDay,
+  PlanReference,
   PlanTask,
   PlanTemplateDay,
   PlanWeek,
   StudyPlan,
+  TaskScore,
 } from '@/types/chess'
 
 export {
@@ -59,6 +61,36 @@ export function withTaskNote(task: PlanTask, note: string): PlanTask {
 export function blankTask(task: PlanTask): PlanTask {
   const next = withTaskNote({ ...task, done: 0 }, '')
   delete next.missed
+  delete next.score
+  return next
+}
+
+/**
+ * A score on a task, set or removed — the `withTaskNote` rule for the score.
+ *
+ * Counts are whole and never negative, empty words are left out, and a score with
+ * nothing in it is deleted rather than stored. Putting a score in also counts the task
+ * along — twenty exercises scored is twenty done, up to the task's own target — and
+ * takes off a *not done*, since a score says it happened.
+ */
+export function withTaskScore(task: PlanTask, score: TaskScore | null): PlanTask {
+  const next = { ...task }
+  const count = (value: unknown) => Math.max(0, Math.round(Number(value) || 0))
+  const clean: TaskScore = { right: count(score?.right), wrong: count(score?.wrong) }
+  if (score?.which?.trim()) clean.which = score.which
+  if (score?.review?.trim()) clean.review = score.review
+
+  const attempted = clean.right + clean.wrong
+  if (attempted === 0 && !clean.which && !clean.review) {
+    delete next.score
+    return next
+  }
+
+  next.score = clean
+  if (attempted > 0) {
+    next.done = Math.max(next.done, Math.min(next.target, attempted))
+    delete next.missed
+  }
   return next
 }
 
@@ -95,7 +127,7 @@ function normalizeTask(raw: PlanTask): PlanTask {
   }
 
   const target = Math.max(1, Math.round(raw.target ?? 1))
-  return withMissed(
+  const task = withMissed(
     withTaskNote(
       {
         text: raw.text ?? '',
@@ -106,6 +138,33 @@ function normalizeTask(raw: PlanTask): PlanTask {
     ),
     raw.missed === true,
   )
+  if (!raw.score) return task
+  // written back as stored: the writer's counting-along is for an edit, not a read
+  const scored = withTaskScore(task, raw.score)
+  return { ...scored, done: task.done, ...(task.missed ? { missed: true } : {}) }
+}
+
+/** The plan's goals and references, empties dropped — absent rather than empty. */
+function withBrief(plan: StudyPlan): StudyPlan {
+  const next = { ...plan }
+  const goals = (plan.goals ?? []).filter(goal => typeof goal === 'string' && goal.trim())
+  const references = (plan.references ?? [])
+    .filter(ref => ref && typeof ref.title === 'string' && ref.title.trim())
+    .map(ref => {
+      const clean: PlanReference = { title: ref.title }
+      if (ref.url?.trim()) clean.url = ref.url
+      if (ref.note?.trim()) clean.note = ref.note
+      return clean
+    })
+  const pools = Array.isArray(plan.pools) ? plan.pools.filter(id => typeof id === 'string') : null
+
+  if (goals.length > 0) next.goals = goals
+  else delete next.goals
+  if (references.length > 0) next.references = references
+  else delete next.references
+  if (pools) next.pools = pools
+  else delete next.pools
+  return next
 }
 
 /**
@@ -176,7 +235,7 @@ export function normalizePlan(raw: StudyPlan): StudyPlan {
   if (template) next.template = template
   else delete next.template
 
-  return next
+  return withBrief(next)
 }
 
 /** The stored shape of a plan, without the document id Firestore keeps separately. */
@@ -190,6 +249,11 @@ export function planBody(plan: StudyPlan): NewStudyPlan {
 
   // set or left out, never assigned undefined — one of those rejects the whole document
   if (plan.template) body.template = plan.template
+  // the brief is edited as you type, so it is cleaned here rather than trusted
+  const brief = withBrief(plan)
+  if (brief.goals) body.goals = brief.goals
+  if (brief.references) body.references = brief.references
+  if (brief.pools) body.pools = brief.pools
   return body
 }
 
@@ -564,6 +628,48 @@ export function gamesOn(games: GameRecord[], ms: number): GameRecord[] {
 /** How many of a day's games you have taken apart, for the day's own heading. */
 export function reviewedCount(games: GameRecord[]): number {
   return games.filter(hasReview).length
+}
+
+/* -------------------------------------------------------------------- scores */
+
+export interface ScoreTotal {
+  /** The task as written on the first day that scored it. */
+  text: string
+  right: number
+  wrong: number
+  /** Every wrong list written, with the day it was written on. */
+  review: { at: number; which?: string; review: string }[]
+}
+
+/**
+ * The scores of a plan added up per task, matched by the task's words — which is how a
+ * template's "1001 exercises ×20" on forty days becomes one row. In the order first
+ * scored. Only days that are on the plan count; a day showing the template has none.
+ */
+export function scoreTotals(plan: Pick<StudyPlan, 'weeks' | 'startDate'>): ScoreTotal[] {
+  const totals = new Map<string, ScoreTotal>()
+
+  plan.weeks.forEach((week, weekIndex) => {
+    week.days.forEach((day, dayIndex) => {
+      for (const task of day.tasks) {
+        if (!task.score) continue
+        const key = task.text.trim().replace(/\s+/g, ' ').toLowerCase()
+        const total = totals.get(key) ?? { text: task.text.trim(), right: 0, wrong: 0, review: [] }
+        total.right += task.score.right
+        total.wrong += task.score.wrong
+        if (task.score.review?.trim()) {
+          total.review.push({
+            at: dayDate(plan, weekIndex, dayIndex),
+            ...(task.score.which?.trim() ? { which: task.score.which.trim() } : {}),
+            review: task.score.review.trim(),
+          })
+        }
+        totals.set(key, total)
+      }
+    })
+  })
+
+  return [...totals.values()]
 }
 
 /* ------------------------------------------------------------------ building */

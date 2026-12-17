@@ -822,6 +822,30 @@ export interface PlanTask {
    * Absent rather than false, the rule every optional field here follows.
    */
   missed?: boolean
+  /**
+   * How many came out right and wrong, and which ones — for a task that is a batch of
+   * exercises or a test. Structured rather than written into `note`, so a plan can add
+   * the scores up and list every wrong one for the review weeks. Absent until something
+   * is in it; it is this day's instance, so `blankTask` drops it like `done`.
+   */
+  score?: TaskScore
+}
+
+export interface TaskScore {
+  right: number
+  wrong: number
+  /** Which exercises these were, as you number them: `121-140`. */
+  which?: string
+  /** The ones that went wrong, to come back to: `124, 131`. */
+  review?: string
+}
+
+/** A book, course or page the plan works from. */
+export interface PlanReference {
+  title: string
+  url?: string
+  /** What it is for in this plan: `daily tactics`, `rook endings`. */
+  note?: string
 }
 
 /** A day of a study plan: what to do, how it went, and what you wrote up. */
@@ -890,6 +914,15 @@ export interface StudyPlan {
    * nothing is in it.
    */
   template?: PlanTemplateDay[]
+  /** What the plan is for, a line each. Absent when none. */
+  goals?: string[]
+  /** The books and courses it uses. Absent when none. */
+  references?: PlanReference[]
+  /**
+   * Which tracked rating pools this plan follows, by id. Absent means all of them, which
+   * is what every plan written before the choice existed shows.
+   */
+  pools?: string[]
   createdAt: number
   /**
    * When any device last saved it. Stamped by the write, not carried in `planBody`, so a

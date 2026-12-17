@@ -6,9 +6,11 @@ import {
   type PlanPosition,
   type RatingWindow,
 } from '@/lib/plan'
+import Chip from '@/components/Chip'
 import {
   TRACKED_POOLS,
   daysKnown,
+  poolsFollowed,
   ratingOn,
   type RatingHistory,
   type TrackedPool,
@@ -38,8 +40,8 @@ interface Row {
  * Each pool read at both ends of a window, or null when the history says nothing about
  * any of them — which is what keeps an empty table off the screen.
  */
-function readRows(history: RatingHistory, window: RatingWindow): Row[] | null {
-  const rows = TRACKED_POOLS.map(pool => {
+function readRows(history: RatingHistory, window: RatingWindow, pools: TrackedPool[]): Row[] | null {
+  const rows = pools.map(pool => {
     const start = ratingOn(history, pool.id, window.start)
     const end = ratingOn(history, pool.id, window.end)
 
@@ -98,15 +100,49 @@ function lastKnown(history: RatingHistory): string | undefined {
  * "Now" stops at the plan's own last day once that day is behind you — a plan that ran in
  * March answers for March, not for everything you have played since.
  */
-export function PlanRatings({ plan, history }: { plan: StudyPlan; history: RatingHistory }) {
+export function PlanRatings({
+  plan,
+  history,
+  onPools,
+}: {
+  plan: StudyPlan
+  history: RatingHistory
+  /** The pools this plan follows changed; saved with the rest of the plan. */
+  onPools: (pools: string[]) => void
+}) {
+  const followed = poolsFollowed(plan.pools)
   const window = planRatingWindow(plan, lastKnown(history))
-  const rows = window && readRows(history, window)
-  if (!window || !rows) return null
+  const rows = window && followed.length > 0 ? readRows(history, window, followed) : null
+
+  function toggle(id: string) {
+    const ids = followed.map(pool => pool.id)
+    onPools(ids.includes(id) ? ids.filter(entry => entry !== id) : [...ids, id])
+  }
 
   return (
     <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col gap-2">
-      <h3 className="text-xs uppercase tracking-wide text-zinc-500">Rating</h3>
-      <RatingTable rows={rows} over={window.over} />
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <h3 className="text-xs uppercase tracking-wide text-zinc-500">Rating</h3>
+        <div className="flex gap-1.5 flex-wrap" role="group" aria-label="Ratings this plan follows">
+          {TRACKED_POOLS.map(pool => (
+            <Chip
+              key={pool.id}
+              active={followed.some(entry => entry.id === pool.id)}
+              onClick={() => toggle(pool.id)}
+              title={`Follow ${pool.label} on this plan`}
+            >
+              {pool.short}
+            </Chip>
+          ))}
+        </div>
+      </div>
+      {window && rows ? (
+        <RatingTable rows={rows} over={window.over} />
+      ) : (
+        <p className="text-xs text-zinc-600">
+          {followed.length === 0 ? 'No rating followed.' : 'No ratings recorded for these yet.'}
+        </p>
+      )}
     </div>
   )
 }
@@ -136,7 +172,7 @@ export function WeekRatings({
   history: RatingHistory
 }) {
   const window = today && index > today.week ? null : weekRatingWindow(plan, index, lastKnown(history))
-  const rows = window && readRows(history, window)
+  const rows = window && readRows(history, window, poolsFollowed(plan.pools))
   if (!window || !rows) return null
 
   return (
