@@ -6,6 +6,9 @@
  * something.
  */
 
+import { ENGINE_DEPTH } from '@/lib/analysis'
+import { analyzePosition } from '@/lib/engine'
+
 /** Its whole range. The ratings are Lichess ones, which is what it was trained on. */
 export const MAIA_MIN = 600
 export const MAIA_MAX = 2600
@@ -73,4 +76,14 @@ export function startMaia(onProgress: (share: number) => void): {
       close: () => worker.terminate(),
     },
   }
+}
+
+/**
+ * Stockfish behind Maia's face, for a position you want punished rather than played like
+ * a person: full strength at `ENGINE_DEPTH`, the same search and cache every board uses.
+ * Nothing to close — the engine is shared, and the analysis queue may be using it.
+ */
+export const stockfishBot: Maia = {
+  move: ({ fen }) => analyzePosition(fen, ENGINE_DEPTH).then(reading => reading.bestMoveUci),
+  close: () => {},
 }

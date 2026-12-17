@@ -13,7 +13,7 @@ import { INPUT_SM } from '@/components/ui'
 import { STANDING_LABEL, standingOf } from '@/lib/bands'
 import { legalMoveCount, playLabel, playLine, sideToMove } from '@/lib/board'
 import { formatTimeControl, parseControlInput } from '@/lib/clocks'
-import { MAIA_MAX, MAIA_MIN, MAIA_STEP, startMaia, type Maia } from '@/lib/maia'
+import { MAIA_MAX, MAIA_MIN, MAIA_STEP, startMaia, stockfishBot, type Maia } from '@/lib/maia'
 import { START_FEN, moveNumberAt } from '@/lib/movetree'
 import { triesAt } from '@/lib/practice'
 import { formatEval } from '@/lib/review'
@@ -23,6 +23,17 @@ const CONTROLS = ['180+2', '300+3', '600+5', '900+10']
 const CUSTOM = 'custom'
 /** The last clock you picked, kept on the device. */
 const CONTROL_KEY = 'maia-control'
+
+/** The opponent you last picked, kept on the device. */
+const BOT_KEY = 'practice-bot'
+
+function storedBot(): string | null {
+  try {
+    return window.localStorage.getItem(BOT_KEY)
+  } catch {
+    return null
+  }
+}
 
 function storedControl(): string {
   try {
@@ -41,6 +52,7 @@ interface From {
 }
 
 interface Setup {
+  bot: 'maia' | 'stockfish'
   level: number
   control: string
   color: Color
@@ -106,6 +118,10 @@ export default function PlayFromHere({
 
   async function start(setup: Setup) {
     setError(null)
+    if (setup.bot === 'stockfish') {
+      setPlaying({ ...setup, maia: stockfishBot })
+      return
+    }
     setShare(0)
     const asked = ++waiting.current
     try {
@@ -216,6 +232,7 @@ function SetupForm({
     return last === '' || CONTROLS.includes(last) ? '' : formatTimeControl(last)
   })
   const [color, setColor] = useState<Color>(side)
+  const [bot, setBot] = useState<Setup['bot']>(() => (storedBot() === 'stockfish' ? 'stockfish' : 'maia'))
 
   const control = picked === CUSTOM ? parseControlInput(typed) : picked
   const tries = triesAt(practice, from.fen)
@@ -228,10 +245,11 @@ function SetupForm({
         if (control === null) return
         try {
           window.localStorage.setItem(CONTROL_KEY, control)
+          window.localStorage.setItem(BOT_KEY, bot)
         } catch {
           // a device that refuses storage starts from 10+5 next time
         }
-        onStart({ level, control, color })
+        onStart({ bot, level, control, color })
       }}
     >
       <div className="flex flex-col gap-0.5">
@@ -248,25 +266,43 @@ function SetupForm({
         </p>
       </div>
 
-      <label className="flex flex-col gap-1.5">
-        <span className="flex items-baseline justify-between">
-          <Caption>Maia&apos;s level</Caption>
-          <span className="text-sm font-semibold tabular-nums">{level}</span>
-        </span>
-        <input
-          type="range"
-          min={MAIA_MIN}
-          max={MAIA_MAX}
-          step={MAIA_STEP}
-          value={level}
-          onChange={event => setLevel(Number(event.target.value))}
-          className="w-full h-8 accent-emerald-400"
+      <div className="flex flex-col gap-1.5">
+        <Caption>Opponent</Caption>
+        <Segmented
+          label="Opponent"
+          value={bot}
+          onChange={setBot}
+          options={[
+            { value: 'maia', label: 'Maia' },
+            { value: 'stockfish', label: 'Stockfish' },
+          ]}
         />
-        <span className="text-xs text-zinc-600">
-          A Lichess rating.
-          {opponentRating !== null && ` Your opponent was ${opponentRating}.`}
-        </span>
-      </label>
+        {bot === 'stockfish' && (
+          <span className="text-xs text-zinc-600">Full strength: it plays the best move it finds.</span>
+        )}
+      </div>
+
+      {bot === 'maia' && (
+        <label className="flex flex-col gap-1.5">
+          <span className="flex items-baseline justify-between">
+            <Caption>Maia&apos;s level</Caption>
+            <span className="text-sm font-semibold tabular-nums">{level}</span>
+          </span>
+          <input
+            type="range"
+            min={MAIA_MIN}
+            max={MAIA_MAX}
+            step={MAIA_STEP}
+            value={level}
+            onChange={event => setLevel(Number(event.target.value))}
+            className="w-full h-8 accent-emerald-400"
+          />
+          <span className="text-xs text-zinc-600">
+            A Lichess rating.
+            {opponentRating !== null && ` Your opponent was ${opponentRating}.`}
+          </span>
+        </label>
+      )}
 
       <div className="flex flex-col gap-1.5">
         <Caption>Time</Caption>

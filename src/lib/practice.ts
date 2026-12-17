@@ -186,6 +186,11 @@ export function priorFens(before: string[], game: LiveGame): string[] {
   return fens.slice(-8, -1)
 }
 
+/** Who a try was against, as the screen names it. */
+export function botLabel(one: Pick<PracticeGame, 'level' | 'bot'>): string {
+  return one.bot === 'stockfish' ? 'Stockfish' : `Maia ${one.level}`
+}
+
 /** Your tries at one position, newest first. */
 export function triesAt(practice: Record<string, PracticeGame> | undefined, fen: string): PracticeGame[] {
   return Object.values(practice ?? {})

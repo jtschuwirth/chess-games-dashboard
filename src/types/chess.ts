@@ -126,8 +126,10 @@ export interface PracticeGame {
   /** The position it started from. What ties the tries at one position together. */
   fen: string
   color: Color
-  /** The rating Maia played at. */
+  /** The rating Maia played at; kept but meaningless against Stockfish. */
   level: number
+  /** Absent for Maia, which is every try written before there was a choice. */
+  bot?: 'stockfish'
   /** `600+5`, or empty when it was played without a clock. */
   control: string
   result: GameResult

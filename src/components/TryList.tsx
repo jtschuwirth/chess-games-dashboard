@@ -4,6 +4,7 @@ import { useState } from 'react'
 import ColorDot from '@/components/ColorDot'
 import MoveTreeBoard from '@/components/MoveTreeBoard'
 import { formatTimeControl } from '@/lib/clocks'
+import { botLabel } from '@/lib/practice'
 import { treeFromMoves, type MoveTree, type Path } from '@/lib/movetree'
 import type { GameResult, PracticeGame } from '@/types/chess'
 
@@ -40,7 +41,7 @@ export default function TryList({ tries }: { tries: PracticeGame[] }) {
               <span className={`w-9 font-medium ${TRY_RESULT[one.result].ink}`}>{TRY_RESULT[one.result].label}</span>
               <ColorDot color={one.color} />
               <span>
-                Maia {one.level} · {one.control ? formatTimeControl(one.control) : 'no clock'}
+                {botLabel(one)} · {one.control ? formatTimeControl(one.control) : 'no clock'}
               </span>
               <span className="text-zinc-600 ml-auto">
                 {one.ending}

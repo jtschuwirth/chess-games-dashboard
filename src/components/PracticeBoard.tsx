@@ -12,6 +12,7 @@ import { formatClock, formatTimeControl } from '@/lib/clocks'
 import { MAIA_MAX, MAIA_STEP, type Maia } from '@/lib/maia'
 import { moveNumberAt } from '@/lib/movetree'
 import {
+  botLabel,
   checkFlag,
   claimWin,
   clockAt,
@@ -51,7 +52,7 @@ export default function PracticeBoard({
   onLeave,
 }: {
   from: { fen: string; before: string[] }
-  setup: { level: number; control: string; color: Color }
+  setup: { bot: 'maia' | 'stockfish'; level: number; control: string; color: Color }
   maia: Maia
   tries: PracticeGame[]
   /** Called once, when the game ends. Rejects when it could not be kept. */
@@ -60,6 +61,8 @@ export default function PracticeBoard({
   onLeave: () => void
 }) {
   const { color, control, level } = setup
+  const stockfish = setup.bot === 'stockfish'
+  const name = botLabel({ level, bot: stockfish ? 'stockfish' : undefined })
   // the position's own numbering, which a pasted one brings with it
   const startPly = (moveNumberAt(from.fen, 0) - 1) * 2 + (sideToMove(from.fen) === 'black' ? 1 : 0)
   const [startedAt, setStartedAt] = useState(() => Date.now())
@@ -122,13 +125,14 @@ export default function PracticeBoard({
         fen: ended.startFen,
         color,
         level,
+        ...(stockfish ? { bot: 'stockfish' as const } : {}),
         control,
         result: ended.over!.result,
         ending: ended.over!.ending,
         ...(ended.tookBack ? { tookBack: true } : {}),
         moves: ended.sans,
       }).catch(caught => setError(errorText(caught, 'This game could not be saved.'))),
-    [onFinished, startedAt, color, level, control],
+    [onFinished, startedAt, color, level, stockfish, control],
   )
 
   useEffect(() => {
@@ -162,7 +166,7 @@ export default function PracticeBoard({
       <div className="flex items-center justify-between gap-3 h-9">
         <span className="flex items-center gap-2 text-sm font-medium">
           <ColorDot color={who} size="w-2.5 h-2.5" />
-          {who === color ? 'You' : `Maia ${level}`}
+          {who === color ? 'You' : name}
           {who !== color && moving && <span className="text-xs font-normal text-zinc-500">thinking…</span>}
         </span>
         {left !== null && (
@@ -186,7 +190,7 @@ export default function PracticeBoard({
   return (
     <dialog
       ref={dialog}
-      aria-label={`A game against Maia ${level}`}
+      aria-label={`A game against ${name}`}
       // Escape and a phone's back gesture leave a finished game, not one being played
       onCancel={event => {
         if (underway) event.preventDefault()
@@ -240,7 +244,7 @@ export default function PracticeBoard({
               <Button size="md" onClick={() => again(level)}>
                 Play again
               </Button>
-              {game.over.result === 'win' && level < MAIA_MAX && (
+              {game.over.result === 'win' && !stockfish && level < MAIA_MAX && (
                 <button type="button" className={QUIET} onClick={() => again(level + MAIA_STEP)}>
                   Try Maia {level + MAIA_STEP}
                 </button>

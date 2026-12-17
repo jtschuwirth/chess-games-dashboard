@@ -1611,6 +1611,13 @@ src/
   **It moves as soon as it has one.** It was made to wait as long as a person would, so
   that it could lose on time, and waiting for a move that is already decided is dull. The
   clock is there for yours.
+  **Stockfish is the other opponent, for being punished rather than played like a person.**
+  `stockfishBot` in `lib/maia.ts` wears Maia's interface over `analyzePosition` at
+  `ENGINE_DEPTH` — the shared engine, its queue and its cache — so a try against it is
+  the same game record with `bot: 'stockfish'`, and replaying a try is the same game
+  every time. Leela was asked for and is not here: there is no maintained browser build
+  of lc0, and its networks are tens of megabytes on top.
+
 
   **It covers the page rather than being one.** A `<dialog>` the size of the window, so the
   drill's deal and the review's board are where you left them. The position is kept as it
