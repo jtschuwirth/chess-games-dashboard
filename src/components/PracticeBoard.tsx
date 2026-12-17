@@ -195,9 +195,19 @@ export default function PracticeBoard({
       className="m-0 w-screen h-dvh max-w-none max-h-none bg-zinc-950 p-0 text-zinc-100 overflow-y-auto"
     >
       <div className="flex flex-col gap-2 px-2 py-3 mx-auto w-full sm:max-w-[max(18rem,min(40rem,calc(100dvh-15rem)))]">
-        <p className="text-xs text-zinc-500 px-1">
-          From move {moveNumberAt(from.fen, 0)} · {control ? formatTimeControl(control) : 'no clock'}
-        </p>
+        <div className="flex items-center gap-3 text-xs text-zinc-500 px-1">
+          {underway ? (
+            // leaving mid-game keeps nothing: only a finished game is a try
+            <ConfirmDelete label="← Back" ask="Leave? This game is not kept" onConfirm={onLeave} />
+          ) : (
+            <button type="button" onClick={onLeave} className="text-zinc-400 hover:text-zinc-100 transition-colors">
+              ← Back
+            </button>
+          )}
+          <span>
+            From move {moveNumberAt(from.fen, 0)} · {control ? formatTimeControl(control) : 'no clock'}
+          </span>
+        </div>
 
         {side(color === 'white' ? 'black' : 'white')}
         <Board

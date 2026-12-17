@@ -1615,7 +1615,8 @@ src/
   **It covers the page rather than being one.** A `<dialog>` the size of the window, so the
   drill's deal and the review's board are where you left them. The position is kept as it
   was when the button was pressed. Escape and a phone's back gesture do not close a game
-  being played; a reload does lose it, and the browser asks first.
+  being played; a reload does lose it, and the browser asks first. **← Back** at the top
+  always leaves, asking once mid-game, and a game left unfinished is not kept as a try.
 
   **`lib/practice.ts` is the game and takes the time as an argument**: every function
   returns a new game, and the screen says what happened and when. `checkFlag` runs before a
@@ -1630,7 +1631,9 @@ src/
   **A try is not a game.** It starts half way through and is against a bot, so it is
   `practice` on the game it came from, keyed by when it started — a map, so a `merge` write
   adds one without reading the rest — and nothing that counts results can see it. Tries are
-  tied to a position by its FEN. A win with a move taken back says so.
+  tied to a position by its FEN. A win with a move taken back says so. A try in the list
+  opens on a board under it, built from its stored `moves`, to step through with the
+  engine's gear; what is played on it there is scratch and kept nowhere.
 
 - **A tap picks a piece up, and the press had already done it.** The board selects on the
   press, so a drag has something to carry, and the click that followed found the piece
