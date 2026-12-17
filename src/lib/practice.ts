@@ -6,6 +6,7 @@
 import { Chess } from 'chess.js'
 import { parseTimeControl } from './clocks'
 import type { BoardMove } from '@/components/Board'
+import type { Standing } from '@/lib/bands'
 import type { Color, GameRecord, GameResult, PracticeEnding, PracticeGame } from '@/types/chess'
 
 export interface LiveGame {
@@ -148,6 +149,25 @@ export function claimWin(game: LiveGame, at: number): LiveGame {
   if (current.over || turnOf(current.fen) !== current.color) return current
   if (!matesLoneKing(current.fen, current.color)) return current
   return { ...current, clocks: stopped(current, at), over: { result: 'win', ending: 'claim' } }
+}
+
+/** A draw the engine has called, taken rather than played out. */
+export function claimDraw(game: LiveGame, at: number): LiveGame {
+  const current = checkFlag(game, at)
+  if (current.over) return current
+  return { ...current, clocks: stopped(current, at), over: { result: 'draw', ending: 'adjudication' } }
+}
+
+/**
+ * What the game has become against how it started, so a bot handing a result back is not
+ * mistaken for technique: a winning start now level or worse is a draw, any start not
+ * already lost now losing is a loss. Null while it is still what it was.
+ */
+export function practiceVerdict(start: Standing, now: Standing): 'draw' | 'loss' | null {
+  const lost = (band: Standing) => band === 'losing' || band === 'mate'
+  if (lost(now) && !lost(start)) return 'loss'
+  if ((start === 'winning' || start === 'better') && (now === 'level' || now === 'worse')) return 'draw'
+  return null
 }
 
 /** How many half-moves taking back undoes: to your last turn, or none when there is none. */

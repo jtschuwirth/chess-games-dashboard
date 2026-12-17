@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkFlag,
+  claimDraw,
   claimWin,
   clockAt,
   makeMove,
   matesLoneKing,
+  practiceVerdict,
   priorFens,
   resign,
   startGame,
@@ -82,5 +84,26 @@ describe('a practice game', () => {
     expect(prior).toHaveLength(3)
     expect(prior[0]).toBe('before')
     expect(prior).not.toContain(game.fen)
+  })
+})
+
+describe('practiceVerdict', () => {
+  it('calls a winning start gone level a draw, and anything gone losing a loss', () => {
+    expect(practiceVerdict('winning', 'level')).toBe('draw')
+    expect(practiceVerdict('better', 'worse')).toBe('draw')
+    expect(practiceVerdict('winning', 'losing')).toBe('loss')
+    expect(practiceVerdict('level', 'mate')).toBe('loss')
+  })
+  it('says nothing while the game is what it was', () => {
+    expect(practiceVerdict('winning', 'better')).toBeNull()
+    expect(practiceVerdict('level', 'worse')).toBeNull()
+    expect(practiceVerdict('losing', 'mate')).toBeNull()
+  })
+})
+
+describe('claimDraw', () => {
+  it('ends the game as a draw by adjudication', () => {
+    const over = claimDraw(startGame(ROOK_UP, 'white', '', 0), 1).over
+    expect(over).toEqual({ result: 'draw', ending: 'adjudication' })
   })
 })

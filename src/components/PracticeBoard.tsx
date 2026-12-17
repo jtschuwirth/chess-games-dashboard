@@ -7,17 +7,22 @@ import ColorDot from '@/components/ColorDot'
 import ConfirmDelete from '@/components/ConfirmDelete'
 import { errorText } from '@/components/PageShell'
 import TryList, { TRY_RESULT } from '@/components/TryList'
+import { ENGINE_DEPTH } from '@/lib/analysis'
+import { STANDING_LABEL, standingOf, type Standing } from '@/lib/bands'
 import { formatLine, sideToMove } from '@/lib/board'
 import { formatClock, formatTimeControl } from '@/lib/clocks'
+import { analyzePosition, search } from '@/lib/engine'
 import { MAIA_MAX, MAIA_STEP, type Maia } from '@/lib/maia'
 import { moveNumberAt } from '@/lib/movetree'
 import {
   botLabel,
   checkFlag,
+  claimDraw,
   claimWin,
   clockAt,
   makeMove,
   matesLoneKing,
+  practiceVerdict,
   priorFens,
   resign,
   startGame,
@@ -25,6 +30,7 @@ import {
   takeBackPlies,
   type LiveGame,
 } from '@/lib/practice'
+import { formatEval } from '@/lib/review'
 import type { Color, PracticeGame } from '@/types/chess'
 
 const QUIET =
@@ -39,8 +45,9 @@ function clockText(seconds: number): string {
 }
 
 /**
- * One game against Maia, over the whole page. No engine is anywhere near it: the board
- * is the plain one, so the gear every reading board carries is not here to be pressed.
+ * One game against Maia, over the whole page. The board is the plain one, with no gear and
+ * no lines: the engine only reads behind it, to say when the game has stopped being what it
+ * was — a win turned to a draw, anything turned to a loss — and offer to end it there.
  */
 export default function PracticeBoard({
   from,
@@ -117,6 +124,47 @@ export default function PracticeBoard({
       dropped = true
     }
   }, [maiaToMove, game, from.before, level, maia, asks])
+
+  /** Where you stood at the start, at depth: what a verdict is measured against. */
+  const [start, setStart] = useState<{ fen: string; band: Standing } | null>(null)
+  useEffect(() => {
+    let live = true
+    analyzePosition(from.fen, ENGINE_DEPTH)
+      .then(reading => {
+        const yours = sideToMove(from.fen) === color ? reading.cp : -reading.cp
+        if (live) setStart({ fen: from.fen, band: standingOf(yours) })
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [from.fen, color])
+  const startBand = start?.fen === from.fen ? start.band : null
+
+  /**
+   * The engine's word once the game has stopped being what it was. Read on your turn, after
+   * their reply, at full depth so a passing spike in a sharp line does not trip it; kept,
+   * the worse of what it has said, until the game is started again.
+   */
+  const [verdict, setVerdict] = useState<{ at: number; kind: 'draw' | 'loss'; cp: number } | null>(null)
+  const called = verdict?.at === startedAt ? verdict : null
+  useEffect(() => {
+    if (game.over || !startBand || game.sans.length === 0 || sideToMove(game.fen) !== color) return
+    const job = search(game.fen, ENGINE_DEPTH)
+    job.promise
+      .then(found => {
+        const cp = found.moves[0].cp
+        const kind = practiceVerdict(startBand, standingOf(cp))
+        if (!kind) return
+        setVerdict(current =>
+          current?.at === startedAt && (current.kind === 'loss' || kind === 'draw')
+            ? current
+            : { at: startedAt, kind, cp },
+        )
+      })
+      .catch(() => {})
+    return () => job.cancel()
+  }, [game.fen, game.over, game.sans.length, startBand, color, startedAt])
 
   const keep = useCallback(
     (ended: LiveGame) =>
@@ -256,6 +304,27 @@ export default function PracticeBoard({
             {tries.length > 0 && <TryList tries={tries} />}
           </div>
         ) : (
+          <>
+          {called && startBand && (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+              <p className="text-amber-200">
+                {called.kind === 'draw' ? 'This is a draw now' : 'This is lost now'}{' '}
+                <span className="font-mono text-amber-300/80">({formatEval(called.cp, color)})</span>
+                <span className="text-amber-200/70"> — you started {STANDING_LABEL[startBand]}.</span>
+              </p>
+              <button
+                type="button"
+                className={QUIET}
+                onClick={() => {
+                  const at = Date.now()
+                  setNow(at)
+                  setGame(current => (called.kind === 'draw' ? claimDraw(current, at) : resign(current, at)))
+                }}
+              >
+                {called.kind === 'draw' ? 'Claim draw' : 'Resign'}
+              </button>
+            </div>
+          )}
           <div className="flex items-center gap-3">
             {matesLoneKing(game.fen, color) && (
               <Button
@@ -300,6 +369,7 @@ export default function PracticeBoard({
               </button>
             )}
           </div>
+          </>
         )}
 
         {error && (

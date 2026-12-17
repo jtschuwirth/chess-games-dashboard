@@ -1608,9 +1608,6 @@ src/
   bottom tenth cut off, so a second try is a different game. The model is AGPL-3.0, which is
   fine while this repository is public and is the thing to look at if that changes.
 
-  **It moves as soon as it has one.** It was made to wait as long as a person would, so
-  that it could lose on time, and waiting for a move that is already decided is dull. The
-  clock is there for yours.
   **Stockfish is the other opponent, for being punished rather than played like a person.**
   `stockfishBot` in `lib/maia.ts` wears Maia's interface over `analyzePosition` at
   `ENGINE_DEPTH` — the shared engine, its queue and its cache — so a try against it is
@@ -1621,6 +1618,19 @@ src/
 
   **It covers the page rather than being one.** A `<dialog>` the size of the window, so the
   drill's deal and the review's board are where you left them. The position is kept as it
+  **The engine says when the game has changed hands, so a bot's gift is not technique.**
+  The starting position is read once at `ENGINE_DEPTH`, and every position on your turn
+  after that. `practiceVerdict` compares the bands: a winning or better start gone level
+  or worse is a **draw**, any start not already lost gone losing is a **loss**. It only
+  alerts — an amber line with **Claim draw** (`adjudication`) or **Resign** — and the game
+  goes on if you ignore it. Full depth is the guard against a spike in a sharp line; the
+  alert keeps the worse of what it has said until the game is started again, so a bot
+  handing the position back does not take it away. Read on your turn rather than after
+  your move, so it never queues behind Stockfish's own search of the same position.
+
+  **It moves as soon as it has one.** It was made to wait as long as a person would, so
+  that it could lose on time, and waiting for a move that is already decided is dull. The
+  clock is there for yours.
   was when the button was pressed. Escape and a phone's back gesture do not close a game
   being played; a reload does lose it, and the browser asks first. **← Back** at the top
   always leaves, asking once mid-game, and a game left unfinished is not kept as a try.

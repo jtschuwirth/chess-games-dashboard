@@ -149,6 +149,8 @@ export type PracticeEnding =
   | 'time'
   /** You had a mate you know against a lone king, and did not play it out. */
   | 'claim'
+  /** The engine said a winning start had become a draw, and you took it. */
+  | 'adjudication'
 
 /** Your record on one position in the drill. */
 export interface DrillStat {
