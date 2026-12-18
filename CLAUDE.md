@@ -4452,6 +4452,23 @@ src/
   inheriting the moment the last task goes, and what keeps `planBody` from writing seven
   empty entries.
 
+- **A plan can have more than one kind of week, and can be read in sprints.** A plan
+  run as sprints — three normal weeks and a review week — had to write every day of each
+  review week by hand, and nothing on the page told the two kinds apart. So
+  `weekTemplates` holds other named templates, each with a colour off the study tags'
+  palette, and a week names the one it follows in `template`; absent is the plan's own
+  `template`, now labelled **Normal week**. `templateFor(plan, day, week)` is the one
+  lookup, so a day, a drag and the inheriting rule all read the week's own kind. A kind
+  that is removed leaves its weeks naming it, and `weekTemplateOf` reads them as normal
+  weeks — removing one costs no write to the weeks.
+
+  `sprintWeeks` groups the weeks under **Sprint N** headings with the sprint's dates and
+  progress; it is a number and not a list, because a sprint here is a fixed length and a
+  list would be a second description of where weeks sit. The kinds and the sprint length
+  are written with the template card's Save, `planWithTemplate`; which kind a week
+  follows is a change to the plan's shape and goes with Save changes. A week's kind is
+  drawn as a colour bar on its edge and a picker beside its dates.
+
 - **Firestore refuses an array directly inside an array, and this shipped as one.** The
   template was `PlanTask[][]`, the obvious shape and an unstorable one: the first save
   that carried a template failed with *"Nested arrays are not supported"* and took the

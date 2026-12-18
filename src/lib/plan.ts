@@ -8,6 +8,7 @@ import type {
   PlanTask,
   PlanTemplateDay,
   PlanWeek,
+  PlanWeekTemplate,
   StudyPlan,
   TaskScore,
 } from '@/types/chess'
@@ -228,12 +229,32 @@ export function normalizePlan(raw: StudyPlan): StudyPlan {
         note: day.note ?? '',
         tasks: (day.tasks ?? []).map(normalizeTask),
       })),
+      ...(typeof week.template === 'string' && week.template ? { template: week.template } : {}),
     })),
   }
 
   // absent rather than seven empty lists, so `planBody` has nothing to write
   if (template) next.template = template
   else delete next.template
+
+  const weekTemplates = (Array.isArray(raw.weekTemplates) ? raw.weekTemplates : [])
+    .filter(entry => entry && typeof entry.id === 'string' && entry.id)
+    .map(entry => {
+      const clean: PlanWeekTemplate = {
+        id: entry.id,
+        name: typeof entry.name === 'string' ? entry.name : '',
+        // an empty one is kept: it is a kind of week you named before filling it
+        days: normalizeTemplate(entry.days) ?? emptyTemplateDays(),
+      }
+      if (typeof entry.color === 'string' && entry.color) clean.color = entry.color
+      return clean
+    })
+  if (weekTemplates.length > 0) next.weekTemplates = weekTemplates
+  else delete next.weekTemplates
+
+  const sprint = Math.round(Number(raw.sprintWeeks))
+  if (sprint >= 2 && sprint <= MAX_SPRINT_WEEKS) next.sprintWeeks = sprint
+  else delete next.sprintWeeks
 
   return withBrief(next)
 }
@@ -249,6 +270,8 @@ export function planBody(plan: StudyPlan): NewStudyPlan {
 
   // set or left out, never assigned undefined — one of those rejects the whole document
   if (plan.template) body.template = plan.template
+  if (plan.weekTemplates?.length) body.weekTemplates = plan.weekTemplates
+  if (plan.sprintWeeks) body.sprintWeeks = plan.sprintWeeks
   // the brief is edited as you type, so it is cleaned here rather than trusted
   const brief = withBrief(plan)
   if (brief.goals) body.goals = brief.goals
@@ -383,12 +406,14 @@ export interface Progress {
 /* ------------------------------------------------------------- the template */
 
 /** Whether the template differs from the copy Firestore has. */
-export function templateChanged(
-  a: StudyPlan['template'],
-  b: StudyPlan['template'],
-): boolean {
-  return JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)
+export function templateChanged(a: TemplateFields, b: TemplateFields): boolean {
+  const of = (plan: TemplateFields) =>
+    JSON.stringify([plan.template ?? null, plan.weekTemplates ?? null, plan.sprintWeeks ?? null])
+  return of(a) !== of(b)
 }
+
+/** What the template card writes: the plan's own week, the other kinds, and the sprint length. */
+type TemplateFields = Pick<StudyPlan, 'template' | 'weekTemplates' | 'sprintWeeks'>
 
 /**
  * The stored plan with the template replaced, for saving that and nothing else.
@@ -399,13 +424,14 @@ export function templateChanged(
  * set up before there is anything to tick, so being made to commit a half-written week
  * of days to keep it is exactly the wrong unit.
  */
-export function planWithTemplate(
-  stored: NewStudyPlan,
-  template: StudyPlan['template'],
-): NewStudyPlan {
+export function planWithTemplate(stored: NewStudyPlan, plan: TemplateFields): NewStudyPlan {
   const next: NewStudyPlan = { ...stored }
-  if (template) next.template = template
+  if (plan.template) next.template = plan.template
   else delete next.template
+  if (plan.weekTemplates?.length) next.weekTemplates = plan.weekTemplates
+  else delete next.weekTemplates
+  if (plan.sprintWeeks) next.sprintWeeks = plan.sprintWeeks
+  else delete next.sprintWeeks
   return next
 }
 
@@ -480,12 +506,40 @@ export function templateFromJson(text: string): { template: PlanTemplateDay[] | 
   return { template: days.some(day => day.tasks.length > 0) ? days : null }
 }
 
-/** What the template asks for at this position in a week, which may be nothing. */
+/**
+ * What the template asks for at this position in a week, which may be nothing — the
+ * week's own kind when it follows one, the plan's template otherwise. Without a week it
+ * is the plan's template.
+ */
 export function templateFor(
-  plan: Pick<StudyPlan, 'template'>,
+  plan: Pick<StudyPlan, 'template' | 'weekTemplates' | 'weeks'>,
   dayIndex: number,
+  weekIndex?: number,
 ): PlanTask[] {
-  return plan.template?.[dayIndex]?.tasks ?? []
+  const kind = weekIndex === undefined ? null : weekTemplateOf(plan, weekIndex)
+  return (kind ? kind.days : plan.template)?.[dayIndex]?.tasks ?? []
+}
+
+/** The kind of week a week follows, or null for the plan's own template — or one since deleted. */
+export function weekTemplateOf(
+  plan: Pick<StudyPlan, 'weekTemplates' | 'weeks'>,
+  weekIndex: number,
+): PlanWeekTemplate | null {
+  const id = plan.weeks[weekIndex]?.template
+  return (id && plan.weekTemplates?.find(kind => kind.id === id)) || null
+}
+
+/** Seven empty days, for a kind of week named before it is filled in. */
+export function emptyTemplateDays(): PlanTemplateDay[] {
+  return Array.from({ length: DAYS_PER_WEEK }, () => ({ tasks: [] }))
+}
+
+/** The longest sprint a plan can be split into, in weeks. */
+export const MAX_SPRINT_WEEKS = 8
+
+/** Which sprint a week is in, counting from 0, or null when the plan is not in sprints. */
+export function sprintOf(plan: Pick<StudyPlan, 'sprintWeeks'>, weekIndex: number): number | null {
+  return plan.sprintWeeks ? Math.floor(weekIndex / plan.sprintWeeks) : null
 }
 
 /**
@@ -816,11 +870,11 @@ export function moveTask(plan: StudyPlan, from: TaskAt, to: TaskAt): StudyPlan {
   */
   const source = resolveDay(
     plan.weeks[from.week]?.days[from.day] ?? { tasks: [], note: '' },
-    templateFor(plan, from.day),
+    templateFor(plan, from.day, from.week),
   )
   const target = resolveDay(
     plan.weeks[to.week]?.days[to.day] ?? { tasks: [], note: '' },
-    templateFor(plan, to.day),
+    templateFor(plan, to.day, to.week),
   )
 
   const task = source.tasks[from.index]

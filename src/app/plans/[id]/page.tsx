@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
@@ -19,6 +19,7 @@ import { ratingChanges } from '@/lib/rating-change'
 import { clearDraft, planChanged, readDraft, writeDraft } from '@/lib/plan-draft'
 import {
   buildWeek,
+  dayDate,
   dayChanged,
   MAX_PLAN_WEEKS,
   moveTask,
@@ -35,6 +36,7 @@ import {
   weekProgress,
   type TaskAt,
 } from '@/lib/plan'
+import { formatDay } from '@/lib/days'
 import { closingRatings, mergeHistory, type RatingHistory } from '@/lib/rating-history'
 import { ghostTarget, useTaskDrag } from '@/lib/use-task-drag'
 import type { GameRecord, NewStudyPlan, OpeningLine, StudyPlan } from '@/types/chess'
@@ -275,7 +277,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
   async function saveTemplate() {
     if (!plan || !stored || saving) return
 
-    const body = planWithTemplate(stored, plan.template)
+    const body = planWithTemplate(stored, plan)
     setSaving('template')
     setError(null)
     try {
@@ -441,7 +443,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
       */}
       <PlanTemplateCard
         plan={plan}
-        unsaved={stored !== null && templateChanged(plan.template, stored.template)}
+        unsaved={stored !== null && templateChanged(plan, stored)}
         saving={saving === 'template'}
         justSaved={savedDay === 'template'}
         onSave={saveTemplate}
@@ -450,6 +452,10 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
 
       <div className="flex flex-col gap-2">
         {plan.weeks.map((week, index) => (
+          <Fragment key={index}>
+          {plan.sprintWeeks && index % plan.sprintWeeks === 0 && (
+            <SprintHeading plan={plan} sprint={index / plan.sprintWeeks} />
+          )}
           <PlanWeekCard
             key={index}
             plan={plan}
@@ -474,6 +480,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
               }))
             }
           />
+          </Fragment>
         ))}
       </div>
 
@@ -516,5 +523,28 @@ export default function PlanPage() {
     <PageShell title="Study plan" tab="Plan" wide>
       {user => <PlanBody key={params.id} userId={user.uid} planId={params.id} />}
     </PageShell>
+  )
+}
+
+/** A sprint's name, its dates and how much of it is done, above its weeks. */
+function SprintHeading({ plan, sprint }: { plan: StudyPlan; sprint: number }) {
+  const size = plan.sprintWeeks ?? 1
+  const first = sprint * size
+  const last = Math.min(plan.weeks.length, first + size) - 1
+  const { done, total } = plan.weeks
+    .slice(first, last + 1)
+    .map(weekProgress)
+    .reduce((sum, week) => ({ done: sum.done + week.done, total: sum.total + week.total }), { done: 0, total: 0 })
+
+  return (
+    <div className={`flex items-baseline gap-3 px-1 ${sprint > 0 ? 'mt-4' : ''}`}>
+      <h3 className="text-sm font-semibold text-zinc-200">Sprint {sprint + 1}</h3>
+      <span className="text-xs text-zinc-500">
+        {formatDay(dayDate(plan, first, 0))} – {formatDay(dayDate(plan, last, 6))}
+      </span>
+      <span className="ml-auto text-xs font-mono text-zinc-600 tabular-nums">
+        {done}/{total}
+      </span>
+    </div>
   )
 }

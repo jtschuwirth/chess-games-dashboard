@@ -855,6 +855,16 @@ export interface PlanDay {
   note: string
 }
 
+/** A second kind of week: its own name, a colour to tell its weeks apart, and its seven days. */
+export interface PlanWeekTemplate {
+  /** Minted once; a week names it, so renaming the template keeps its weeks. */
+  id: string
+  name: string
+  /** One of `STUDY_TAG_COLORS`; grey when absent. */
+  color?: string
+  days: PlanTemplateDay[]
+}
+
 /** One day of the template: what that position in a week asks for. */
 export interface PlanTemplateDay {
   tasks: PlanTask[]
@@ -864,6 +874,8 @@ export interface PlanTemplateDay {
 export interface PlanWeek {
   name: string
   days: PlanDay[]
+  /** The id of the `weekTemplates` entry its days are shown through; absent is the plan's own `template`. */
+  template?: string
   /**
    * Your rating going into this week, keyed by tracked pool (`chesscom:rapid`).
    *
@@ -914,6 +926,13 @@ export interface StudyPlan {
    * nothing is in it.
    */
   template?: PlanTemplateDay[]
+  /**
+   * Other kinds of week — a review week, a tournament week — each a named template a week
+   * can follow instead of `template`. Absent when there are none.
+   */
+  weekTemplates?: PlanWeekTemplate[]
+  /** Weeks per sprint, so the weeks read in groups. Absent when the plan is not in sprints. */
+  sprintWeeks?: number
   /** What the plan is for, a line each. Absent when none. */
   goals?: string[]
   /** The books and courses it uses. Absent when none. */

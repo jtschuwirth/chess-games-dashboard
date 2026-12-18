@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import PlanDayCard, { type DaySave } from '@/components/PlanDayCard'
 import { WeekRatings } from '@/components/PlanRatings'
-import { dayDate, inheritsTemplate, resolveDay, templateFor, weekLabel, weekProgress, weekRange, type PlanPosition } from '@/lib/plan'
+import { dayDate, inheritsTemplate, resolveDay, templateFor, weekLabel, weekProgress, weekRange, weekTemplateOf, type PlanPosition } from '@/lib/plan'
+import { STUDY_TAG_PILL, STUDY_TAG_SWATCH, type StudyTagColor } from '@/lib/study-tags'
 import type { RatingHistory } from '@/lib/rating-history'
 import type { TaskDragController } from '@/lib/use-task-drag'
 import type { GameRecord, PlanWeek, StudyPlan } from '@/types/chess'
@@ -56,10 +57,15 @@ export default function PlanWeekCard({
   const week = plan.weeks[index]
   const { done, total } = weekProgress(week)
   const label = weekLabel(week, index)
+  const kind = weekTemplateOf(plan, index)
+  const color = (kind?.color && kind.color in STUDY_TAG_SWATCH ? kind.color : 'zinc') as StudyTagColor
+  const kinds = plan.weekTemplates ?? []
 
   return (
-    <section className="border border-zinc-800 rounded-xl bg-zinc-950/40">
-      <div className="flex items-center gap-3 px-4 py-3">
+    <section className="relative border border-zinc-800 rounded-xl bg-zinc-950/40 overflow-hidden">
+      {/* the kind of week, at the edge where a column of weeks is scanned */}
+      {kind && <span aria-hidden className={`absolute left-0 inset-y-0 w-1 ${STUDY_TAG_SWATCH[color]}`} />}
+      <div className="flex items-center gap-3 px-4 py-3 flex-wrap">
         <button
           type="button"
           onClick={() => setOpen(!open)}
@@ -80,6 +86,33 @@ export default function PlanWeekCard({
         />
 
         <span className="text-xs text-zinc-500 shrink-0">{weekRange(plan, index)}</span>
+
+        {kinds.length > 0 && (
+          <select
+            value={kind?.id ?? ''}
+            onChange={event => {
+              const id = event.target.value
+              onChange(current => {
+                const next = { ...current }
+                if (id) next.template = id
+                else delete next.template
+                return next
+              })
+            }}
+            aria-label={`Which template ${label} follows`}
+            title="Which template this week's days are shown through"
+            className={`text-xs rounded-md border px-1.5 h-6 outline-none shrink-0 ${
+              kind ? STUDY_TAG_PILL[color] : 'border-zinc-800 bg-zinc-950 text-zinc-500'
+            }`}
+          >
+            <option value="">Normal week</option>
+            {kinds.map(entry => (
+              <option key={entry.id} value={entry.id}>
+                {entry.name.trim() || 'unnamed'}
+              </option>
+            ))}
+          </select>
+        )}
 
         <span className="ml-auto flex items-center gap-3 shrink-0">
           <span className="w-20 h-1.5 bg-zinc-800 rounded-full overflow-hidden hidden sm:block">
@@ -114,7 +147,7 @@ export default function PlanWeekCard({
               is applied to that same resolved day — so the first thing said about a
               Monday writes the Monday, and nothing else needed a materialise step.
             */
-            const template = templateFor(plan, dayIndex)
+            const template = templateFor(plan, dayIndex, index)
             const inherited = inheritsTemplate(day, template)
 
             return (
