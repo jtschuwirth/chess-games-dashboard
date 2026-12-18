@@ -32,10 +32,11 @@ const db = getFirestore()
 const user = db.collection('users').doc(uid)
 
 // the saved opening lines live in `patterns` — see the note in lib/firestore.ts
-const [games, profile, openings] = await Promise.all([
+const [games, profile, openings, plans] = await Promise.all([
   user.collection('games').get(),
   user.get(),
   user.collection('patterns').get(),
+  user.collection('studyPlans').get(),
 ])
 const rows = games.docs.map(doc => ({ ...doc.data(), id: doc.id }))
 
@@ -46,6 +47,8 @@ writeFileSync(
     settings: profile.data()?.analysis ?? null,
     games: rows,
     openings: openings.docs.map(doc => ({ ...doc.data(), id: doc.id })),
+    plans: plans.docs.map(doc => ({ ...doc.data(), id: doc.id })),
+    ratingHistory: (await user.collection('ratingHistory').get()).docs.map(doc => ({ ...doc.data(), id: doc.id })),
   }),
 )
 
@@ -55,4 +58,5 @@ const verdicts = judged.reduce((n, game) => n + Object.keys(game.verdicts).lengt
 
 console.log(`${rows.length} games -> ${OUT}`)
 console.log(`  ${analysed.length} analysed by the engine (first pass)`)
+console.log(`  ${plans.size} study plans`)
 console.log(`  ${judged.length} read by the second pass, ${verdicts} verdicts`)
