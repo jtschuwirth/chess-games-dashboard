@@ -1241,7 +1241,13 @@ export async function getVocabulary(
   kind: TagKind,
   options?: LiveReadOptions<TagGroup[]>,
 ): Promise<TagGroup[]> {
-  if (kind === 'mistakes') return getTagGroups(userId, { fresh: options?.fresh ?? true })
+  if (kind === 'mistakes') {
+    if (!options?.onFresh || options.fresh) return getTagGroups(userId, { fresh: options?.fresh ?? true })
+    // the copy this tab or device already has, then the server's behind it
+    const value = await getTagGroups(userId)
+    revalidate(value, () => getTagGroups(userId, { fresh: true }), options.onFresh)
+    return value
+  }
   const field = TAG_KINDS[kind].field
   const read = (data: Record<string, unknown> | null) => normalizeTagGroups(data?.[field], [])
   const onFresh = options?.onFresh

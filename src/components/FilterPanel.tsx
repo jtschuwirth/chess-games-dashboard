@@ -12,7 +12,7 @@ import {
   type Filters,
 } from '@/lib/dashboard-filters'
 import { SINCE_OPTIONS } from '@/lib/game-filters'
-import { OPENING_TAG_PREFIX, formatMoves, openingLabel, openingTagValue, openingTagsInUse } from '@/lib/opening'
+import { formatMoves, openingLabel, openingTagsInUse } from '@/lib/opening'
 import { orderedStudyTags, studyTagName, type StudyTag } from '@/lib/study-tags'
 import { ARC_LABEL, cycleDecider, deciders, BY_CLOCK, gameNames } from '@/lib/shape'
 import { tagName } from '@/lib/tags'
@@ -453,18 +453,19 @@ function activeFilters(
 
   if (filters.opening === UNCLASSIFIED_OPENING) {
     active.push({ key: 'opening', label: 'Not in a saved opening', clear: { opening: ALL_OPENINGS } })
-  } else if (filters.opening.startsWith(OPENING_TAG_PREFIX)) {
-    active.push({
-      key: 'opening',
-      label: `Tag: ${studyTagName(filters.opening.slice(OPENING_TAG_PREFIX.length), openingTags)}`,
-      clear: { opening: ALL_OPENINGS, arrival: null },
-    })
   } else if (filters.opening !== ALL_OPENINGS) {
     const node = allNodes.find(entry => entry.opening.id === filters.opening)
     active.push({
       key: 'opening',
       label: node ? openingLabel(node.opening) : 'A deleted opening',
       clear: { opening: ALL_OPENINGS, arrival: null },
+    })
+  }
+  for (const id of filters.openingTags) {
+    active.push({
+      key: `otag:${id}`,
+      label: `Tag: ${studyTagName(id, openingTags)}`,
+      clear: { openingTags: filters.openingTags.filter(tag => tag !== id) },
     })
   }
   if (filters.then.length > 0 && filters.opening !== ALL_OPENINGS) {
@@ -720,15 +721,6 @@ export default function FilterPanel({
               </option>
             ))}
             <option value={UNCLASSIFIED_OPENING}>Not in a saved opening</option>
-            {openingTagIds.length > 0 && (
-              <optgroup label="Tags">
-                {openingTagIds.map(id => (
-                  <option key={id} value={openingTagValue(id)}>
-                    {studyTagName(id, openingTags)} · {tagCounts.get(id)} line{tagCounts.get(id) === 1 ? '' : 's'}
-                  </option>
-                ))}
-              </optgroup>
-            )}
           </select>
 
           {(path.length > 1 || unclassifiedView || (path.length > 0 && filters.then.length > 0)) && (
@@ -784,6 +776,39 @@ export default function FilterPanel({
           )}
         </div>
       </FilterRow>
+
+      {/*
+        Opening tags, a row of their own so a tag and a line can be asked together:
+        every line carrying a picked tag, with what is saved under it.
+      */}
+      {(openingTagIds.length > 0 || filters.openingTags.length > 0) && (
+        <FilterRow
+          label="Opening tags"
+          title="Games reaching any saved line carrying one of these tags"
+        >
+          <div className="flex gap-1.5 flex-wrap">
+            {[...new Set([...openingTagIds, ...filters.openingTags])].map(id => {
+              const on = filters.openingTags.includes(id)
+              return (
+                <Chip
+                  key={id}
+                  active={on}
+                  title={`${tagCounts.get(id) ?? 0} saved line${tagCounts.get(id) === 1 ? '' : 's'}`}
+                  onClick={() =>
+                    patch({
+                      openingTags: on
+                        ? filters.openingTags.filter(tag => tag !== id)
+                        : [...filters.openingTags, id],
+                    })
+                  }
+                >
+                  {studyTagName(id, openingTags)}
+                </Chip>
+              )
+            })}
+          </div>
+        </FilterRow>
+      )}
 
       {/*
         Only once a line is picked. The question is how you got into *this* opening,

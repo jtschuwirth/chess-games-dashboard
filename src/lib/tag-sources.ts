@@ -4,6 +4,7 @@ import {
   getOpenings,
   getPatterns,
   getStudies,
+  type LiveReadOptions,
   removeTagsEverywhere,
   removeTagsFrom,
   tagFootprint,
@@ -25,8 +26,11 @@ export interface TagSource<T = unknown> {
   kind: TagKind
   /** What the tab says it is for. */
   intro: string
-  /** Fresh before a removal, so "taken off everywhere" counts what is stored. */
-  loadItems: (userId: string, fresh: boolean) => Promise<T>
+  /**
+   * The device's copy first, with `onFresh` called if the server's differs — the rest of
+   * the app's habit. Fresh before a removal, so "taken off everywhere" counts what is stored.
+   */
+  loadItems: (userId: string, fresh: boolean, onFresh?: (items: T) => void) => Promise<T>
   /** How many things carry the tag, and that said in words ('' for nothing). */
   footprint: (items: T, id: string) => { count: number; text: string }
   /** Words on the things that the vocabulary does not offer, commonest first. */
@@ -49,11 +53,14 @@ const mistakes: TagSource<Reviews> = {
   kind: 'mistakes',
   intro:
     'The words your mistakes and exercises are tagged with. Link a tag to a study or a pattern and it is one press away wherever the tag is used.',
-  loadItems: async (userId, fresh) => {
-    const [games, guides] = await Promise.all([
+  loadItems: async (userId, fresh, onFresh) => {
+    let games: GameRecord[] = []
+    const [loadedGames, guides] = await Promise.all([
+      // the games are cache-first already; it is the sheets that default to the server
       getGames(userId, fresh ? { fresh: true } : undefined),
-      getGuides(userId),
+      getGuides(userId, fresh ? { fresh: true } : { onFresh: next => onFresh?.({ games, guides: next }) }),
     ])
+    games = loadedGames
     return { games, guides }
   },
   footprint: ({ games, guides }, id) => {
@@ -77,14 +84,15 @@ const mistakes: TagSource<Reviews> = {
 function tagged<T extends { id: string; tags?: string[] }>(
   kind: Exclude<TagKind, 'mistakes'>,
   intro: string,
-  load: (userId: string, fresh: boolean) => Promise<T[]>,
+  load: (userId: string, options: LiveReadOptions<T[]>) => Promise<T[]>,
   href?: (tag: string) => string,
 ): TagSource<T[]> {
   const usage = (items: T[]) => studyTagUsage(items.map(item => ({ tags: item.tags ?? [] })))
   return {
     kind,
     intro,
-    loadItems: load,
+    loadItems: (userId, fresh, onFresh) =>
+      load(userId, fresh ? { fresh: true } : { onFresh: onFresh ?? (() => {}) }),
     footprint: (items, id) => {
       const count = usage(items).get(id) ?? 0
       return { count, text: count > 0 ? some(count, TAG_KINDS[kind].noun) : '' }
@@ -111,18 +119,18 @@ export const TAG_SOURCES: Record<TagKind, TagSource<any>> = {
   studies: tagged(
     'studies',
     'What a study can be about: the tags the study form offers and the finder narrows by.',
-    userId => getStudies(userId),
+    (userId, options) => getStudies(userId, options),
     tag => `/studies?tag=${encodeURIComponent(tag)}`,
   ),
   patterns: tagged(
     'patterns',
     'What a pattern can be about: the tags the pattern form offers and the finder narrows by.',
-    userId => getPatterns(userId, { fresh: true }),
+    (userId, options) => getPatterns(userId, options),
     tag => `/patterns?tag=${encodeURIComponent(tag)}`,
   ),
   openings: tagged(
     'openings',
     'What groups your saved lines: lines reaching the same idea from different places share a tag, and the dashboard can narrow to every line carrying it.',
-    (userId, fresh) => getOpenings(userId, fresh ? { fresh: true } : undefined),
+    (userId, options) => getOpenings(userId, options),
   ),
 }

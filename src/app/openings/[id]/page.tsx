@@ -12,7 +12,7 @@ import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell
 import Panel from '@/components/Section'
 import { getOpenings, getStudies, getVocabulary, saveStudyRecord, saveVocabulary } from '@/lib/firestore'
 import { withFrom } from '@/lib/nav'
-import { buildOpeningTree, findPath, formatMoves, openingLines, openingTagValue } from '@/lib/opening'
+import { buildOpeningTree, findPath, formatMoves, openingLines } from '@/lib/opening'
 import { emptyStudy, ideaCount, studyBody, studyHasContent } from '@/lib/study'
 import {
   STUDY_KIND_BADGE,
@@ -209,7 +209,7 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
             {orderedStudyTags(opening.tags ?? [], openingTags).map(tag => (
               <Link
                 key={tag}
-                href={`/dashboard?opening=${encodeURIComponent(openingTagValue(tag))}`}
+                href={`/dashboard?otag=${encodeURIComponent(tag)}`}
                 title={`Every line tagged ${studyTagName(tag, openingTags)}, on the dashboard`}
                 className={`text-[11px] px-2 py-0.5 rounded-full border hover:brightness-125 transition ${studyTagPill(tag, openingTags)}`}
               >

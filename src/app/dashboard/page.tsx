@@ -26,7 +26,6 @@ import {
   branchAbove,
   branchesFrom,
   buildOpeningTree,
-  OPENING_TAG_PREFIX,
   openingTagNodes,
   findPath,
   flattenTree,
@@ -177,12 +176,13 @@ function DashboardBody({ userId }: { userId: string }) {
   const current = path.length > 0 ? path[path.length - 1] : null
   /** A tag picked in the Opening row: the lines carrying it, each a row of the breakdown. */
   const tagged = useMemo(() => {
-    if (!opening.startsWith(OPENING_TAG_PREFIX)) return null
+    // with no line picked, the breakdown is one row per line carrying a picked tag
+    if (filters.openingTags.length === 0 || opening !== ALL_OPENINGS) return null
     return {
-      label: studyTagName(opening.slice(OPENING_TAG_PREFIX.length), openingTags),
-      nodes: openingTagNodes(tree, opening),
+      label: filters.openingTags.map(id => studyTagName(id, openingTags)).join(', '),
+      nodes: openingTagNodes(tree, filters.openingTags),
     }
-  }, [opening, openingTags, tree])
+  }, [opening, filters.openingTags, openingTags, tree])
   const parent = path.length > 1 ? path[path.length - 2] : null
 
   /**

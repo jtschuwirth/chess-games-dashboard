@@ -700,17 +700,9 @@ export function openingBody(opening: NewOpeningLine): NewOpeningLine {
   return body
 }
 
-/** The Opening filter's value for a tag, beside a line id and the two fixed ones. */
-export const OPENING_TAG_PREFIX = 'tag:'
-
-export function openingTagValue(tagId: string): string {
-  return OPENING_TAG_PREFIX + tagId
-}
-
-/** The saved lines carrying a tag, given as its filter value, as nodes of the tree. */
-export function openingTagNodes(tree: OpeningNode[], value: string): OpeningNode[] {
-  const id = value.slice(OPENING_TAG_PREFIX.length)
-  return flattenTree(tree).filter(node => node.opening.tags?.includes(id))
+/** The saved lines carrying any of these tags, as nodes of the tree. */
+export function openingTagNodes(tree: OpeningNode[], ids: string[]): OpeningNode[] {
+  return flattenTree(tree).filter(node => node.opening.tags?.some(tag => ids.includes(tag)))
 }
 
 /** Every tag the saved lines carry, with how many carry it. */

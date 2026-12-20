@@ -20,12 +20,18 @@ export interface Filters extends GameCriteria {
   arrival: Arrival | null
   /** The moves played after the picked line, so a position need not be saved to be a slice. */
   then: string[]
+  /**
+   * Opening tags: games reaching any saved line carrying one of them. Its own row, so a
+   * tag and a line can be asked together.
+   */
+  openingTags: string[]
 }
 
 export const DEFAULT_FILTERS: Filters = {
   opening: ALL_OPENINGS,
   arrival: null,
   then: [],
+  openingTags: [],
   timeControls: [],
   since: 'all',
   minRating: null,
@@ -114,8 +120,15 @@ export function readFilters(params: { get: (key: string) => string | null }): Fi
     .map(value => value.trim())
     .filter(value => /^\d+\+\d+$/.test(value))
 
+  // a tag used to be picked in the Opening row, as `tag:<id>`; such a link reads forward
+  const opening = params.get('opening') || ALL_OPENINGS
+  const oldTag = opening.startsWith('tag:') ? [opening.slice(4)] : []
+
   return {
-    opening: params.get('opening') || ALL_OPENINGS,
+    opening: oldTag.length > 0 ? ALL_OPENINGS : opening,
+    openingTags: [
+      ...new Set([...(params.get('otag') ?? '').split(',').filter(Boolean), ...oldTag]),
+    ],
     arrival: readArrival(params.get('arrival')),
     then: readThen(params.get('then')),
     timeControls: controls,
@@ -139,6 +152,7 @@ export function writeFilters(filters: Filters): string {
   if (filters.opening !== ALL_OPENINGS) params.set('opening', filters.opening)
   if (filters.arrival) params.set('arrival', filters.arrival)
   if (filters.then.length > 0) params.set('then', filters.then.join(','))
+  if (filters.openingTags.length > 0) params.set('otag', filters.openingTags.join(','))
   if (filters.timeControls.length > 0) params.set('tc', filters.timeControls.join(','))
   if (filters.since !== 'all') params.set('since', filters.since)
   if (filters.minRating !== null) params.set('minElo', String(filters.minRating))

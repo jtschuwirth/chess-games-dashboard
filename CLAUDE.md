@@ -2205,9 +2205,12 @@ src/
   page would mean *this study does not exist* for as long as the server took, so that one
   read still waits.
 
-  A caller passing no `onFresh` gets what it always got. The tags and templates pages
-  are left that way on purpose: they edit against a baseline, and a baseline that changed
-  under you half way through an edit is the wrong kind of fresh.
+  A caller passing no `onFresh` gets what it always got. The templates page is left
+  that way on purpose: it edits against a baseline, and a baseline that changed under you
+  half way through an edit is the wrong kind of fresh. `/tags` reads device-first like the
+  rest, because reading every list fresh was seconds a tab: the server's copy replaces the
+  device's only while nothing has been edited, the counts fill in when what is tagged
+  arrives, and a removal still reads that fresh before it cascades.
 
 - **A study is the sections you gave it, and a section is a document.** The study page
   was ten panels in one order on every study, which is the right answer exactly once —
@@ -5160,8 +5163,11 @@ src/
   groups; a flat list reads as one group called Tags.
 
   **Families became opening tags.** A saved line carries `tags` from the opening
-  vocabulary; the Opening filter offers each as `tag:<id>`, narrowing to every line carrying
-  it with one breakdown row per line. A `family` written before this reads forward as the
+  vocabulary, and **Opening tags** is a filter row of its own (`?otag=`), beside the Opening
+  row rather than inside its dropdown: a tag and a line can be asked together, and a list of
+  sixty lines is no place to find a tag. A game passes when it reaches any line carrying a
+  picked tag; with no line picked the breakdown is one row per such line. An old
+  `?opening=tag:<id>` link reads forward into the row. A `family` written before this reads forward as the
   tag of its name and is cleared on the next save of that line. A study started from an
   opening is filed under the studies' vocabulary by name (`ensureTagsNamed`) — opening, its
   colour and the line's own tags — adding any missing word to an Openings group.

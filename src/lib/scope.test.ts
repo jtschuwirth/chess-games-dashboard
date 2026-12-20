@@ -196,8 +196,17 @@ describe('opening tags', () => {
   })
 
   it('narrows the slice to the games reaching any line carrying the tag', () => {
-    const scoped = scopeGames(games, tree, keys, { ...DEFAULT_FILTERS, opening: 'tag:barmen' })
+    const scoped = scopeGames(games, tree, keys, { ...DEFAULT_FILTERS, openingTags: ['barmen'] })
     expect(scoped.map(entry => entry.id)).toEqual(['a', 'b'])
+    // and with a line as well: both have to hold
+    const both = scopeGames(games, tree, keys, { ...DEFAULT_FILTERS, openingTags: ['barmen'], opening: 'barmen-a' })
+    expect(both.map(entry => entry.id)).toEqual(['a'])
+  })
+
+  it('reads an old tag link in the Opening row forward into its own row', () => {
+    const read = readFilters(new URLSearchParams('opening=tag%3Abarmen'))
+    expect([read.opening, read.openingTags]).toEqual(['all', ['barmen']])
+    expect(writeFilters(read)).toBe('?otag=barmen')
   })
 
   it('stores tags only when there are some', () => {

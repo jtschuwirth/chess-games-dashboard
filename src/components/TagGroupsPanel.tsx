@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import MoveLinks from '@/components/MoveLinks'
 import DragHandle from '@/components/DragHandle'
@@ -53,24 +53,42 @@ export default function TagGroupsPanel<T>({
   const [error, setError] = useState<string | null>(null)
   const { kind } = source
 
-  const load = useCallback(
-    () =>
-      // the list itself fresh: it is written whole, so saving over a stale copy would lose
-      // what another device added
-      Promise.all([getVocabulary(userId, kind, { fresh: true }), source.loadItems(userId, false)])
-        .then(([groups, loaded]) => {
-          setSaved(groups)
-          setDraft(groups)
-          setItems(loaded)
-          setError(null)
-        })
-        .catch(caught => setError(errorText(caught, 'Could not load your tags.'))),
-    [userId, kind, source],
-  )
+  /** Whether anything is unsaved, read by the server's late answer and never by a render. */
+  const editing = useRef(false)
 
-  useEffect(() => {
-    load()
-  }, [load])
+  /*
+   * The device's copy first and the server's behind it, as every other page reads: the
+   * list draws at once, and a newer one from another device replaces it only while
+   * nothing has been edited — a baseline that changed under an edit is the wrong kind of
+   * fresh. The counts arrive when what is tagged does, and a removal still reads that
+   * fresh before it cascades.
+   */
+  const load = useCallback(() => {
+    let live = true
+    getVocabulary(userId, kind, {
+      onFresh: fresh => {
+        if (!live || editing.current) return
+        setSaved(fresh)
+        setDraft(fresh)
+      },
+    })
+      .then(groups => {
+        if (!live) return
+        setSaved(groups)
+        setDraft(groups)
+        setError(null)
+      })
+      .catch(caught => live && setError(errorText(caught, 'Could not load your tags.')))
+    source
+      .loadItems(userId, false, fresh => live && setItems(fresh))
+      .then(loaded => live && setItems(loaded))
+      .catch(caught => live && setError(errorText(caught, 'Could not read what is tagged.')))
+    return () => {
+      live = false
+    }
+  }, [userId, kind, source])
+
+  useEffect(() => load(), [load])
 
   /** Unfiled words marked to be taken off everything on the next Save. */
   const [dropping, setDropping] = useState<string[]>([])
@@ -158,11 +176,14 @@ export default function TagGroupsPanel<T>({
 
   const dirty =
     saved !== null && (JSON.stringify(saved) !== JSON.stringify(draft) || dropping.length > 0)
+  useEffect(() => {
+    editing.current = dirty
+  }, [dirty])
   const total = draft.reduce((n, group) => n + group.tags.length, 0)
 
-  if (saved === null || items === null) {
+  if (saved === null) {
     return error ? (
-      <LoadError message={error} onRetry={load} />
+      <LoadError message={error} onRetry={() => load()} />
     ) : (
       <div className="py-16 flex justify-center">
         <Spinner size="w-6 h-6" />
@@ -170,7 +191,8 @@ export default function TagGroupsPanel<T>({
     )
   }
 
-  const footprint = (id: string) => source.footprint(items, id)
+  // blank until what is tagged has arrived
+  const footprint = (id: string) => (items ? source.footprint(items, id) : { count: 0, text: '' })
 
   return (
     <>

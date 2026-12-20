@@ -1,7 +1,6 @@
 import { ALL_OPENINGS, UNCLASSIFIED_OPENING, type Arrival, type Filters } from './dashboard-filters'
 import { matchesCriteria } from './game-filters'
 import {
-  OPENING_TAG_PREFIX,
   arrivedPlayed,
   openingTagNodes,
   findPath,
@@ -71,11 +70,6 @@ export function matchesOpening(
     )
   }
 
-  if (opening.startsWith(OPENING_TAG_PREFIX)) {
-    // each line carrying it with its sub-variations; `then` and arrival belong to one line
-    return openingTagNodes(tree, opening).some(node => gameMatchesNode(game, keys, node))
-  }
-
   const path = findPath(tree, opening)
   if (path.length === 0) return true // a line that has since been deleted filters nothing
 
@@ -105,9 +99,12 @@ export function scopeGames(
   filters: Filters,
   now: Date = new Date(),
 ): GameRecord[] {
+  const tagged = filters.openingTags.length > 0 ? openingTagNodes(tree, filters.openingTags) : null
   return games.filter(
     game =>
       matchesCriteria(game, filters, now) &&
+      // each line carrying a picked tag, with its sub-variations
+      (!tagged || tagged.some(node => gameMatchesNode(game, keys.get(game.id) ?? new Map(), node))) &&
       // checked here as well, because asking for a game's keys is what replays it
       (filters.opening === ALL_OPENINGS ||
         matchesOpening(
