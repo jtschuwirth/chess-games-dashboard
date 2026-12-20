@@ -1,80 +1,78 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import MoveLinks from '@/components/MoveLinks'
+import DragHandle from '@/components/DragHandle'
 import { LoadError, Spinner, errorText } from '@/components/PageShell'
-import { getGames, getGuides, getTagGroups, removeTagsEverywhere, saveTagGroups, tagFootprint } from '@/lib/firestore'
-import { unfiledTags } from '@/lib/review'
+import { getVocabulary, saveVocabulary } from '@/lib/firestore'
+import { moveIdTo } from '@/lib/reorder'
+import { LIFTED, useReorder } from '@/lib/use-reorder'
+import type { TagSource } from '@/lib/tag-sources'
 import {
   ADOPTED_GROUP,
   MAX_TAG_GROUPS,
+  TAG_COLORS,
+  TAG_PILL,
+  TAG_SWATCH,
   newTagId,
   tagIds,
   withTagLinks,
   type Tag,
   type TagGroup,
 } from '@/lib/tags'
-import type { ExerciseGuide, GameRecord } from '@/types/chess'
 import { INPUT_SM as INPUT } from '@/components/ui'
 import ConfirmDelete from '@/components/ConfirmDelete'
 
 /**
- * Where the tag vocabulary is kept.
- *
- * The review form used to take any word typed into it, which is how `fork` and
- * `italian fork` ended up as two rows of the Mistake database describing one mistake.
- * Adding a tag is a deliberate act now, and this is where it is done.
+ * Where a tag vocabulary is kept — every kind of tag, one tab of `/tags` each.
  *
  * Three things make it safe to edit a list that history already points at:
  *
- * - **A tag's id never changes and its name always can.** Reviews store the id, so
- *   renaming reaches every entry at once with nothing rewritten and nothing to migrate.
- * - **Removing a tag removes it from every review**, which is the only honest reading of
- *   "delete" — a word struck off the list but still being counted would be worse than
- *   leaving it. It cannot be undone by adding the tag back, so it is confirmed against
- *   the number of entries it will touch.
+ * - **A tag's id never changes and its name always can.** What is tagged stores the id,
+ *   so renaming reaches every one at once with nothing rewritten.
+ * - **Removing a tag removes it from everything carrying it**, which is the only honest
+ *   reading of "delete" — so it is confirmed against what it will touch.
  * - **Moving a tag between groups is free**, because the group is derived at read time
- *   and never stored on a review. Without it the only way to re-file a tag would be to
- *   delete it and lose the entries, which is a trap rather than a feature.
+ *   and never stored on what is tagged.
  *
- * Everything is a draft until Save, including the removals: nothing is written — not the
- * vocabulary, not a single review — until the button is pressed.
+ * Everything is a draft until Save, including the removals.
  */
-export default function TagGroupsPanel({ userId }: { userId: string }) {
+export default function TagGroupsPanel<T>({
+  userId,
+  source,
+}: {
+  userId: string
+  source: TagSource<T>
+}) {
   const [saved, setSaved] = useState<TagGroup[] | null>(null)
   const [draft, setDraft] = useState<TagGroup[]>([])
-  const [games, setGames] = useState<GameRecord[] | null>(null)
-  const [guides, setGuides] = useState<ExerciseGuide[]>([])
+  const [items, setItems] = useState<T | null>(null)
   const [saving, setSaving] = useState(false)
   const [done, setDone] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const { kind } = source
+
   const load = useCallback(
     () =>
       // the list itself fresh: it is written whole, so saving over a stale copy would lose
       // what another device added
-      Promise.all([getTagGroups(userId, { fresh: true }), getGames(userId), getGuides(userId)])
-        .then(([groups, loadedGames, loadedGuides]) => {
+      Promise.all([getVocabulary(userId, kind, { fresh: true }), source.loadItems(userId, false)])
+        .then(([groups, loaded]) => {
           setSaved(groups)
           setDraft(groups)
-          setGames(loadedGames)
-          setGuides(loadedGuides)
+          setItems(loaded)
           setError(null)
         })
         .catch(caught => setError(errorText(caught, 'Could not load your tags.'))),
-    [userId],
+    [userId, kind, source],
   )
 
-  /*
-   * The games from this device's copy. Adding, renaming, moving and linking a tag touch no
-   * game, so they are not worth a billed read of every one; removing one is, and reads them
-   * again below.
-   */
   useEffect(() => {
     load()
   }, [load])
 
-  /** Unfiled words marked to be taken off every review on the next Save. */
+  /** Unfiled words marked to be taken off everything on the next Save. */
   const [dropping, setDropping] = useState<string[]>([])
 
   function edit(next: TagGroup[]) {
@@ -82,14 +80,14 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
     setDone(false)
   }
 
+  const patchGroup = (groupId: string, update: (group: TagGroup) => TagGroup) =>
+    edit(draft.map(group => (group.id === groupId ? update(group) : group)))
+
   const patchTag = (groupId: string, tagId: string, update: (tag: Tag) => Tag) =>
-    edit(
-      draft.map(group =>
-        group.id === groupId
-          ? { ...group, tags: group.tags.map(tag => (tag.id === tagId ? update(tag) : tag)) }
-          : group,
-      ),
-    )
+    patchGroup(groupId, group => ({
+      ...group,
+      tags: group.tags.map(tag => (tag.id === tagId ? update(tag) : tag)),
+    }))
 
   /** Into another group, or with none out of the list altogether. */
   const moveTag = (groupId: string, tag: Tag, to: string | null) =>
@@ -103,96 +101,54 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
       ),
     )
 
-  /*
-   * Which tags this save would delete outright.
-   *
-   * An id present before and absent now. A tag *moved* between groups keeps its id and
-   * so is not in here, which is the whole reason moving had to be possible: otherwise
-   * re-filing a tag would run the cascade and take the entries with it.
-   */
+  /** An id present before and absent now; a tag moved between groups keeps its id. */
   const removed = useMemo(() => {
     if (!saved) return []
     const keeping = tagIds(draft)
     return [
       ...saved.flatMap(group => group.tags).filter(tag => !keeping.has(tag.id)),
-      // an old word has no entry in the list to delete, so it is marked here instead
       ...dropping.filter(id => !keeping.has(id)).map(id => ({ id, name: id })),
     ]
   }, [saved, draft, dropping])
 
   /*
-   * The first removal reads every game fresh, once.
-   *
-   * It strips the tag from every review carrying it, and a copy missing a game written on
-   * another device would leave that one tagged — "deleted everywhere" has to mean
-   * everywhere. The count in the warning comes from the same list, and Save waits for it:
-   * a number over a destructive button must not be a guess.
+   * The first removal reads what is tagged fresh, once: a copy missing something written
+   * on another device would leave that one tagged, and the warning's count comes from it.
    */
   const [checked, setChecked] = useState(false)
   const removing = removed.length > 0
   useEffect(() => {
     if (!removing || checked) return
-    Promise.all([getGames(userId, { fresh: true }), getGuides(userId)])
-      .then(([fresh, freshGuides]) => {
-        setGames(fresh)
-        setGuides(freshGuides)
+    source
+      .loadItems(userId, true)
+      .then(fresh => {
+        setItems(fresh)
         setChecked(true)
       })
-      .catch(caught => setError(errorText(caught, 'Could not read your reviews, so a tag cannot be removed yet.')))
-  }, [removing, checked, userId])
+      .catch(caught => setError(errorText(caught, 'Could not read what is tagged, so a tag cannot be removed yet.')))
+  }, [removing, checked, userId, source])
 
-  const cost = useMemo(() => {
-    if (!games) return { games: 0, entries: 0, exercises: 0 }
-    return removed.reduce(
-      (total, tag) => {
-        const here = tagFootprint(games, guides, tag.id)
-        return {
-          games: total.games + here.games,
-          entries: total.entries + here.entries,
-          exercises: total.exercises + here.exercises,
-        }
-      },
-      { games: 0, entries: 0, exercises: 0 },
-    )
-  }, [games, guides, removed])
-
-  /** Tags written on your reviews that the draft does not offer. */
-  const unfiled = useMemo(
-    () => (games ? unfiledTags(games, draft) : []),
-    [games, draft],
-  )
+  const unfiled = useMemo(() => (items ? source.unfiled(items, draft) : []), [items, draft, source])
 
   async function save() {
     setSaving(true)
     setError(null)
     try {
-      /*
-       * The reviews first, and only against a list that actually arrived.
-       *
-       * A vocabulary saved before the cascade ran would describe a state that does not
-       * exist yet, and a failure between the two would leave the tag counted but
-       * unlisted. Refusing without the games is the same care one level up: stripping a
-       * tag from a list that is missing a game would report "removed everywhere" while
-       * leaving it on that one.
-       */
-      if (removed.length > 0 && (!games || !checked)) {
-        throw new Error('The reviews have not loaded, so a tag cannot be removed yet.')
+      // what is tagged first: a vocabulary saved before the cascade would describe a
+      // state that does not exist yet
+      if (removed.length > 0 && (!items || !checked)) {
+        throw new Error('What is tagged has not loaded, so a tag cannot be removed yet.')
+      }
+      if (removed.length > 0 && items) {
+        await source.removeEverywhere(userId, items, removed.map(tag => tag.id))
       }
 
-      if (removed.length > 0) {
-        await removeTagsEverywhere(userId, games ?? [], guides, removed.map(tag => tag.id))
-      }
-
-      const next = await saveTagGroups(userId, draft)
+      const next = await saveVocabulary(userId, kind, draft)
       setSaved(next)
       setDraft(next)
       setDropping([])
       setDone(true)
-      // the games carry the stripped reviews now, so the footprints have to be re-read
-      if (removed.length > 0) {
-        setGames(await getGames(userId))
-        setGuides(await getGuides(userId))
-      }
+      if (removed.length > 0) setItems(await source.loadItems(userId, false))
     } catch (caught) {
       setError(errorText(caught, 'Could not save your tags.'))
     } finally {
@@ -204,7 +160,7 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
     saved !== null && (JSON.stringify(saved) !== JSON.stringify(draft) || dropping.length > 0)
   const total = draft.reduce((n, group) => n + group.tags.length, 0)
 
-  if (saved === null || games === null) {
+  if (saved === null || items === null) {
     return error ? (
       <LoadError message={error} onRetry={load} />
     ) : (
@@ -214,71 +170,33 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
     )
   }
 
+  const footprint = (id: string) => source.footprint(items, id)
+
   return (
     <>
       <p className="text-sm text-zinc-500 max-w-prose">
-        The {total} words your mistakes and exercises are tagged with. Link a tag to a study
-        or a pattern and it is one press away wherever the tag is used.
+        {source.intro} {total} tag{total === 1 ? '' : 's'} in {draft.length} group
+        {draft.length === 1 ? '' : 's'}.
       </p>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
-        {draft.map((group, groupIndex) => (
-          <div
-            key={group.id}
-            className="flex flex-col gap-2 bg-zinc-900 border border-zinc-800 rounded-xl p-4"
-          >
-            <div className="flex items-center gap-2">
-              <input
-                value={group.name}
-                onChange={event =>
-                  edit(
-                    draft.map((entry, index) =>
-                      index === groupIndex ? { ...entry, name: event.target.value } : entry,
-                    ),
-                  )
-                }
-                aria-label="Group name"
-                className={`${INPUT} flex-1 uppercase tracking-wide`}
-              />
-              <ConfirmDelete
-                onConfirm={() => edit(draft.filter((_, index) => index !== groupIndex))}
-                label="✕"
-                ask="Really remove?"
-                title="Remove this group"
-                warning="Removes the group and every tag in it."
-                className="shrink-0"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1">
-              {group.tags.map(tag => (
-                <TagRow
-                  key={tag.id}
-                  userId={userId}
-                  tag={tag}
-                  group={group}
-                  groups={draft}
-                  footprint={tagFootprint(games, guides, tag.id)}
-                  onChange={update => patchTag(group.id, tag.id, update)}
-                  onMove={to => moveTag(group.id, tag, to)}
-                />
-              ))}
-            </div>
-
-            <AddTag
-              onAdd={name =>
-                edit(
-                  draft.map((entry, index) =>
-                    index === groupIndex
-                      ? { ...entry, tags: [...entry.tags, { id: newTagId(), name }] }
-                      : entry,
-                  ),
-                )
-              }
+      {draft.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
+          {draft.map(group => (
+            <GroupCard
+              key={group.id}
+              userId={userId}
+              group={group}
+              groups={draft}
+              source={source}
+              footprint={footprint}
+              onPatch={update => patchGroup(group.id, update)}
+              onPatchTag={(tagId, update) => patchTag(group.id, tagId, update)}
+              onMoveTag={(tag, to) => moveTag(group.id, tag, to)}
+              onRemove={() => edit(draft.filter(entry => entry.id !== group.id))}
             />
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
 
       {draft.length < MAX_TAG_GROUPS && (
         <button
@@ -290,16 +208,12 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
         </button>
       )}
 
-      {/*
-        Tags sitting on reviews that the vocabulary does not offer. Everything written
-        by hand before there was a vocabulary lands here, which is how it gets in
-        without the app's own seed carrying one person's words.
-      */}
+      {/* words on what is tagged that the list does not offer: adopted, they keep their id */}
       {unfiled.length > 0 && (
         <div className="flex flex-col gap-2 border-t border-zinc-800 pt-4">
           <div className="flex items-baseline gap-2 flex-wrap">
             <span className="text-xs uppercase tracking-wide text-zinc-500">
-              Written on your reviews, not in your list
+              In use, not in your list
             </span>
             <button
               type="button"
@@ -322,58 +236,58 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
           <div className="flex flex-col gap-1">
             {unfiled.map(entry => {
               const gone = dropping.includes(entry.tag)
+              const on = footprint(entry.tag).text || `${entry.count}`
               return (
-              <div key={entry.tag} className="flex items-center gap-2 text-xs">
-                <span className={`truncate ${gone ? 'text-zinc-600 line-through' : 'text-zinc-300'}`}>
-                  {entry.tag}
-                </span>
-                {/* the games carrying it, to clear it by hand where it was wrong */}
-                <Link
-                  href={`/dashboard?tag=${encodeURIComponent(entry.tag)}`}
-                  className="text-zinc-500 hover:text-zinc-200 underline decoration-zinc-700 shrink-0"
-                >
-                  {entry.count} {entry.count === 1 ? 'entry' : 'entries'}
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDropping(current =>
-                      gone ? current.filter(id => id !== entry.tag) : [...current, entry.tag],
-                    )
-                    setDone(false)
-                  }}
-                  title={gone ? 'Keep it' : 'Take it off every review on Save'}
-                  className={`shrink-0 ${gone ? 'text-zinc-400 hover:text-zinc-100' : 'text-zinc-600 hover:text-red-400'}`}
-                >
-                  {gone ? 'undo' : 'remove'}
-                </button>
-                <select
-                  value=""
-                  onChange={event => {
-                    const to = Number(event.target.value)
-                    if (!Number.isInteger(to)) return
-                    edit(
-                      draft.map((group, index) =>
-                        index === to
-                          ? {
-                              ...group,
-                              tags: [...group.tags, { id: entry.tag, name: entry.tag }],
-                            }
-                          : group,
-                      ),
-                    )
-                  }}
-                  aria-label={`Add ${entry.tag} to a group`}
-                  className="ml-auto bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1 text-xs text-zinc-500 outline-none focus:border-zinc-600"
-                >
-                  <option value="">add to…</option>
-                  {draft.map((group, index) => (
-                    <option key={group.id} value={index}>
-                      {group.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                <div key={entry.tag} className="flex items-center gap-2 text-xs">
+                  <span className={`truncate ${gone ? 'text-zinc-600 line-through' : 'text-zinc-300'}`}>
+                    {entry.tag}
+                  </span>
+                  {source.unfiledHref ? (
+                    <Link
+                      href={source.unfiledHref(entry.tag)}
+                      className="text-zinc-500 hover:text-zinc-200 underline decoration-zinc-700 shrink-0"
+                    >
+                      {on}
+                    </Link>
+                  ) : (
+                    <span className="text-zinc-500 shrink-0">{on}</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDropping(current =>
+                        gone ? current.filter(id => id !== entry.tag) : [...current, entry.tag],
+                      )
+                      setDone(false)
+                    }}
+                    title={gone ? 'Keep it' : 'Take it off everything on Save'}
+                    className={`shrink-0 ${gone ? 'text-zinc-400 hover:text-zinc-100' : 'text-zinc-600 hover:text-red-400'}`}
+                  >
+                    {gone ? 'undo' : 'remove'}
+                  </button>
+                  {draft.length > 0 && (
+                    <select
+                      value=""
+                      onChange={event => {
+                        const to = event.target.value
+                        if (!to) return
+                        patchGroup(to, group => ({
+                          ...group,
+                          tags: [...group.tags, { id: entry.tag, name: entry.tag }],
+                        }))
+                      }}
+                      aria-label={`Add ${entry.tag} to a group`}
+                      className="ml-auto bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1 text-xs text-zinc-500 outline-none focus:border-zinc-600"
+                    >
+                      <option value="">add to…</option>
+                      {draft.map(group => (
+                        <option key={group.id} value={group.id}>
+                          {group.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
               )
             })}
           </div>
@@ -382,11 +296,14 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
 
       {removed.length > 0 && (
         <p className="text-xs text-red-400/90 max-w-prose">
-          Saving removes {removed.length === 1 ? '' : removed.length + ' tags: '}
-          {removed.map(tag => tag.name).join(', ')}
-          {onWhat(cost)
-            ? ` — and takes ${removed.length === 1 ? 'it' : 'them'} off ${onWhat(cost)}. That cannot be undone.`
-            : `, which ${removed.length === 1 ? 'is' : 'are'} on nothing.`}
+          Saving removes{' '}
+          {removed
+            .map(tag => {
+              const on = footprint(tag.id).text
+              return on ? `${tag.name} (from ${on})` : tag.name
+            })
+            .join(', ')}
+          {removed.some(tag => footprint(tag.id).count > 0) ? '. That cannot be undone.' : '.'}
         </p>
       )}
 
@@ -420,13 +337,95 @@ export default function TagGroupsPanel({ userId }: { userId: string }) {
   )
 }
 
-/** One tag: its name, what to study for it, the group it is in, and a way to be rid of it. */
-function TagRow({
+/** One group: its name, its tags in the order they are offered, and a box to add one. */
+function GroupCard<T>({
+  userId,
+  group,
+  groups,
+  source,
+  footprint,
+  onPatch,
+  onPatchTag,
+  onMoveTag,
+  onRemove,
+}: {
+  userId: string
+  group: TagGroup
+  groups: TagGroup[]
+  source: TagSource<T>
+  footprint: (id: string) => { count: number; text: string }
+  onPatch: (update: (group: TagGroup) => TagGroup) => void
+  onPatchTag: (tagId: string, update: (tag: Tag) => Tag) => void
+  onMoveTag: (tag: Tag, to: string | null) => void
+  onRemove: () => void
+}) {
+  // the order is the order the chips are offered in everywhere
+  const reorder = useReorder(
+    group.tags.map(tag => tag.id),
+    (id, to) => onPatch(current => ({ ...current, tags: moveIdTo(current.tags, id, to) })),
+  )
+
+  return (
+    <div className="flex flex-col gap-2 bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+      <div className="flex items-center gap-2">
+        <input
+          value={group.name}
+          onChange={event => onPatch(current => ({ ...current, name: event.target.value }))}
+          aria-label="Group name"
+          className={`${INPUT} flex-1 uppercase tracking-wide`}
+        />
+        <ConfirmDelete
+          onConfirm={onRemove}
+          label="✕"
+          ask="Really remove?"
+          title="Remove this group"
+          warning="Removes the group and every tag in it."
+          className="shrink-0"
+        />
+      </div>
+
+      <div className="flex flex-col gap-1">
+        {reorder
+          .arrange(group.tags, tag => tag.id)
+          .map(tag => (
+            <div
+              key={tag.id}
+              {...reorder.item(tag.id)}
+              className={reorder.dragging === tag.id ? `${LIFTED} px-1 -mx-1` : ''}
+            >
+              <TagRow
+                userId={userId}
+                tag={tag}
+                group={group}
+                groups={groups}
+                source={source}
+                footprint={footprint(tag.id)}
+                handle={<DragHandle {...reorder.handle(tag.id)} />}
+                onChange={update => onPatchTag(tag.id, update)}
+                onMove={to => onMoveTag(tag, to)}
+              />
+            </div>
+          ))}
+      </div>
+
+      <AddTag
+        onAdd={name =>
+          onPatch(current => ({ ...current, tags: [...current.tags, { id: newTagId(), name }] }))
+        }
+      />
+    </div>
+  )
+}
+
+/** One tag: its name, its colour or its links, the group it is in, and a way to be rid of it. */
+function TagRow<T>({
   userId,
   tag,
   group,
   groups,
+  source,
   footprint,
+  handle,
   onChange,
   onMove,
 }: {
@@ -434,43 +433,59 @@ function TagRow({
   tag: Tag
   group: TagGroup
   groups: TagGroup[]
-  footprint: ReturnType<typeof tagFootprint>
+  source: TagSource<T>
+  footprint: { count: number; text: string }
+  handle: ReactNode
   onChange: (update: (tag: Tag) => Tag) => void
   onMove: (groupId: string | null) => void
 }) {
   const [linking, setLinking] = useState(false)
-  const on = onWhat(footprint)
+  const [picking, setPicking] = useState(false)
   const links = (tag.studyIds?.length ?? 0) + (tag.patternIds?.length ?? 0)
+  const color = tag.color ?? 'zinc'
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-1.5">
+        {handle}
+        {source.colors && (
+          <button
+            type="button"
+            onClick={() => setPicking(current => !current)}
+            title="Choose a colour"
+            aria-expanded={picking}
+            className={`shrink-0 w-4 h-4 rounded-full border border-zinc-700 ${TAG_SWATCH[color]}`}
+          />
+        )}
         <input
           value={tag.name}
           onChange={event => onChange(current => ({ ...current, name: event.target.value }))}
           aria-label={`Tag: ${tag.name}`}
+          title={footprint.text ? `On ${footprint.text}` : 'Unused'}
           className={`${INPUT} flex-1 min-w-0`}
         />
 
-        <button
-          type="button"
-          onClick={() => setLinking(current => !current)}
-          aria-expanded={linking}
-          title="The studies and patterns to go to for this tag"
-          className={`shrink-0 rounded-lg border px-2 py-1.5 text-xs transition-colors ${
-            links > 0
-              ? 'border-zinc-600 text-zinc-200 hover:border-zinc-400'
-              : 'border-zinc-800 text-zinc-500 hover:text-zinc-200 hover:border-zinc-600'
-          }`}
-        >
-          {links > 0 ? `${links} ${links === 1 ? 'link' : 'links'}` : '+ link'}
-        </button>
+        {source.links && (
+          <button
+            type="button"
+            onClick={() => setLinking(current => !current)}
+            aria-expanded={linking}
+            title="The studies and patterns to go to for this tag"
+            className={`shrink-0 rounded-lg border px-2 py-1.5 text-xs transition-colors ${
+              links > 0
+                ? 'border-zinc-600 text-zinc-200 hover:border-zinc-400'
+                : 'border-zinc-800 text-zinc-500 hover:text-zinc-200 hover:border-zinc-600'
+            }`}
+          >
+            {links > 0 ? `${links} ${links === 1 ? 'link' : 'links'}` : '+ link'}
+          </button>
+        )}
 
-        {/*
-          The group is derived at read time and never stored on a review, so moving a tag
-          costs nothing and loses nothing. Drawn as an icon: a select this narrow would show
-          one truncated letter of the group's name.
-        */}
+        <span className="text-[11px] text-zinc-600 w-8 text-right shrink-0" title={footprint.text || 'Unused'}>
+          {footprint.count || ''}
+        </span>
+
+        {/* drawn as an icon: a select this narrow would show one letter of the group's name */}
         <select
           value=""
           onChange={event => onMove(event.target.value)}
@@ -493,11 +508,42 @@ function TagRow({
         <ConfirmDelete
           onConfirm={() => onMove(null)}
           label="✕"
-          ask={on ? `Remove from ${footprint.entries + footprint.exercises}?` : 'Remove?'}
-          title={`Remove this tag — it is on ${on || 'nothing'}`}
+          ask={footprint.count ? `Remove from ${footprint.count}?` : 'Remove?'}
+          title={`Remove this tag — it is on ${footprint.text || 'nothing'}`}
           className="shrink-0"
         />
       </div>
+
+      {picking && (
+        <div className="flex items-center gap-1.5 flex-wrap pl-6">
+          {TAG_COLORS.map(option => (
+            <button
+              key={option}
+              type="button"
+              onClick={() => {
+                onChange(current => {
+                  const next = { ...current }
+                  // grey is the default and is stored as nothing
+                  if (option === 'zinc') delete next.color
+                  else next.color = option
+                  return next
+                })
+                setPicking(false)
+              }}
+              title={option}
+              aria-label={`Colour ${option}`}
+              className={`w-5 h-5 rounded-full ${TAG_SWATCH[option]} ${
+                option === color
+                  ? 'ring-2 ring-offset-2 ring-offset-zinc-900 ring-zinc-100'
+                  : 'opacity-80 hover:opacity-100'
+              }`}
+            />
+          ))}
+          <span className={`text-[11px] px-2 py-0.5 rounded-full border ${TAG_PILL[color]}`}>
+            {tag.name.trim() || 'tag'}
+          </span>
+        </div>
+      )}
 
       {linking && (
         <div className="border-l-2 border-zinc-700 pl-3 py-1 mb-2">
@@ -512,17 +558,6 @@ function TagRow({
       )}
     </div>
   )
-}
-
-/** What a tag is on, in words, or nothing at all. */
-function onWhat({ games, entries, exercises }: ReturnType<typeof tagFootprint>): string {
-  const some = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
-  return [
-    entries > 0 && `${some(entries, 'entry', 'entries')} in ${some(games, 'game', 'games')}`,
-    exercises > 0 && some(exercises, 'exercise', 'exercises'),
-  ]
-    .filter(Boolean)
-    .join(' and ')
 }
 
 /** One box that adds a tag and clears itself, so a group can be filled out in a run. */

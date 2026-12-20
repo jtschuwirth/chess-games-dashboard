@@ -383,11 +383,11 @@ export interface OpeningLine {
    */
   alts?: AltLine[]
   /**
-   * The family this line belongs to: lines that reach the same idea by different
-   * positions, each kept in its own place in the tree. A name, shared with lines of the
-   * same colour only — the family is name and colour together. Absent when none.
+   * Ids from the opening tag vocabulary (`openingTags`, kept at `/tags`): what groups
+   * lines reaching the same idea from different places, each kept where it is in the
+   * tree. Absent when none. A line saved with a `family` reads it forward as a tag.
    */
-  family?: string
+  tags?: string[]
   /**
    * Every position that counts as having reached this opening: the main line's and each
    * alternate's. **Derived by `normalizeOpening`, never stored** — it is the main key on
@@ -728,7 +728,7 @@ export interface PatternRecord {
   name: string
   /**
    * What it is about, by the id of a tag in your pattern vocabulary (`patternTags` on the
-   * user document, kept at `/patterns/tags`). Canonical, sorted and never undefined.
+   * user document, kept at `/tags`). Canonical, sorted and never undefined.
    *
    * Tags replaced `kind` and `motif`: a fixed list of five kinds with a fixed list of
    * motifs under one of them was a filing system chosen before anything was filed, and a

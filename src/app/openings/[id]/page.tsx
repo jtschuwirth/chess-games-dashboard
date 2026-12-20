@@ -5,12 +5,14 @@ import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import BackLink from '@/components/BackLink'
 import ColorDot from '@/components/ColorDot'
-import FamilyPill from '@/components/FamilyPill'
+import { useVocabulary } from '@/lib/use-vocabulary'
+import { ensureTagsNamed } from '@/lib/tags'
+import { orderedStudyTags, studyTagName, studyTagPill } from '@/lib/study-tags'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
-import { getOpenings, getStudies, saveStudyRecord } from '@/lib/firestore'
+import { getOpenings, getStudies, getVocabulary, saveStudyRecord, saveVocabulary } from '@/lib/firestore'
 import { withFrom } from '@/lib/nav'
-import { buildOpeningTree, findPath, formatMoves, openingLines } from '@/lib/opening'
+import { buildOpeningTree, findPath, formatMoves, openingLines, openingTagValue } from '@/lib/opening'
 import { emptyStudy, ideaCount, studyBody, studyHasContent } from '@/lib/study'
 import {
   STUDY_KIND_BADGE,
@@ -36,6 +38,7 @@ import Button from '@/components/Button'
  * there is read in the study that covers it, or in the dashboard.
  */
 function OpeningBody({ userId, openingId }: { userId: string; openingId: string }) {
+  const openingTags = useVocabulary(userId, 'openings')
   const [openings, setOpenings] = useState<OpeningLine[] | null>(null)
   const [studies, setStudies] = useState<StudyRecord[]>([])
   const [missing, setMissing] = useState(false)
@@ -101,11 +104,33 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
 
     setBusy(true)
     setError(null)
+
+    /*
+      The study is filed under tags from the studies' own vocabulary, found by name and
+      added to it where missing: that it is an opening, its colour, and the words the line
+      itself is tagged with — never bare strings the vocabulary has never heard of.
+    */
+    let tags: string[]
+    try {
+      const vocabulary = await getVocabulary(userId, 'studies')
+      const wanted = [
+        'opening',
+        ...(opening.color === 'any' ? [] : [opening.color]),
+        ...(opening.tags ?? []).map(tag => studyTagName(tag, openingTags)),
+      ]
+      const ensured = ensureTagsNamed(vocabulary, wanted, 'Openings')
+      if (ensured.groups !== vocabulary) await saveVocabulary(userId, 'studies', ensured.groups)
+      tags = ensured.ids
+    } catch (caught) {
+      setError(errorText(caught, 'Could not read your study tags.'))
+      setBusy(false)
+      return
+    }
+
     const body = newStudy({
       name: opening.name,
       description: '',
-      // what the kind used to say, in the words the tags now say it in
-      tags: ['opening', ...(opening.color === 'any' ? [] : [opening.color])],
+      tags,
       openingId,
       // stamped on the press rather than in a render, which the purity rule forbids
       createdAt: Date.now(),
@@ -181,7 +206,16 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
             <ColorDot color={opening.color} size="w-2.5 h-2.5" />
             <h2 className="text-xl font-semibold text-zinc-100">{opening.name}</h2>
             <span className="text-xs text-zinc-600">{COLOR_LABEL[opening.color]}</span>
-            <FamilyPill line={opening} link />
+            {orderedStudyTags(opening.tags ?? [], openingTags).map(tag => (
+              <Link
+                key={tag}
+                href={`/dashboard?opening=${encodeURIComponent(openingTagValue(tag))}`}
+                title={`Every line tagged ${studyTagName(tag, openingTags)}, on the dashboard`}
+                className={`text-[11px] px-2 py-0.5 rounded-full border hover:brightness-125 transition ${studyTagPill(tag, openingTags)}`}
+              >
+                {studyTagName(tag, openingTags)}
+              </Link>
+            ))}
           </div>
 
           <p className="text-xs text-zinc-500 font-mono mt-1 break-words">

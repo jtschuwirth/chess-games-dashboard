@@ -1,9 +1,9 @@
 import { ALL_OPENINGS, UNCLASSIFIED_OPENING, type Arrival, type Filters } from './dashboard-filters'
 import { matchesCriteria } from './game-filters'
 import {
-  FAMILY_PREFIX,
+  OPENING_TAG_PREFIX,
   arrivedPlayed,
-  familyNodes,
+  openingTagNodes,
   findPath,
   gameMatchesNode,
   gamePositionKeys,
@@ -71,9 +71,9 @@ export function matchesOpening(
     )
   }
 
-  if (opening.startsWith(FAMILY_PREFIX)) {
-    // each member with its sub-variations; `then` and arrival belong to one line, not a family
-    return familyNodes(tree, opening).some(node => gameMatchesNode(game, keys, node))
+  if (opening.startsWith(OPENING_TAG_PREFIX)) {
+    // each line carrying it with its sub-variations; `then` and arrival belong to one line
+    return openingTagNodes(tree, opening).some(node => gameMatchesNode(game, keys, node))
   }
 
   const path = findPath(tree, opening)

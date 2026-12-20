@@ -510,7 +510,7 @@ export default function StudyComposer({
             {known.length === 0 ? (
               <span className="text-xs text-zinc-600">
                 No tags yet —{' '}
-                <Link href="/studies/tags" className="text-zinc-400 hover:text-zinc-100 underline">
+                <Link href="/tags?tab=studies" className="text-zinc-400 hover:text-zinc-100 underline">
                   write the vocabulary
                 </Link>
               </span>
@@ -533,7 +533,7 @@ export default function StudyComposer({
                   </Chip>
                 ))}
                 <Link
-                  href="/studies/tags"
+                  href="/tags?tab=studies"
                   className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
                 >
                   edit the tags

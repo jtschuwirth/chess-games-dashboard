@@ -22,6 +22,7 @@ import {
   type Filters,
 } from '@/lib/dashboard-filters'
 import { getGames, getOpenings, getPatterns, getTagGroups } from '@/lib/firestore'
+import { useVocabulary } from '@/lib/use-vocabulary'
 import MistakeEditDialog from '@/components/MistakeEditDialog'
 import type { TagGroup } from '@/lib/tags'
 import { withFrom } from '@/lib/nav'
@@ -148,6 +149,8 @@ function MistakesBody({ userId }: { userId: string }) {
     setLimit(PAGE_SIZE)
   }, [])
 
+  const openingTags = useVocabulary(userId, 'openings')
+
   const load = useCallback(
     (options?: { fresh: true }) =>
       Promise.all([
@@ -252,6 +255,7 @@ function MistakesBody({ userId }: { userId: string }) {
         scoped={scoped}
         allNodes={allNodes}
         openings={openings}
+        openingTags={openingTags}
         availableControls={availableControls}
         path={path}
         refresh={refresh}

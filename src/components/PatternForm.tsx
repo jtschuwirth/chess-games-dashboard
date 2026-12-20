@@ -297,7 +297,7 @@ export default function PatternForm({
           {known.length === 0 ? (
             <span className="text-xs text-zinc-600">
               No tags yet —{' '}
-              <Link href="/patterns/tags" className="text-zinc-400 hover:text-zinc-100 underline">
+              <Link href="/tags?tab=patterns" className="text-zinc-400 hover:text-zinc-100 underline">
                 write the vocabulary
               </Link>
             </span>
@@ -318,7 +318,7 @@ export default function PatternForm({
                 </Chip>
               ))}
               <Link
-                href="/patterns/tags"
+                href="/tags?tab=patterns"
                 className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
               >
                 edit the tags

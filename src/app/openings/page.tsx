@@ -6,7 +6,8 @@ import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell
 import Button from '@/components/Button'
 import { FilterFrame, FilterGrid, FilterRow, Segmented } from '@/components/FilterPanel'
 import OpeningForm from '@/components/OpeningForm'
-import FamilyPill from '@/components/FamilyPill'
+import TagPills from '@/components/TagPills'
+import { useVocabulary } from '@/lib/use-vocabulary'
 import { INPUT } from '@/components/ui'
 import {
   deleteOpening,
@@ -54,6 +55,7 @@ function readView(): View {
 }
 
 function OpeningsBody({ userId }: { userId: string }) {
+  const openingTags = useVocabulary(userId, 'openings')
   const [openings, setOpenings] = useState<OpeningLine[] | null>(null)
   const [games, setGames] = useState<GameRecord[]>([])
   const [studies, setStudies] = useState<StudyRecord[]>([])
@@ -209,11 +211,17 @@ function OpeningsBody({ userId }: { userId: string }) {
 
   return (
     <>
-      {openings !== null && !editingId && !adding && openings.length > 0 && (
-        <Button onClick={() => setAdding(true)} className="self-start">
-          + Save an opening
-        </Button>
-      )}
+      <div className="flex items-center gap-3">
+        {openings !== null && !editingId && !adding && openings.length > 0 && (
+          <Button onClick={() => setAdding(true)}>+ Save an opening</Button>
+        )}
+        <Link
+          href="/tags?tab=openings"
+          className="ml-auto px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
+        >
+          Tags
+        </Link>
+      </div>
 
       {(editingId || adding || openings?.length === 0) && (
         <OpeningForm
@@ -221,6 +229,7 @@ function OpeningsBody({ userId }: { userId: string }) {
           initial={editing}
           others={(openings ?? []).filter(opening => opening.id !== editingId)}
           onSubmit={handleSubmit}
+          vocabulary={openingTags}
           onCancel={
             editingId ? () => setEditingId(null) : adding ? () => setAdding(false) : undefined
           }
@@ -309,7 +318,7 @@ function OpeningsBody({ userId }: { userId: string }) {
                     <span className="text-xs px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-zinc-400">
                       {COLOR_LABEL[opening.color]}
                     </span>
-                    <FamilyPill line={opening} />
+                    <TagPills tags={opening.tags ?? []} vocabulary={openingTags} />
                     <span className="text-xs text-zinc-600">
                       {/*
                         Other ways in are a count here rather than rows: they are the same

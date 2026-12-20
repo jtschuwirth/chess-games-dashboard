@@ -261,7 +261,7 @@ function StudiesBody({ userId }: { userId: string }) {
         </p>
         <div className="flex items-center gap-3 shrink-0">
           <Link
-            href="/studies/tags"
+            href="/tags?tab=studies"
             className="px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
           >
             Tags

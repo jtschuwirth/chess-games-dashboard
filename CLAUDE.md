@@ -224,14 +224,12 @@ src/
 │   ├── studies/page.tsx        # Studies: the finder, the legacy tab, and a blank one
 │   ├── studies/[id]/page.tsx   # One study: composed of sections, or the fixed panels
 │   ├── studies/templates/page.tsx # The sections a study can be made of
-│   ├── studies/tags/page.tsx   # The words a study can be filed under
 │   ├── models/page.tsx         # Model games: the list, and a pasted PGN
 │   ├── models/[id]/page.tsx    # One model game: the board and the commentary
 │   ├── models/[id]/drill/page.tsx # Guess the next move, from the marked start
 │   ├── patterns/page.tsx       # Thematic patterns: list + create
 │   ├── patterns/drill/page.tsx # Does the pattern still work here?
-│   ├── patterns/tags/page.tsx  # The words a pattern can be filed under
-│   ├── tags/page.tsx           # The words mistakes and exercises carry, and what to study for each
+│   ├── tags/page.tsx           # Every tag vocabulary, a tab each: mistakes, studies, patterns, openings
 │   ├── guides/page.tsx         # Exercise guides: list + create
 │   ├── guides/[id]/page.tsx    # One sheet: the positions, solved on a board
 │   ├── patterns/[id]/page.tsx  # One write-up: the method or the conditions, lines, games
@@ -255,7 +253,7 @@ src/
 │                               # EnginePanel, PatternForm, TagGroupsPanel,
 │                               # StudyIdeaList, StudyIdeaRow, StudyLinks, LinkPicker,
 │                               # StudyComposer, StudySectionCard, DragHandle, AddLineDialog,
-│                               # TagVocabularyEditor, TagPills, TagLinks, TagPractice,
+│                               # TagPills, TagLinks, TagPractice,
 │                               # LineEditor, LineBoards, Outline, OutlineEditor,
 │                               # UploadPanel, AccuracyPanel, StatusTag, Section,
 │                               # PlanDayCard, PlanWeekCard, PlanTemplateCard,
@@ -320,7 +318,9 @@ src/
 │   ├── use-task-drag.ts        # a plan task carried from one day to another
 │   ├── use-reorder.ts          # a list reordered by dragging a handle, playlist-style
 │   ├── reorder.ts              # what a drop means: one entry moved to a new place
-│   ├── tags.ts                 # your own tag vocabulary: groups, stable ids, display names
+│   ├── tags.ts                 # every tag vocabulary: groups, stable ids, names, colours, kinds
+│   ├── tag-sources.ts          # per kind of tag: what carries it, counts, the removal cascade
+│   ├── use-vocabulary.ts       # one vocabulary, flat and in order, for a screen that names tags
 │   ├── upload.ts               # a pasted PGN turned into ordinary game documents
 │   ├── accuracy.ts             # centipawn loss over time, mistakes by think time
 │   ├── daily.ts                # the move loop: the step document, a log, the stored game
@@ -5147,6 +5147,24 @@ src/
 - **The tally is on the section, not only inside the game it came from.** One game says
   you missed their bishop once; six say which step of the loop you do not actually run.
   The per-game panel still carries its own, because that is the one you read while filing.
+
+- **Every tag is one system.** Mistakes, studies, patterns and saved openings each keep a
+  vocabulary on the user document (`TAG_KINDS` in `lib/tags.ts` names the field), and all
+  four are the same shape: groups of tags, each an id that never changes and a name that
+  can, with an optional colour. So a tag can be renamed or moved between groups without
+  touching anything carrying it. `/tags` keeps all of them, a tab each, and every section's
+  "Tags" link opens its tab. `getVocabulary` / `saveVocabulary` read and write any of them;
+  `TAG_SOURCES` in `lib/tag-sources.ts` is the only per-kind code — what carries the tag,
+  how many, and how to take it off them. A new kind of tag is a row in `TAG_KINDS` and an
+  entry in `TAG_SOURCES`, never a new system. The study and pattern lists were flat before
+  groups; a flat list reads as one group called Tags.
+
+  **Families became opening tags.** A saved line carries `tags` from the opening
+  vocabulary; the Opening filter offers each as `tag:<id>`, narrowing to every line carrying
+  it with one breakdown row per line. A `family` written before this reads forward as the
+  tag of its name and is cleared on the next save of that line. A study started from an
+  opening is filed under the studies' vocabulary by name (`ensureTagsNamed`) — opening, its
+  colour and the line's own tags — adding any missing word to an Openings group.
 
 ## Checking the app on a throwaway account
 **Signed-in checks run in Brave, through Claude in Chrome.** The desktop app's own

@@ -11,6 +11,9 @@ import {
 } from '@/lib/opening'
 import { COLOR_LABEL, type NewOpeningLine, type OpeningColor, type OpeningLine } from '@/types/chess'
 import Button from '@/components/Button'
+import Chip from '@/components/Chip'
+import Link from 'next/link'
+import { orderedStudyTags, studyTagName, type StudyTag } from '@/lib/study-tags'
 
 const COLORS: { value: OpeningColor; label: string }[] = (
   ['any', 'white', 'black'] as OpeningColor[]
@@ -21,6 +24,7 @@ export default function OpeningForm({
   others,
   onSubmit,
   onCancel,
+  vocabulary,
 }: {
   /** The line being edited, or null when adding a new one. */
   initial: OpeningLine | null
@@ -28,16 +32,13 @@ export default function OpeningForm({
   others: OpeningLine[]
   onSubmit: (opening: NewOpeningLine) => Promise<void>
   onCancel?: () => void
+  /** The opening tag vocabulary, kept at `/tags`. */
+  vocabulary: StudyTag[]
 }) {
   const [name, setName] = useState(initial?.name ?? '')
   const [pgn, setPgn] = useState(initial?.pgn ?? '')
   const [color, setColor] = useState<OpeningColor>(initial?.color ?? 'any')
-  const [family, setFamily] = useState(initial?.family ?? '')
-  /** Families already used by lines of this colour — a family is one colour. */
-  const families = useMemo(
-    () => [...new Set(others.flatMap(other => (other.color === color && other.family ? [other.family] : [])))].sort(),
-    [others, color],
-  )
+  const [tags, setTags] = useState<string[]>(initial?.tags ?? [])
   /** The other ways in, as the text of each — parsed the same way the main line is. */
   const [altPgns, setAltPgns] = useState<string[]>(
     () => initial?.alts?.map(alt => alt.pgn || formatMoves(alt.moves)) ?? [],
@@ -113,7 +114,7 @@ export default function OpeningForm({
         positionKey: parsed.value.positionKey,
         ply: parsed.value.ply,
         color,
-        family: family.trim() || undefined,
+        tags,
         // a way in that will not parse, or that reaches the main line's own position, is
         // dropped rather than stored — the same bargain an empty exercise makes
         alts: alts.flatMap(alt =>
@@ -125,7 +126,7 @@ export default function OpeningForm({
         setPgn('')
         setAltPgns([])
         setColor('any')
-        setFamily('')
+        setTags([])
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save that opening.')
@@ -258,22 +259,25 @@ export default function OpeningForm({
         </select>
       </label>
 
-      <label className="flex flex-col gap-1.5">
-        <span className="text-xs uppercase tracking-wide text-zinc-500">Family</span>
-        <input
-          value={family}
-          onChange={event => setFamily(event.target.value)}
-          list="opening-families"
-          placeholder="IQP structures"
-          title="Lines that reach the same idea from different places, each kept where it is in the tree. Only lines of the same colour share a family."
-          className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm outline-none focus:border-zinc-600"
-        />
-        <datalist id="opening-families">
-          {families.map(name => (
-            <option key={name} value={name} />
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs uppercase tracking-wide text-zinc-500">Tags</span>
+        <div className="flex gap-1.5 flex-wrap items-center">
+          {orderedStudyTags([...new Set([...vocabulary.map(tag => tag.id), ...tags])], vocabulary).map(id => (
+            <Chip
+              key={id}
+              active={tags.includes(id)}
+              onClick={() =>
+                setTags(current => (current.includes(id) ? current.filter(tag => tag !== id) : [...current, id]))
+              }
+            >
+              {studyTagName(id, vocabulary)}
+            </Chip>
           ))}
-        </datalist>
-      </label>
+          <Link href="/tags?tab=openings" className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors">
+            {vocabulary.length === 0 ? 'write the opening tags' : 'edit the tags'}
+          </Link>
+        </div>
+      </div>
 
       {parsed && !parsed.ok && <p className="text-sm text-red-400">{parsed.message}</p>}
 

@@ -31,6 +31,7 @@ import {
   saveExercisePractice,
   savePracticeGame,
 } from '@/lib/firestore'
+import { useVocabulary } from '@/lib/use-vocabulary'
 import {
   NO_MISTAKE_FILTER,
   activeMoveRows,
@@ -211,6 +212,8 @@ function LearnBody({ userId }: { userId: string }) {
       if (!queueBusy()) terminateEngine()
     }
   }, [])
+
+  const openingTags = useVocabulary(userId, 'openings')
 
   const load = useCallback(
     (options?: { fresh: true }) =>
@@ -586,6 +589,7 @@ function LearnBody({ userId }: { userId: string }) {
         scoped={scoped}
         allNodes={allNodes}
         openings={openings}
+        openingTags={openingTags}
         availableControls={availableControls}
         path={path}
         refresh={refresh}

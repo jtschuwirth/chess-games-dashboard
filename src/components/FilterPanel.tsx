@@ -12,7 +12,8 @@ import {
   type Filters,
 } from '@/lib/dashboard-filters'
 import { SINCE_OPTIONS } from '@/lib/game-filters'
-import { FAMILY_PREFIX, familyLabel, formatMoves, openingFamilies, openingLabel } from '@/lib/opening'
+import { OPENING_TAG_PREFIX, formatMoves, openingLabel, openingTagValue, openingTagsInUse } from '@/lib/opening'
+import { orderedStudyTags, studyTagName, type StudyTag } from '@/lib/study-tags'
 import { ARC_LABEL, cycleDecider, deciders, BY_CLOCK, gameNames } from '@/lib/shape'
 import { tagName } from '@/lib/tags'
 import { formatWait, startWait, useSecondsLeft } from '@/lib/wait'
@@ -446,18 +447,16 @@ function activeFilters(
   filters: Filters,
   allNodes: OpeningNode[],
   availableControls: ControlOption[],
+  openingTags: StudyTag[],
 ): ActiveFilter[] {
   const active: ActiveFilter[] = []
 
   if (filters.opening === UNCLASSIFIED_OPENING) {
     active.push({ key: 'opening', label: 'Not in a saved opening', clear: { opening: ALL_OPENINGS } })
-  } else if (filters.opening.startsWith(FAMILY_PREFIX)) {
-    const family = openingFamilies(allNodes.map(node => node.opening)).find(
-      entry => entry.value === filters.opening,
-    )
+  } else if (filters.opening.startsWith(OPENING_TAG_PREFIX)) {
     active.push({
       key: 'opening',
-      label: family ? `Family: ${familyLabel(family)}` : 'A family with no lines left',
+      label: `Tag: ${studyTagName(filters.opening.slice(OPENING_TAG_PREFIX.length), openingTags)}`,
       clear: { opening: ALL_OPENINGS, arrival: null },
     })
   } else if (filters.opening !== ALL_OPENINGS) {
@@ -582,6 +581,7 @@ export default function FilterPanel({
   scoped,
   allNodes,
   openings,
+  openingTags = [],
   availableControls,
   path,
   refresh,
@@ -605,6 +605,8 @@ export default function FilterPanel({
   scoped: GameRecord[]
   allNodes: OpeningNode[]
   openings: OpeningLine[]
+  /** The opening tag vocabulary, to name the tags the Opening row offers. */
+  openingTags?: StudyTag[]
   availableControls: ControlOption[]
   /** The saved-opening breadcrumb, root first, for the line currently picked. */
   path: OpeningNode[]
@@ -655,11 +657,12 @@ export default function FilterPanel({
   const startFolded = usePhone() && !startOpen
   /** Which of the two panels is showing where there is room for one: the page's own first. */
   const [tab, setTab] = useState<'games' | 'extra'>('extra')
-  const active = scope ? activeFilters(filters, allNodes, availableControls) : []
+  const active = scope ? activeFilters(filters, allNodes, availableControls, openingTags) : []
   const { endedIn, decidedIn, shape, mistakes, reviewed, opening } = filters
   const { source, timeControls, color, since, minRating, maxRating } = filters
   const unclassifiedView = opening === UNCLASSIFIED_OPENING
-  const families = openingFamilies(openings)
+  const tagCounts = openingTagsInUse(openings)
+  const openingTagIds = orderedStudyTags([...tagCounts.keys()], openingTags)
 
   const hiddenActive = [
     endedIn !== null,
@@ -717,11 +720,11 @@ export default function FilterPanel({
               </option>
             ))}
             <option value={UNCLASSIFIED_OPENING}>Not in a saved opening</option>
-            {families.length > 0 && (
-              <optgroup label="Families">
-                {families.map(family => (
-                  <option key={family.value} value={family.value}>
-                    {familyLabel(family)} · {family.lines.length} line{family.lines.length === 1 ? '' : 's'}
+            {openingTagIds.length > 0 && (
+              <optgroup label="Tags">
+                {openingTagIds.map(id => (
+                  <option key={id} value={openingTagValue(id)}>
+                    {studyTagName(id, openingTags)} · {tagCounts.get(id)} line{tagCounts.get(id) === 1 ? '' : 's'}
                   </option>
                 ))}
               </optgroup>

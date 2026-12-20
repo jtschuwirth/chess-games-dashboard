@@ -32,12 +32,19 @@ import {
   applySettings,
   type AnalysisSettings,
 } from './settings'
-import { applyTagGroups, normalizeTagGroups, type TagGroup } from './tags'
+import {
+  TAG_KINDS,
+  applyTagGroups,
+  flatTags,
+  normalizeTagGroups,
+  type TagGroup,
+  type TagKind,
+} from './tags'
 import { normalizePlan } from './plan'
 import { normalizeGuide, withExerciseTags } from './exercise'
 import { moveStepBody, normalizeDailyGame, normalizeMoveStep, sortSteps } from './daily'
 import { normalizeStudyRecord, studyRecordBody } from './studies'
-import { normalizeStudyTags, studyTagsBody, type StudyTag } from './study-tags'
+import type { StudyTag } from './study-tags'
 import { normalizeSectionTemplate, sectionTemplateBody } from './study-sections'
 import { modelGameBody, normalizeModelGame } from './model-game'
 import { differs, isUnnamed, type UploadPatch } from './upload'
@@ -804,7 +811,8 @@ export async function updateOpening(
     ...openingBody(opening),
     // an update merges, so a line whose last other way in was removed has to be told so
     alts: opening.alts && opening.alts.length > 0 ? opening.alts : deleteField(),
-    family: opening.family?.trim() || deleteField(),
+    tags: opening.tags && opening.tags.length > 0 ? opening.tags : deleteField(),
+    family: deleteField(),
     updatedAt: Date.now(),
     ...stamp(),
   })
@@ -1217,46 +1225,25 @@ export async function deleteStudyRecord(userId: string, studyId: string): Promis
   await deleteDoc(doc(db, 'users', userId, STUDIES, studyId))
 }
 
-/* ------------------------------------------------------- study tag vocabulary */
+/* ------------------------------------------------------- tag vocabularies */
 
 /**
- * The words a study can be filed under, off the user document.
+ * A tag vocabulary off the user document, as groups. Every kind of tag is kept in the
+ * same shape — groups of tags, ids that hold still and names that do not — so this one
+ * read and `saveVocabulary` serve them all. The mistakes' list goes through the account
+ * config, since the analysis reads it as a module value; the rest have no seed.
  *
- * One field rather than a collection, because it is one list of tens of strings read on
- * every studies screen: a document per tag would be a read per tag to answer a question
- * one read already answers. It is the shape the review vocabulary already takes, in the
- * same document.
- *
- * Read **fresh** by default, like the studies themselves: a tag added on a phone and a
- * study tagged with it on a laptop must not disagree about whether the word exists, and
- * a cache-first read of the user document is exactly how that happens.
+ * Read **fresh** by default: a tag added on a phone and a study tagged with it on a
+ * laptop must not disagree about whether the word exists.
  */
-export async function getStudyTags(
+export async function getVocabulary(
   userId: string,
-  options?: LiveReadOptions<StudyTag[]>,
-): Promise<StudyTag[]> {
-  return readVocabulary(userId, 'studyTags', options)
-}
-
-/**
- * The words a pattern can be filed under — the same shape as the studies' list, in a field
- * of its own on the same document, because the words a pattern is about are not the words
- * a study is about.
- */
-export async function getPatternTags(
-  userId: string,
-  options?: LiveReadOptions<StudyTag[]>,
-): Promise<StudyTag[]> {
-  return readVocabulary(userId, 'patternTags', options)
-}
-
-/** One tag vocabulary off the user document: device first when `onFresh` is given. */
-async function readVocabulary(
-  userId: string,
-  field: 'studyTags' | 'patternTags',
-  options?: LiveReadOptions<StudyTag[]>,
-): Promise<StudyTag[]> {
-  const read = (data: Record<string, unknown> | null) => normalizeStudyTags(data?.[field])
+  kind: TagKind,
+  options?: LiveReadOptions<TagGroup[]>,
+): Promise<TagGroup[]> {
+  if (kind === 'mistakes') return getTagGroups(userId, { fresh: options?.fresh ?? true })
+  const field = TAG_KINDS[kind].field
+  const read = (data: Record<string, unknown> | null) => normalizeTagGroups(data?.[field], [])
   const onFresh = options?.onFresh
   if (onFresh && !options?.fresh) {
     try {
@@ -1273,81 +1260,76 @@ async function readVocabulary(
   return read(await getProfileDoc(userId, { fresh: options?.fresh ?? true }))
 }
 
+/** A vocabulary's tags in order, for the screens that draw and pick them flat. */
+async function flatVocabulary(
+  userId: string,
+  kind: TagKind,
+  options?: LiveReadOptions<StudyTag[]>,
+): Promise<StudyTag[]> {
+  const onFresh = options?.onFresh
+  const groups = await getVocabulary(userId, kind, {
+    fresh: options?.fresh,
+    onFresh: onFresh && (fresh => onFresh(flatTags(fresh))),
+  })
+  return flatTags(groups)
+}
+
+export const getStudyTags = (userId: string, options?: LiveReadOptions<StudyTag[]>) =>
+  flatVocabulary(userId, 'studies', options)
+export const getPatternTags = (userId: string, options?: LiveReadOptions<StudyTag[]>) =>
+  flatVocabulary(userId, 'patterns', options)
+export const getOpeningTags = (userId: string, options?: LiveReadOptions<StudyTag[]>) =>
+  flatVocabulary(userId, 'openings', options)
+
 /**
- * The vocabulary, written whole.
- *
- * An array field is replaced by a write rather than merged, which is the one shape where
- * Firestore's merge does what is wanted here with no `deleteField` dance — so a tag you
- * removed actually goes. The `merge` is about the rest of the document: the profile, the
- * analysis settings and the review vocabulary are fields of it and none of them is this
- * screen's to touch.
+ * A vocabulary, written whole. An array field is replaced by a write rather than merged,
+ * so a tag or group you removed actually goes; the `merge` keeps the rest of the document.
  */
-export async function saveStudyTags(userId: string, tags: StudyTag[]): Promise<StudyTag[]> {
-  const next = studyTagsBody(tags)
-  await setDoc(doc(db, 'users', userId), { studyTags: next }, { merge: true })
+export async function saveVocabulary(
+  userId: string,
+  kind: TagKind,
+  groups: TagGroup[],
+): Promise<TagGroup[]> {
+  if (kind === 'mistakes') return saveTagGroups(userId, groups)
+  const next = normalizeTagGroups(
+    groups.map(group => ({
+      ...group,
+      name: group.name.trim(),
+      tags: group.tags.map(tag => ({ ...tag, name: tag.name.trim() })),
+    })),
+    [],
+  )
+  await setDoc(doc(db, 'users', userId), { [TAG_KINDS[kind].field]: next }, { merge: true })
   return next
 }
 
 /**
- * Take a tag off every study carrying it.
- *
- * Removing a word from the vocabulary has to mean removing it, or the finder goes on
- * offering a tag that is not in the list and the only way to be rid of it is to open each
- * study and unpick it by hand. So the removal cascades, and the control that calls it says
- * how many studies it will touch first — this is the one write here that cannot be undone
- * by writing the tag back.
- *
- * Only `tags` is rewritten, and only on the studies that actually carry it: a handful
- * rather than all of them.
+ * Take tags off every document carrying them, in a collection whose documents hold a
+ * `tags` list — studies, patterns, saved openings. Removing a word from a vocabulary has
+ * to mean removing it, or the finder goes on offering it. Only `tags` is rewritten, and
+ * only where it changes.
  */
-export async function removeStudyTagEverywhere(
+export async function removeTagsFrom(
   userId: string,
-  studies: StudyRecord[],
-  tagId: string,
+  kind: Exclude<TagKind, 'mistakes'>,
+  items: { id: string; tags?: string[] }[],
+  tagIds: string[],
 ): Promise<number> {
-  const affected = studies.filter(study => study.tags.includes(tagId))
-
+  const collectionId = { studies: STUDIES, patterns: PATTERNS, openings: 'patterns' }[kind]
+  const affected = items.filter(item => item.tags?.some(tag => tagIds.includes(tag)))
   await Promise.all(
-    affected.map(study =>
+    affected.map(item =>
       setDoc(
-        doc(db, 'users', userId, STUDIES, study.id),
-        { tags: study.tags.filter(tag => tag !== tagId), updatedAt: Date.now() },
+        doc(db, 'users', userId, collectionId, item.id),
+        {
+          tags: (item.tags ?? []).filter(tag => !tagIds.includes(tag)),
+          // a saved opening read by what changed has to be told it changed
+          ...(kind === 'openings' ? stamp() : kind === 'studies' ? { updatedAt: Date.now() } : {}),
+        },
         { merge: true },
       ),
     ),
   )
-
-  return affected.length
-}
-
-/** The pattern vocabulary, written whole — `saveStudyTags` for the other list. */
-export async function savePatternTags(userId: string, tags: StudyTag[]): Promise<StudyTag[]> {
-  const next = studyTagsBody(tags)
-  await setDoc(doc(db, 'users', userId), { patternTags: next }, { merge: true })
-  return next
-}
-
-/**
- * Take a tag off every pattern carrying it — `removeStudyTagEverywhere`, one collection
- * along. A single-field merge, so nothing else on a write-up is touched.
- */
-export async function removePatternTagEverywhere(
-  userId: string,
-  patterns: PatternRecord[],
-  tagId: string,
-): Promise<number> {
-  const affected = patterns.filter(pattern => pattern.tags.includes(tagId))
-
-  await Promise.all(
-    affected.map(pattern =>
-      setDoc(
-        doc(db, 'users', userId, PATTERNS, pattern.id),
-        { tags: pattern.tags.filter(tag => tag !== tagId) },
-        { merge: true },
-      ),
-    ),
-  )
-
   return affected.length
 }
 

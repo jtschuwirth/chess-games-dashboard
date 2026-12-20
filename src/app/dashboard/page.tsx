@@ -18,16 +18,16 @@ import ThinkPanel from '@/components/ThinkPanel'
 import VariationTable, { type VariationRow } from '@/components/VariationTable'
 import { onAnalysed, stopAll } from '@/lib/analysis-queue'
 import { getGames, getOpenings, getProfile, getRatingHistory } from '@/lib/firestore'
+import { useVocabulary } from '@/lib/use-vocabulary'
+import { studyTagName } from '@/lib/study-tags'
 import { sinceTimestamp } from '@/lib/game-filters'
 import type { RatingHistory } from '@/lib/rating-history'
 import {
   branchAbove,
   branchesFrom,
   buildOpeningTree,
-  FAMILY_PREFIX,
-  familyLabel,
-  familyNodes,
-  openingFamilies,
+  OPENING_TAG_PREFIX,
+  openingTagNodes,
   findPath,
   flattenTree,
   formatMoves,
@@ -96,6 +96,8 @@ function DashboardBody({ userId }: { userId: string }) {
   }, [])
 
   /** State only moves in the callbacks: setting it synchronously here would cascade. */
+  const openingTags = useVocabulary(userId, 'openings')
+
   const load = useCallback(
     (options?: { fresh: true }) =>
       Promise.all([
@@ -173,15 +175,14 @@ function DashboardBody({ userId }: { userId: string }) {
     [tree, opening],
   )
   const current = path.length > 0 ? path[path.length - 1] : null
-  /** A family picked in the Opening row: its lines, each a row of the breakdown. */
-  const family = useMemo(() => {
-    if (!opening.startsWith(FAMILY_PREFIX)) return null
-    const found = openingFamilies(openings).find(entry => entry.value === opening)
+  /** A tag picked in the Opening row: the lines carrying it, each a row of the breakdown. */
+  const tagged = useMemo(() => {
+    if (!opening.startsWith(OPENING_TAG_PREFIX)) return null
     return {
-      label: found ? familyLabel(found) : 'a family with no lines left',
-      nodes: familyNodes(tree, opening),
+      label: studyTagName(opening.slice(OPENING_TAG_PREFIX.length), openingTags),
+      nodes: openingTagNodes(tree, opening),
     }
-  }, [opening, openings, tree])
+  }, [opening, openingTags, tree])
   const parent = path.length > 1 ? path[path.length - 2] : null
 
   /**
@@ -252,8 +253,8 @@ function DashboardBody({ userId }: { userId: string }) {
       decidedAt: averageDecidingMove(games),
     })
 
-    const children = family
-      ? family.nodes
+    const children = tagged
+      ? tagged.nodes
       : unclassifiedView || then.length > 0
         ? []
         : current
@@ -268,8 +269,8 @@ function DashboardBody({ userId }: { userId: string }) {
 
       return {
         key: node.opening.id,
-        // a family's lines sit in different places, so each is named by its whole path
-        name: family
+        // a tag's lines sit in different places, so each is named by its whole path
+        name: tagged
           ? findPath(tree, node.opening.id).map(entry => entry.opening.name).join(' › ')
           : openingLabel(node.opening),
         note: formatMoves(node.opening.moves),
@@ -333,7 +334,7 @@ function DashboardBody({ userId }: { userId: string }) {
     }
 
     return rows
-  }, [scoped, current, tree, positionKeys, patch, unclassifiedView, then, branches, path, family])
+  }, [scoped, current, tree, positionKeys, patch, unclassifiedView, then, branches, path, tagged])
 
   /**
    * Each game at the most specific line under the selection that still holds five of
@@ -514,6 +515,7 @@ function DashboardBody({ userId }: { userId: string }) {
         scoped={scoped}
         allNodes={allNodes}
         openings={openings}
+        openingTags={openingTags}
         availableControls={availableControls}
         path={path}
         refresh={refresh}
@@ -579,8 +581,8 @@ function DashboardBody({ userId }: { userId: string }) {
           title={
             then.length > 0
               ? `${picked} · ${formatMoves(then, ply)}`
-              : family
-                ? `Family: ${family.label}`
+              : tagged
+                ? `Tag: ${tagged.label}`
                 : current
                 ? `Out of ${picked}`
                 : unclassifiedView

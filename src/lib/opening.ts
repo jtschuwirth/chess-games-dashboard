@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js'
 import { fastPositionKeys } from './fast-replay'
 import { normalizeStudy } from './study'
+import { readTags } from './study-tags'
 import {
   COLOR_LABEL,
   type AltLine,
@@ -462,7 +463,6 @@ export function searchLines(nodes: OpeningNode[], text: string, color: OpeningCo
     const found =
       (color === 'any' || opening.color === 'any' || opening.color === color) &&
       (opening.name.toLowerCase().includes(words) ||
-        Boolean(opening.family?.toLowerCase().includes(words)) ||
         (moves !== '' &&
           openingLines(opening).some(line =>
             ` ${line.moves.join(' ').toLowerCase()}`.includes(` ${moves}`),
@@ -694,48 +694,30 @@ export function openingBody(opening: NewOpeningLine): NewOpeningLine {
   }
 
   if (opening.alts && opening.alts.length > 0) body.alts = opening.alts
-  const family = opening.family?.trim()
-  if (family) body.family = family
+  const tags = readTags(opening.tags)
+  if (tags.length > 0) body.tags = tags
 
   return body
 }
 
-/** The Opening filter's value for a family, beside a line id and the two fixed ones. */
-export const FAMILY_PREFIX = 'family:'
+/** The Opening filter's value for a tag, beside a line id and the two fixed ones. */
+export const OPENING_TAG_PREFIX = 'tag:'
 
-/** A line's family as a filter value — colour included, since a family is one colour. */
-export function familyValue(line: Pick<OpeningLine, 'family' | 'color'>): string | null {
-  return line.family ? `${FAMILY_PREFIX}${line.color}:${line.family}` : null
+export function openingTagValue(tagId: string): string {
+  return OPENING_TAG_PREFIX + tagId
 }
 
-export interface OpeningFamily {
-  value: string
-  name: string
-  color: OpeningColor
-  lines: OpeningLine[]
+/** The saved lines carrying a tag, given as its filter value, as nodes of the tree. */
+export function openingTagNodes(tree: OpeningNode[], value: string): OpeningNode[] {
+  const id = value.slice(OPENING_TAG_PREFIX.length)
+  return flattenTree(tree).filter(node => node.opening.tags?.includes(id))
 }
 
-/** Every family the saved lines name, read off the lines themselves: there is no list. */
-export function openingFamilies(openings: OpeningLine[]): OpeningFamily[] {
-  const families = new Map<string, OpeningFamily>()
-  for (const line of openings) {
-    const value = familyValue(line)
-    if (!value) continue
-    const family = families.get(value) ?? { value, name: line.family!, color: line.color, lines: [] }
-    family.lines.push(line)
-    families.set(value, family)
-  }
-  return [...families.values()].sort((a, b) => a.name.localeCompare(b.name) || a.color.localeCompare(b.color))
-}
-
-/** "Barmen endgame offer (White)" — the family named the way a line is. */
-export function familyLabel(family: Pick<OpeningFamily, 'name' | 'color'>): string {
-  return family.name + COLOR_SUFFIX[family.color]
-}
-
-/** The saved lines in a family, as nodes of the tree. */
-export function familyNodes(tree: OpeningNode[], value: string): OpeningNode[] {
-  return flattenTree(tree).filter(node => familyValue(node.opening) === value)
+/** Every tag the saved lines carry, with how many carry it. */
+export function openingTagsInUse(openings: OpeningLine[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const line of openings) for (const id of line.tags ?? []) counts.set(id, (counts.get(id) ?? 0) + 1)
+  return counts
 }
 
 export function normalizeOpening(raw: Omit<OpeningLine, 'keys'>): OpeningLine {
@@ -754,7 +736,13 @@ export function normalizeOpening(raw: Omit<OpeningLine, 'keys'>): OpeningLine {
   */
   const keys = [...new Set([raw.positionKey, ...alts.map(alt => alt.positionKey)])]
 
+  // a family, from before families became tags, reads forward as the tag of its name
+  const legacy = (raw as { family?: unknown }).family
+  const tags = readTags([...(raw.tags ?? []), ...(typeof legacy === 'string' ? [legacy] : [])])
   const read: OpeningLine = { ...raw, alts, keys, study: normalizeStudy(raw.study) }
+  delete (read as { family?: unknown }).family
+  if (tags.length > 0) read.tags = tags
+  else delete read.tags
   // a line with no other way in carries no empty array to be read back as one
   if (alts.length === 0) delete read.alts
 

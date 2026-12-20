@@ -29,9 +29,124 @@ export interface Tag {
   id: string
   /** What it is called now. Changing it reaches every review at once. */
   name: string
+  /** The pill's colour. Absent is plain grey, and is how it is stored. */
+  color?: TagColor
   /** The write-ups to go to for this one. Kept here only: they list their tags by reading this. */
   patternIds?: string[]
   studyIds?: string[]
+}
+
+/**
+ * The colours a tag can be, in the order the maintainer offers them. A short fixed list
+ * because tags have to read apart at a glance, and the classes are spelled out whole —
+ * Tailwind never generates a class assembled from a variable.
+ */
+export const TAG_COLORS = [
+  'zinc',
+  'red',
+  'orange',
+  'amber',
+  'lime',
+  'emerald',
+  'teal',
+  'sky',
+  'indigo',
+  'violet',
+  'fuchsia',
+  'rose',
+] as const
+
+export type TagColor = (typeof TAG_COLORS)[number]
+
+/** The pill: border, fill and ink, readable on the dark panels. */
+export const TAG_PILL: Record<TagColor, string> = {
+  zinc: 'border-zinc-600 bg-zinc-800 text-zinc-200',
+  red: 'border-red-500/60 bg-red-500/15 text-red-200',
+  orange: 'border-orange-500/60 bg-orange-500/15 text-orange-200',
+  amber: 'border-amber-500/60 bg-amber-500/15 text-amber-200',
+  lime: 'border-lime-500/60 bg-lime-500/15 text-lime-200',
+  emerald: 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200',
+  teal: 'border-teal-500/60 bg-teal-500/15 text-teal-200',
+  sky: 'border-sky-500/60 bg-sky-500/15 text-sky-200',
+  indigo: 'border-indigo-400/60 bg-indigo-500/15 text-indigo-200',
+  violet: 'border-violet-500/60 bg-violet-500/15 text-violet-200',
+  fuchsia: 'border-fuchsia-500/60 bg-fuchsia-500/15 text-fuchsia-200',
+  rose: 'border-rose-500/60 bg-rose-500/15 text-rose-200',
+}
+
+/** The solid swatch the maintainer draws for each colour. */
+export const TAG_SWATCH: Record<TagColor, string> = {
+  zinc: 'bg-zinc-400',
+  red: 'bg-red-500',
+  orange: 'bg-orange-500',
+  amber: 'bg-amber-400',
+  lime: 'bg-lime-400',
+  emerald: 'bg-emerald-500',
+  teal: 'bg-teal-400',
+  sky: 'bg-sky-400',
+  indigo: 'bg-indigo-400',
+  violet: 'bg-violet-500',
+  fuchsia: 'bg-fuchsia-500',
+  rose: 'bg-rose-500',
+}
+
+export function readTagColor(raw: unknown): TagColor | undefined {
+  return typeof raw === 'string' && (TAG_COLORS as readonly string[]).includes(raw) && raw !== 'zinc'
+    ? (raw as TagColor)
+    : undefined
+}
+
+/**
+ * The lists of tags the account keeps, one per kind of thing tagged, all in the one
+ * shape: groups of tags, each tag an id that cannot change and a name that can. A new
+ * thing to tag is a row here and a field on the user document, not a new system.
+ */
+export const TAG_KINDS = {
+  mistakes: { label: 'Mistakes', field: 'tags', noun: ['entry', 'entries'] },
+  studies: { label: 'Studies', field: 'studyTags', noun: ['study', 'studies'] },
+  patterns: { label: 'Patterns', field: 'patternTags', noun: ['pattern', 'patterns'] },
+  openings: { label: 'Openings', field: 'openingTags', noun: ['line', 'lines'] },
+} as const
+
+export type TagKind = keyof typeof TAG_KINDS
+
+export function isTagKind(value: unknown): value is TagKind {
+  return typeof value === 'string' && Object.hasOwn(TAG_KINDS, value)
+}
+
+/** Every tag of a vocabulary, in the order the groups and the tags inside them are kept. */
+export function flatTags(groups: TagGroup[]): Tag[] {
+  return groups.flatMap(group => group.tags)
+}
+
+/**
+ * The ids of the tags with these names, adding any the vocabulary lacks to `groupName`.
+ * A name is matched case-blind, so a word already in the list is reused, not duplicated.
+ */
+export function ensureTagsNamed(
+  groups: TagGroup[],
+  names: string[],
+  groupName: string,
+): { groups: TagGroup[]; ids: string[] } {
+  let next = groups
+  const ids: string[] = []
+  for (const raw of names) {
+    const name = raw.trim()
+    if (name.length === 0) continue
+    const found = flatTags(next).find(tag => tag.name.trim().toLowerCase() === name.toLowerCase())
+    if (found) {
+      ids.push(found.id)
+      continue
+    }
+    const tag: Tag = { id: newTagId(), name }
+    const at = next.findIndex(group => group.name === groupName)
+    next =
+      at >= 0
+        ? next.map((group, index) => (index === at ? { ...group, tags: [...group.tags, tag] } : group))
+        : [...next, { id: newTagId(), name: groupName, tags: [tag] }]
+    ids.push(tag.id)
+  }
+  return { groups: next, ids: [...new Set(ids)] }
 }
 
 export type TagLinkField = 'patternIds' | 'studyIds'
@@ -204,7 +319,8 @@ export const PATTERN_GROUP = 'Pattern'
  * a render, which is what the purity rule asks.
  */
 export function newTagId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+  // lower-case by construction: study and pattern tags are canonicalised by `readTags`
+  return 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 }
 
 /**
@@ -226,13 +342,22 @@ export function newTagId(): string {
  * writes through this on every keystroke, and a half-typed name must not be rearranged
  * under the cursor: that is the phase editor's lesson, and the tag picker's before it.
  */
-export function normalizeTagGroups(raw: unknown): TagGroup[] {
-  if (!Array.isArray(raw)) return DEFAULT_TAG_GROUPS
+export function normalizeTagGroups(
+  raw: unknown,
+  fallback: TagGroup[] = DEFAULT_TAG_GROUPS,
+): TagGroup[] {
+  if (!Array.isArray(raw)) return fallback
+
+  // a flat list of tags — how the study and pattern lists were stored before groups
+  const grouped = raw.every(
+    entry => entry && typeof entry === 'object' && Array.isArray((entry as TagGroup).tags),
+  )
+  if (!grouped) raw = [{ id: 'tags', name: 'Tags', tags: raw }]
 
   const seen = new Set<string>()
   const out: TagGroup[] = []
 
-  for (const entry of raw) {
+  for (const entry of raw as unknown[]) {
     if (!entry || typeof entry !== 'object') continue
     const group = entry as { id?: unknown; name?: unknown; tags?: unknown }
 
@@ -259,9 +384,10 @@ export function normalizeTagGroups(raw: unknown): TagGroup[] {
 
       seen.add(tag.id)
       // a tag whose name was cleared still has to be pickable, and its id is what it was
+      const color = typeof raw === 'object' ? readTagColor((raw as Tag).color) : undefined
       tags.push(
         withTagLinks(
-          { id: tag.id, name: tag.name.length > 0 ? tag.name : tag.id },
+          { id: tag.id, name: tag.name.length > 0 ? tag.name : tag.id, ...(color ? { color } : {}) },
           typeof raw === 'object' ? (raw as Tag) : {},
         ),
       )
@@ -275,8 +401,9 @@ export function normalizeTagGroups(raw: unknown): TagGroup[] {
     if (out.length >= MAX_TAG_GROUPS) break
   }
 
-  // a vocabulary that normalises to nothing would leave the review form with no tags
-  return seen.size > 0 ? out : DEFAULT_TAG_GROUPS
+  // a vocabulary that normalises to nothing would leave the review form with no tags;
+  // a list with no seed is allowed to be empty, groups and all
+  return seen.size > 0 || fallback.length === 0 ? out : fallback
 }
 
 /**
