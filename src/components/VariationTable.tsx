@@ -45,12 +45,15 @@ export default function VariationTable({
   caption,
   rows,
   up,
+  into,
 }: {
   title: string
   caption?: string
   rows: VariationRow[]
   /** Climbs back out of the variation you drilled into. */
   up?: UpLink
+  /** The saved line this position already is, when the moves walked into one. */
+  into?: UpLink
 }) {
   return (
     <Panel id="variations" title={title}>
@@ -86,6 +89,19 @@ export default function VariationTable({
                   >
                     <span aria-hidden="true">↑</span>
                     Back to {up.label}
+                  </button>
+                </td>
+              </tr>
+            )}
+            {into && (
+              <tr className="bg-zinc-900 hover:bg-zinc-800 transition-colors">
+                <td colSpan={8} className="px-4 py-2">
+                  <button
+                    onClick={into.onSelect}
+                    className="flex items-center gap-2 text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
+                  >
+                    <span aria-hidden="true">→</span>
+                    This is {into.label}
                   </button>
                 </td>
               </tr>

@@ -18,11 +18,14 @@ export type Arrival = 'played' | 'transposed'
 export interface Filters extends GameCriteria {
   opening: string
   arrival: Arrival | null
+  /** The moves played after the picked line, so a position need not be saved to be a slice. */
+  then: string[]
 }
 
 export const DEFAULT_FILTERS: Filters = {
   opening: ALL_OPENINGS,
   arrival: null,
+  then: [],
   timeControls: [],
   since: 'all',
   minRating: null,
@@ -35,6 +38,18 @@ export const DEFAULT_FILTERS: Filters = {
   shape: null,
   reviewed: null,
   tag: null,
+}
+
+/** The moves after a line belong to that line, so picking another one drops them. */
+export function patchFilters(filters: Filters, changes: Partial<Filters>): Filters {
+  return { ...filters, ...(changes.opening !== undefined && { then: [] }), ...changes }
+}
+
+const SAN = /^(O-O(-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](=[QRBN])?)[+#]?$/
+
+function readThen(raw: string | null): string[] {
+  const moves = raw ? raw.split(',') : []
+  return moves.every(san => SAN.test(san)) ? moves : []
 }
 
 function readRating(raw: string | null): number | null {
@@ -102,6 +117,7 @@ export function readFilters(params: { get: (key: string) => string | null }): Fi
   return {
     opening: params.get('opening') || ALL_OPENINGS,
     arrival: readArrival(params.get('arrival')),
+    then: readThen(params.get('then')),
     timeControls: controls,
     since: since && isSinceKey(since) ? (since as SinceKey) : 'all',
     minRating: readRating(params.get('minElo')),
@@ -122,6 +138,7 @@ export function writeFilters(filters: Filters): string {
   const params = new URLSearchParams()
   if (filters.opening !== ALL_OPENINGS) params.set('opening', filters.opening)
   if (filters.arrival) params.set('arrival', filters.arrival)
+  if (filters.then.length > 0) params.set('then', filters.then.join(','))
   if (filters.timeControls.length > 0) params.set('tc', filters.timeControls.join(','))
   if (filters.since !== 'all') params.set('since', filters.since)
   if (filters.minRating !== null) params.set('minElo', String(filters.minRating))

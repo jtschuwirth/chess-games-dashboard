@@ -16,6 +16,7 @@ import {
   DEFAULT_FILTERS,
   ALL_OPENINGS,
   UNCLASSIFIED_OPENING,
+  patchFilters,
   readFilters,
   writeFilters,
   type Filters,
@@ -143,7 +144,7 @@ function MistakesBody({ userId }: { userId: string }) {
   }, [filters, mistakeFilter])
 
   const patch = useCallback((changes: Partial<Filters>) => {
-    setFilters(prev => ({ ...prev, ...changes }))
+    setFilters(prev => patchFilters(prev, changes))
     setLimit(PAGE_SIZE)
   }, [])
 

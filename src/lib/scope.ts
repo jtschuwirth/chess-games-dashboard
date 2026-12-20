@@ -6,6 +6,7 @@ import {
   gameMatchesNode,
   gamePositionKeys,
   openingRoute,
+  playedAfter,
   type GameKeys,
   type OpeningNode,
 } from './opening'
@@ -58,10 +59,14 @@ export function matchesOpening(
   tree: OpeningNode[],
   opening: string,
   arrival: Arrival | null = null,
+  then: string[] = [],
 ): boolean {
   if (opening === ALL_OPENINGS) return true
   if (opening === UNCLASSIFIED_OPENING) {
-    return !tree.some(node => gameMatchesNode(game, keys, node))
+    return (
+      playedAfter(game, keys, null, then) !== null &&
+      !tree.some(node => gameMatchesNode(game, keys, node))
+    )
   }
 
   const path = findPath(tree, opening)
@@ -69,6 +74,7 @@ export function matchesOpening(
 
   const node = path[path.length - 1]
   if (!gameMatchesNode(game, keys, node)) return false
+  if (then.length > 0 && playedAfter(game, keys, node.opening, then) === null) return false
   if (!arrival) return true
 
   /*
@@ -97,7 +103,14 @@ export function scopeGames(
       matchesCriteria(game, filters, now) &&
       // checked here as well, because asking for a game's keys is what replays it
       (filters.opening === ALL_OPENINGS ||
-        matchesOpening(game, keys.get(game.id) ?? new Map(), tree, filters.opening, filters.arrival)),
+        matchesOpening(
+          game,
+          keys.get(game.id) ?? new Map(),
+          tree,
+          filters.opening,
+          filters.arrival,
+          filters.then,
+        )),
   )
 }
 

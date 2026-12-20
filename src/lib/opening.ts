@@ -149,10 +149,15 @@ export function reachedAt(keys: GameKeys, opening: OpeningLine): number | null {
   return first
 }
 
-/** ["e4","c6","d4"] -> "1. e4 c6 2. d4" */
-export function formatMoves(moves: string[]): string {
+/** ["e4","c6","d4"] -> "1. e4 c6 2. d4"; `from` is the half-moves already played. */
+export function formatMoves(moves: string[], from = 0): string {
   return moves
-    .map((san, i) => (i % 2 === 0 ? `${i / 2 + 1}. ${san}` : san))
+    .map((san, i) => {
+      const ply = from + i
+      const number = Math.floor(ply / 2) + 1
+      if (ply % 2 === 0) return `${number}. ${san}`
+      return i === 0 ? `${number}… ${san}` : san
+    })
     .join(' ')
 }
 
@@ -257,42 +262,133 @@ export function gameMatchesNode(game: GameRecord, keys: GameKeys, node: OpeningN
   return subtreeOpenings(node).some(opening => gameMatchesOpening(game, keys, opening))
 }
 
+/* -------------------------------------------------- walking on past a saved line */
+
 /**
- * Where a game went after reaching this line, when it left for a saved line that is not
- * under it.
+ * The half-move a game stands at once it has reached `opening` and then played `then`,
+ * or null when it did not. No opening is the starting position.
  *
- * The breakdown under a node splits its games by sub-variation and sweeps the rest into
- * **Other lines** — which was reading as "nothing more is known about these", when what
- * is actually known is the most interesting thing on the row: they reached the Modern
- * Variation and then transposed into the Exchange. The destination is a saved line with
- * its own page, its own sub-variations and its own games, so burying it loses the next
- * question rather than answering it.
- *
- * **The first arrival after this one that is outside the subtree**, which is literally
- * where it went next. Later ones are where it went after *that*, and are the same
- * question asked again one line along — which is what clicking through is for. A game
- * that reached this line and no other saved line afterwards has no departure and stays
- * in Other lines, which is the honest answer for it.
- *
- * Ancestors are excluded by the same test rather than by a second rule: a line this one
- * is nested under was reached *before* it, so the ply comparison already drops it.
+ * shortcut: `then` is matched as the moves were played, so a transposition inside it is
+ * another branch; match by position if the same idea keeps showing up as two rows.
  */
-export function departedTo(
-  nodes: OpeningNode[],
-  node: OpeningNode,
+export function playedAfter(
   game: GameRecord,
   keys: GameKeys,
-): OpeningNode | null {
-  const route = openingRoute(nodes, game, keys)
-  const here = route.find(arrival => arrival.node.opening.id === node.opening.id)
-  if (!here) return null
+  opening: OpeningLine | null,
+  then: string[],
+): number | null {
+  const from = opening ? reachedAt(keys, opening) : 0
+  if (from === null || !then.every((san, i) => game.moves[from + i] === san)) return null
+  return from + then.length
+}
 
-  const under = new Set(subtreeOpenings(node).map(opening => opening.id))
-  const next = route.find(
-    arrival => arrival.ply > here.ply && !under.has(arrival.node.opening.id),
-  )
+export interface MoveBranch {
+  san: string
+  games: GameRecord[]
+  /** How many of them reached no saved sub-variation. */
+  unsaved: number
+  /** The saved line this very move lands in, in its own order or by transposition. */
+  lands: OpeningNode | null
+}
 
-  return next?.node ?? null
+export interface Branches {
+  /** The saved line the position stood on is itself, past the one that was picked. */
+  at: OpeningNode | null
+  moves: MoveBranch[]
+  /** Saved lines reached further on, by the games that reached them next. */
+  lines: { node: OpeningNode; games: GameRecord[] }[]
+  /** Games with no move after this position. */
+  ended: GameRecord[]
+}
+
+/**
+ * Where games went from a position: `opening` and then `then`, over games already there.
+ *
+ * A move's count is every game that played it, since that is what pressing it shows. On
+ * the line itself a move is left out when a saved sub-variation already covers all its
+ * games, and `lines` holds only games no sub-variation claims, or the rows would repeat
+ * the sub-variations listed beside them.
+ */
+export function branchesFrom(
+  nodes: OpeningNode[],
+  opening: OpeningNode | null,
+  then: string[],
+  games: GameRecord[],
+  keysOf: (game: GameRecord) => GameKeys,
+): Branches {
+  const moves = new Map<string, MoveBranch>()
+  const lines = new Map<string, { node: OpeningNode; games: GameRecord[] }>()
+  const ended: GameRecord[] = []
+  let at: OpeningNode | null = null
+
+  for (const game of games) {
+    const keys = keysOf(game)
+    const ply = playedAfter(game, keys, opening?.opening ?? null, then)
+    if (ply === null) continue // it reached only a sub-variation, which has its own row
+
+    const saved =
+      then.length === 0 &&
+      (opening?.children.some(child => gameMatchesNode(game, keys, child)) ?? false)
+    const route = openingRoute(nodes, game, keys)
+    if (then.length > 0) at = route.findLast(arrival => arrival.ply === ply)?.node ?? at
+
+    const san = game.moves[ply]
+    if (san === undefined) {
+      if (!saved) ended.push(game)
+      continue
+    }
+
+    const branch = moves.get(san) ?? { san, games: [], unsaved: 0, lands: null }
+    branch.games.push(game)
+    if (!saved) branch.unsaved++
+    branch.lands ??= route.findLast(arrival => arrival.ply === ply + 1)?.node ?? null
+    moves.set(san, branch)
+
+    const next = route.find(arrival => arrival.ply > ply)
+    // the very next move is already named on its own row
+    if (saved || !next || next.ply === ply + 1) continue
+    const line = lines.get(next.node.opening.id) ?? { node: next.node, games: [] }
+    line.games.push(game)
+    lines.set(next.node.opening.id, line)
+  }
+
+  const most = (a: { games: GameRecord[] }, b: { games: GameRecord[] }) =>
+    b.games.length - a.games.length
+  return {
+    at,
+    moves: [...moves.values()].filter(branch => branch.unsaved > 0).sort(most),
+    lines: [...lines.values()].sort(most),
+    ended,
+  }
+}
+
+/**
+ * The saved lines a search finds: `matches` themselves, and `leads`, the lines above
+ * them that have to be open for a match to be seen. Moves are read with or without
+ * their numbers.
+ */
+export function searchLines(nodes: OpeningNode[], text: string, color: OpeningColor) {
+  const words = text.trim().toLowerCase()
+  const moves = words.replace(/\d+\s*(\.+|…)\s*/g, ' ').trim().replace(/\s+/g, ' ')
+  const matches = new Set<string>()
+  const leads = new Set<string>()
+
+  const walk = (node: OpeningNode): boolean => {
+    const { opening } = node
+    const found =
+      (color === 'any' || opening.color === 'any' || opening.color === color) &&
+      (opening.name.toLowerCase().includes(words) ||
+        (moves !== '' &&
+          openingLines(opening).some(line =>
+            ` ${line.moves.join(' ').toLowerCase()}`.includes(` ${moves}`),
+          )))
+    const below = node.children.map(walk).some(Boolean)
+    if (found) matches.add(opening.id)
+    if (below) leads.add(opening.id)
+    return found || below
+  }
+  nodes.forEach(walk)
+  return { matches, leads }
 }
 
 /* --------------------------------------------------------- how a game got here */

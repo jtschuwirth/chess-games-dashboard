@@ -17,6 +17,7 @@ import {
   ALL_OPENINGS,
   DEFAULT_FILTERS,
   UNCLASSIFIED_OPENING,
+  patchFilters,
   readFilters,
   writeFilters,
   type Filters,
@@ -188,7 +189,7 @@ function LearnBody({ userId }: { userId: string }) {
   }, [filters, source, cardFilter, exerciseFilter, recordFilter])
 
   const patch = useCallback((changes: Partial<Filters>) => {
-    setFilters(prev => ({ ...prev, ...changes }))
+    setFilters(prev => patchFilters(prev, changes))
   }, [])
 
   useEffect(() => {

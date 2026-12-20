@@ -12,7 +12,7 @@ import {
   type Filters,
 } from '@/lib/dashboard-filters'
 import { SINCE_OPTIONS } from '@/lib/game-filters'
-import { openingLabel } from '@/lib/opening'
+import { formatMoves, openingLabel } from '@/lib/opening'
 import { ARC_LABEL, cycleDecider, deciders, BY_CLOCK, gameNames } from '@/lib/shape'
 import { tagName } from '@/lib/tags'
 import { formatWait, startWait, useSecondsLeft } from '@/lib/wait'
@@ -459,6 +459,10 @@ function activeFilters(
       clear: { opening: ALL_OPENINGS, arrival: null },
     })
   }
+  if (filters.then.length > 0 && filters.opening !== ALL_OPENINGS) {
+    const from = allNodes.find(entry => entry.opening.id === filters.opening)?.opening.ply ?? 0
+    active.push({ key: 'then', label: formatMoves(filters.then, from), clear: { then: [] } })
+  }
   if (filters.arrival) {
     active.push({
       key: 'arrival',
@@ -705,7 +709,7 @@ export default function FilterPanel({
             <option value={UNCLASSIFIED_OPENING}>Not in a saved opening</option>
           </select>
 
-          {(path.length > 1 || unclassifiedView) && (
+          {(path.length > 1 || unclassifiedView || (path.length > 0 && filters.then.length > 0)) && (
             <div className="flex items-center gap-1.5 text-xs flex-wrap">
               <button
                 onClick={() => patch({ opening: ALL_OPENINGS, arrival: null })}
@@ -716,7 +720,12 @@ export default function FilterPanel({
               {unclassifiedView && (
                 <>
                   <span className="text-zinc-700">›</span>
-                  <span className="text-zinc-200">Not in a saved opening</span>
+                  <button
+                    onClick={() => patch({ opening: UNCLASSIFIED_OPENING })}
+                    className="text-zinc-200"
+                  >
+                    Not in a saved opening
+                  </button>
                 </>
               )}
               {path.map((node, index) => (
@@ -731,6 +740,21 @@ export default function FilterPanel({
                     }
                   >
                     {openingLabel(node.opening)}
+                  </button>
+                </span>
+              ))}
+              {filters.then.map((san, index) => (
+                <span key={index} className="flex items-center gap-1.5">
+                  <span className="text-zinc-700">›</span>
+                  <button
+                    onClick={() => patch({ then: filters.then.slice(0, index + 1) })}
+                    className={
+                      index === filters.then.length - 1
+                        ? 'text-zinc-200'
+                        : 'text-zinc-500 hover:text-zinc-100 transition-colors'
+                    }
+                  >
+                    {formatMoves([san], (path.at(-1)?.opening.ply ?? 0) + index)}
                   </button>
                 </span>
               ))}

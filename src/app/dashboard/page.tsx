@@ -21,8 +21,8 @@ import { getGames, getOpenings, getProfile, getRatingHistory } from '@/lib/fires
 import { sinceTimestamp } from '@/lib/game-filters'
 import type { RatingHistory } from '@/lib/rating-history'
 import {
+  branchesFrom,
   buildOpeningTree,
-  departedTo,
   findPath,
   flattenTree,
   formatMoves,
@@ -30,6 +30,7 @@ import {
   openingLabel,
   openingRoute,
   routeSteps,
+  subtreeOpenings,
   groupBySubvariation,
   MIN_ROW_GAMES,
   type OpeningNode,
@@ -40,6 +41,7 @@ import { withFrom } from '@/lib/nav'
 import {
   ALL_OPENINGS,
   UNCLASSIFIED_OPENING,
+  patchFilters,
   readFilters,
   writeFilters,
   type Filters,
@@ -83,7 +85,7 @@ function DashboardBody({ userId }: { userId: string }) {
   }, [filters])
 
   const patch = useCallback((changes: Partial<Filters>) => {
-    setFilters(prev => ({ ...prev, ...changes }))
+    setFilters(prev => patchFilters(prev, changes))
     setLimit(PAGE_SIZE)
   }, [])
 
@@ -214,19 +216,28 @@ function DashboardBody({ userId }: { userId: string }) {
     return map
   }, [scoped, limit, tree, positionKeys])
 
-  /** One row per sub-variation of the current selection, or per top-level opening. */
+  const { then } = filters
+  /** Where the slice's games went from the position picked, saved or not. */
+  const branches = useMemo(
+    () =>
+      current || unclassifiedView
+        ? branchesFrom(tree, current, then, scoped, game => positionKeys.get(game.id) ?? new Map())
+        : null,
+    [tree, current, unclassifiedView, then, scoped, positionKeys],
+  )
+
+  /**
+   * One row per saved sub-variation, then one per next move nobody saved, then the saved
+   * lines those games reached later. Pressing a move keeps the opening and adds the move,
+   * so the games can be walked to the end without saving a line.
+   */
   const breakdown = useMemo(() => {
-    if (unclassifiedView) return []
+    const row = (games: GameRecord[]) => ({
+      stats: computeStats(games),
+      decidedAt: averageDecidingMove(games),
+    })
 
-    /*
-      A line with no saved sub-variations used to return nothing at all, which is the one
-      place the departures matter most: it is precisely the leaf of your repertoire where
-      the question "so where did these games go" has no other way to be asked. The table
-      is built whatever the children are, and returns empty only when there is genuinely
-      no row to draw.
-    */
-    const children = current ? current.children : tree
-
+    const children = unclassifiedView || then.length > 0 ? [] : current ? current.children : tree
     const claimed = new Set<string>()
     const rows: VariationRow[] = children.map(node => {
       const matching = scoped.filter(game =>
@@ -238,75 +249,62 @@ function DashboardBody({ userId }: { userId: string }) {
         key: node.opening.id,
         name: openingLabel(node.opening),
         note: formatMoves(node.opening.moves),
-        stats: computeStats(matching),
-        decidedAt: averageDecidingMove(matching),
+        ...row(matching),
         onSelect: () => patch({ opening: node.opening.id }),
       }
     })
-
     rows.sort((a, b) => b.stats.total - a.stats.total)
 
-    const rest = scoped.filter(game => !claimed.has(game.id))
-
-    /*
-      The rest are not one bucket. A game that reached this line and no saved
-      sub-variation under it usually went *somewhere* — it transposed into another saved
-      line — and that is the most interesting thing about it, not the least. Swept into
-      **Other lines** it read as "nothing more is known", when the destination is a saved
-      line with its own page and its own sub-variations, which is the next question
-      rather than the end of this one.
-
-      So the departures are rows of their own, named after where the games went and
-      marked with the `→` the route already uses for a transposition. Pressing one goes
-      to that line **with the Arrived filter set to `transposed`**, which is where these
-      games are: they did not play its move order, they arrived from here.
-    */
-    const left = new Map<string, { node: OpeningNode; games: GameRecord[] }>()
-    const stayed: GameRecord[] = []
-
-    for (const game of rest) {
-      const to = current
-        ? departedTo(tree, current, game, positionKeys.get(game.id) ?? new Map())
-        : null
-
-      if (!to) {
-        stayed.push(game)
-        continue
+    if (!branches) {
+      const rest = scoped.filter(game => !claimed.has(game.id))
+      if (rest.length > 0) {
+        rows.push({
+          key: 'unclassified',
+          name: 'Not in a saved opening',
+          ...row(rest),
+          onSelect: () => patch({ opening: UNCLASSIFIED_OPENING }),
+        })
       }
-
-      const entry = left.get(to.opening.id) ?? { node: to, games: [] }
-      entry.games.push(game)
-      left.set(to.opening.id, entry)
+      return rows
     }
 
-    const departures: VariationRow[] = [...left.values()].map(({ node, games }) => ({
-      key: `to:${node.opening.id}`,
-      // the one glyph that already means this, so a row here and a game row agree
-      name: `→ ${openingLabel(node.opening)}`,
-      note: `Transposed out of ${openingLabel(current!.opening)}`,
-      stats: computeStats(games),
-      decidedAt: averageDecidingMove(games),
-      onSelect: () => patch({ opening: node.opening.id, arrival: 'transposed' }),
-    }))
+    // `›` carries on down the picked line and `→` leaves it, as on a game row
+    const under = new Set(current ? subtreeOpenings(current).map(line => line.id) : [])
+    const named = (node: OpeningNode) =>
+      `${under.has(node.opening.id) ? '›' : '→'} ${openingLabel(node.opening)}`
+    const ply = (current?.opening.ply ?? 0) + then.length
 
-    departures.sort((a, b) => b.stats.total - a.stats.total)
-    rows.push(...departures)
-
-    if (stayed.length > 0) {
+    for (const { san, games, unsaved, lands } of branches.moves) {
       rows.push({
-        key: 'unclassified',
-        name: current ? 'Other lines' : 'Not in a saved opening',
-        note: current
-          ? 'Reached ' + openingLabel(current.opening) + ' and no other saved line'
-          : undefined,
-        stats: computeStats(stayed),
-        decidedAt: averageDecidingMove(stayed),
-        onSelect: current ? undefined : () => patch({ opening: UNCLASSIFIED_OPENING }),
+        key: `move:${san}`,
+        name: formatMoves([san], ply) + (lands ? ` ${named(lands)}` : ''),
+        note:
+          unsaved < games.length ? `${unsaved} of them in no saved sub-variation` : undefined,
+        ...row(games),
+        onSelect: () => patch({ then: [...then, san] }),
       })
     }
 
+    for (const { node, games } of branches.lines) {
+      rows.push({
+        key: `to:${node.opening.id}`,
+        name: named(node),
+        note: 'Reached later on, by games counted above',
+        ...row(games),
+        onSelect: () =>
+          patch({
+            opening: node.opening.id,
+            arrival: under.has(node.opening.id) ? null : 'transposed',
+          }),
+      })
+    }
+
+    if (branches.ended.length > 0) {
+      rows.push({ key: 'ended', name: 'Ended here', ...row(branches.ended) })
+    }
+
     return rows
-  }, [scoped, current, tree, positionKeys, patch, unclassifiedView])
+  }, [scoped, current, tree, positionKeys, patch, unclassifiedView, then, branches])
 
   /**
    * Each game at the most specific line under the selection that still holds five of
@@ -455,11 +453,23 @@ function DashboardBody({ userId }: { userId: string }) {
     )
   }
 
-  const up = current
-    ? {
-        label: parent ? openingLabel(parent.opening) : 'All games',
-        onSelect: () => patch({ opening: parent ? parent.opening.id : ALL_OPENINGS }),
-      }
+  const ply = current?.opening.ply ?? 0
+  const picked = current ? openingLabel(current.opening) : 'Not in a saved opening'
+  const up =
+    then.length > 0
+      ? {
+          label: then.length > 1 ? formatMoves(then.slice(0, -1), ply) : picked,
+          onSelect: () => patch({ then: then.slice(0, -1) }),
+        }
+      : branches
+        ? {
+            label: parent ? openingLabel(parent.opening) : 'All games',
+            onSelect: () => patch({ opening: parent ? parent.opening.id : ALL_OPENINGS }),
+          }
+        : undefined
+  const at = branches?.at
+  const into = at
+    ? { label: openingLabel(at.opening), onSelect: () => patch({ opening: at.opening.id, arrival: null }) }
     : undefined
 
   return (
@@ -534,40 +544,22 @@ function DashboardBody({ userId }: { userId: string }) {
         classes={poolChoices.classes}
       />
 
-      {breakdown.length > 0 ? (
+      {(breakdown.length > 0 || up) && (
         <VariationTable
           title={
-            current
-              ? // a line with no children of its own shows only where its games went, and
-                // calling that "sub-variations" would name the rows after what they are not
-                current.children.length > 0
-                ? `Sub-variations of ${openingLabel(current.opening)}`
-                : `Out of ${openingLabel(current.opening)}`
-              : 'By opening'
+            then.length > 0
+              ? `${picked} · ${formatMoves(then, ply)}`
+              : current
+                ? `Out of ${picked}`
+                : unclassifiedView
+                  ? picked
+                  : 'By opening'
           }
+          caption={breakdown.length === 0 ? 'No games here under these filters.' : undefined}
           rows={breakdown}
           up={up}
+          into={into}
         />
-      ) : (
-        current &&
-        up && (
-          <div className="flex flex-col gap-2">
-            <button
-              onClick={up.onSelect}
-              className="flex items-center gap-2 text-xs text-zinc-400 hover:text-zinc-100 transition-colors self-start"
-            >
-              <span aria-hidden="true">↑</span>
-              Back to {up.label}
-            </button>
-            <p className="text-xs text-zinc-600">
-              No sub-variations saved under {openingLabel(current.opening)} yet —{' '}
-              <Link href="/openings" className="underline text-zinc-400">
-                add a longer line
-              </Link>{' '}
-              and it will nest here.
-            </p>
-          </div>
-        )
       )}
 
 

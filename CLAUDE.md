@@ -4835,39 +4835,37 @@ src/
 - **A variation's games include its sub-variations** (`gameMatchesNode` unions the subtree), so a
   parent's totals always cover its children even when a game transposed straight into a child.
 
-- **Other lines was hiding the most interesting thing on the row.** The breakdown split a
-  line's games by sub-variation and swept the rest into one bucket, which read as
-  *nothing more is known about these* — when what is known is that they reached the
-  Modern Variation and then transposed into the Exchange. The destination is a saved line
-  with its own page, its own sub-variations and its own games, so burying it loses the
-  next question rather than answering it.
+- **Past a saved line, the games are walked by the move.** The breakdown swept whatever no
+  sub-variation claimed into **Other lines**, and the way round it was saving `4.Nc6`,
+  `4.dxc4` and `4.a6` as openings to see their games. Now `branchesFrom` in `lib/opening.ts`
+  gives every next move a row of its own, read off the games, and *Not in a saved opening*
+  is walked the same way from move one.
 
-  `departedTo` is the rule: **the first arrival after this one that is outside the
-  subtree**, which is literally where the game went next. Later arrivals are where it
-  went after *that* — the same question asked one line along, which is what clicking
-  through is for. Ancestors need no second rule, because a line this one is nested under
-  was reached *before* it and the ply comparison already drops it. A game that reached
-  the line and no other saved line afterwards has no departure and stays in Other lines,
-  which is the honest answer for it.
+  **It is a filter on top of the opening, not instead of it.** `then` (`?then=e3,Nf6`) is
+  the moves played after the line was first reached, so the slice stays *QGD Exchange* and
+  adds *5. e3*, as deep as you press. It lives in `scopeGames`, so the mistakes page, the
+  drill and a game's Newer / Older follow it. The moves belong to the line they were
+  pressed on: `patchFilters` drops them when the opening changes, which is why every page
+  patches its filters through that. The breadcrumb and *Back to* climb out a move at a time.
 
-  Each destination is a row of its own, named `→ Exchange Variation` — the same glyph
-  `OpeningRoute` draws on a game row, so the table and the row agree about what an arrow
-  means. Pressing one goes to that line **with Arrived set to `transposed`**, because
-  that is where those games are: they did not play its move order, they arrived from
-  here. The game rows there then say so themselves, since the route already spells out
-  `Queen's Gambit Declined › Modern Variation → Exchange Variation`.
+  **A move's count is every game that played it**, including ones a deeper sub-variation
+  also claims, because that is what pressing it shows; the note says how many reached no
+  saved sub-variation. A move all of whose games are in one is left out, since it would
+  repeat the row above it.
 
-  **A line with no saved sub-variations used to show no table at all**, which is exactly
-  the place this matters most: the leaf of a repertoire is where "so where did these
-  games go" has no other way to be asked. The breakdown is built whatever the children
-  are and returns empty only when there is genuinely no row — and the panel is titled
-  **Out of X** rather than *Sub-variations of X* when none of its rows is one, since
-  naming rows after what they are not is how a table stops being readable.
+  **A saved line is named where the moves meet it.** The move that lands in one says so,
+  `›` under the picked line and `→` out of it, the glyphs of a game row, and standing on it
+  the table offers *This is …*. Lines reached later than the next move are rows of their
+  own, after the moves, and those games are counted in both.
 
-  It costs a route per game that reached the line and no sub-variation, which is the
-  expensive call on this page — the game list computes it only for the rows it draws.
-  Measured against the whole account rather than guessed: 1,156 games through the rule in
-  3ms, inside the memo the breakdown already lives in.
+  `then` is matched as it was played. Two orders of the same moves are two branches.
+
+- **The openings list opens folded.** It drew every saved line at once. Now it is the top
+  openings, each unfolding its own sub-variations, with a search over names *and* moves
+  (`searchLines`, numbers optional) and a colour. A find opens the lines above it, and what
+  is under a match stays reachable. A row prints only the moves it adds to the line above.
+  What is unfolded is kept in `sessionStorage`, so Back from a line finds the list as it
+  was. The form sits behind a button once there is something saved.
 
 - **The move loop is a set of documents, and the form branches where the method
   branches.** It was a table in `lib/daily.ts` — four passes of named steps, each with
