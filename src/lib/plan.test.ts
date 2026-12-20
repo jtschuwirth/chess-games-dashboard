@@ -1,25 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { blankTask, moveTask, normalizePlan, planBody, planWithTemplate, scoreTotals, sprintOf, templateChanged, templateFor, withTaskScore } from './plan'
+import { blankTask, exerciseLabel, moveTask, scoreSummary, normalizePlan, planBody, planWithTemplate, scoreTotals, sprintOf, templateChanged, templateFor, withTaskScore } from './plan'
 import { closingRatings, poolsFollowed } from './rating-history'
 import type { GameRecord, PlanTask, StudyPlan } from '@/types/chess'
 
 const task: PlanTask = { text: '1001 exercises', target: 20, done: 0 }
+/** A score of puzzles: so many right, then so many wrong. */
+const marks = (right: number, wrong: number) => ({
+  results: [...Array(right).fill({ got: 1 }), ...Array(wrong).fill({ got: 0 })],
+})
 
 describe('task scores', () => {
   it('counts the task along and clears a not done', () => {
-    const scored = withTaskScore({ ...task, missed: true }, { right: 14, wrong: 4 })
-    expect(scored.score).toEqual({ right: 14, wrong: 4 })
+    const scored = withTaskScore({ ...task, missed: true }, marks(14, 4))
+    expect(scoreSummary(scored.score)).toMatchObject({ got: 14, of: 18 })
     expect(scored.done).toBe(18)
     expect(scored.missed).toBeUndefined()
   })
 
   it('never counts past the target, and an empty score is no score', () => {
-    expect(withTaskScore({ ...task, target: 1 }, { right: 18, wrong: 4 }).done).toBe(1)
-    expect('score' in withTaskScore(task, { right: 0, wrong: 0, which: ' ' })).toBe(false)
+    expect(withTaskScore({ ...task, target: 1 }, marks(18, 4)).done).toBe(1)
+    expect('score' in withTaskScore(task, { results: [{}, {}] })).toBe(false)
+    // the old shape of two typed counts was never used, and reads as nothing
+    expect('score' in withTaskScore(task, { right: 3, wrong: 1 } as never)).toBe(false)
   })
 
   it('is this day’s, so a new week starts without it', () => {
-    expect(blankTask(withTaskScore(task, { right: 1, wrong: 1 })).score).toBeUndefined()
+    expect(blankTask(withTaskScore(task, marks(1, 1))).score).toBeUndefined()
   })
 })
 
@@ -35,8 +41,8 @@ describe('the plan brief', () => {
       {
         name: '',
         days: [
-          { note: '', tasks: [withTaskScore(task, { right: 15, wrong: 5, review: '124, 131' })] },
-          { note: '', tasks: [withTaskScore({ ...task, text: '1001  Exercises' }, { right: 18, wrong: 2 })] },
+          { note: '', tasks: [withTaskScore(task, { first: 121, ...marks(15, 5) })] },
+          { note: '', tasks: [withTaskScore({ ...task, text: '1001  Exercises' }, marks(18, 0))] },
         ],
       },
     ],
@@ -48,12 +54,14 @@ describe('the plan brief', () => {
     expect(body.references).toEqual([{ title: 'Silman' }])
     expect('pools' in body).toBe(false)
     expect(JSON.stringify(body)).toBe(JSON.stringify(JSON.parse(JSON.stringify(body))))
-    expect(normalizePlan({ ...plan, ...body }).weeks[0].days[0].tasks[0].score?.review).toBe('124, 131')
+    expect(scoreSummary(normalizePlan({ ...plan, ...body }).weeks[0].days[0].tasks[0].score)?.wrong).toEqual([
+      '136', '137', '138', '139', '140',
+    ])
   })
 
   it('adds scores up by the task’s words', () => {
     const [total] = scoreTotals(plan)
-    expect(total).toMatchObject({ right: 33, wrong: 7 })
+    expect(total).toMatchObject({ got: 33, of: 38 })
     expect(total.review).toHaveLength(1)
   })
 })
@@ -126,4 +134,26 @@ describe('kinds of week', () => {
     expect(moved.weeks[0].days[0].tasks.map(t => t.text)).toEqual(['review', 'normal'])
     expect(moved.weeks[1].days[0].tasks).toEqual([])
   })
+})
+
+describe('scores by exercise', () => {
+  const task = { text: 'Yusupov test', target: 4, done: 0 }
+
+  it('marks each exercise, worth 1 unless it says otherwise, and lists the wrong ones by number', () => {
+    const scored = withTaskScore(task, {
+      first: 121,
+      results: [{ got: 1 }, { got: 0 }, { of: 3, got: 2 }, {}],
+    })
+    expect(scored.score?.first).toBe(121)
+    expect(scored.done).toBe(3)
+    expect(scoreSummary(scored.score)).toEqual({ marked: 3, got: 3, of: 5, wrong: ['122', '123 (2/3)'] })
+    expect(exerciseLabel(scored.score, 3)).toBe('124')
+  })
+
+  it('never scores past what an exercise is worth, and drops trailing unmarked ones', () => {
+    const scored = withTaskScore(task, { results: [{ got: 5 }, {}, {}] })
+    expect(scored.score?.results).toEqual([{ got: 1 }])
+    expect('score' in withTaskScore(task, { results: [{}, {}] })).toBe(false)
+  })
+
 })

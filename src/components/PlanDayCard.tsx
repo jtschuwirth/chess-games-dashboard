@@ -13,10 +13,12 @@ import {
   withMissed,
   withTaskNote,
   withTaskScore,
+  scoreSummary,
   type TaskAt,
 } from '@/lib/plan'
 import { dropSlot, dropTarget, type TaskDragController } from '@/lib/use-task-drag'
-import type { GameRecord, PlanDay, PlanTask, TaskScore } from '@/types/chess'
+import type { GameRecord, PlanDay, PlanTask } from '@/types/chess'
+import PlanTaskScore from '@/components/PlanTaskScore'
 import { SaveOne, UnsavedDot } from '@/components/Unsaved'
 
 /**
@@ -150,12 +152,7 @@ function TaskRow({
   */
   const [noting, setNoting] = useState(() => (task.note ?? '').length > 0)
   const [scoring, setScoring] = useState(() => task.score !== undefined)
-  const score = task.score
-  const tried = score ? score.right + score.wrong : 0
-  const setScore = (patch: Partial<TaskScore>) =>
-    onPatch(current =>
-      withTaskScore(current, { right: 0, wrong: 0, ...current.score, ...patch }),
-    )
+  const summary = scoreSummary(task.score)
 
   return (
     /*
@@ -282,15 +279,16 @@ function TaskRow({
         </div>
       )}
 
-      {tried > 0 && (
+      {/* the points, beside the count of how many are done: 12/12 and then 25/30 */}
+      {summary && (
         <span
           className="text-xs font-mono tabular-nums shrink-0"
-          title={`${score!.right} right, ${score!.wrong} wrong`}
+          title={`${summary.got} of ${summary.of} points${summary.wrong.length ? ` · wrong: ${summary.wrong.join(', ')}` : ''}`}
         >
-          <span className="text-emerald-400">{score!.right}</span>
+          <span className="text-emerald-400">{summary.got}</span>
           <span className="text-zinc-600">/</span>
-          <span className="text-zinc-400">{tried}</span>
-          <span className="text-zinc-600"> · {Math.round((score!.right / tried) * 100)}%</span>
+          <span className="text-zinc-400">{summary.of}</span>
+          <span className="text-zinc-600"> · {Math.round((summary.got / summary.of) * 100)}%</span>
         </span>
       )}
 
@@ -348,8 +346,8 @@ function TaskRow({
           if (scoring) onPatch(current => withTaskScore(current, null))
           setScoring(open => !open)
         }}
-        title={scoring ? 'Drop the score' : 'Score it: how many right and wrong'}
-        aria-label={scoring ? 'Drop the score' : 'Score it: how many right and wrong'}
+        title={scoring ? 'Drop the score' : 'Score it: each exercise right, wrong or its points'}
+        aria-label={scoring ? 'Drop the score' : 'Score it: each exercise right, wrong or its points'}
         aria-expanded={scoring}
         className={`text-[11px] font-mono transition-colors shrink-0 focus:opacity-100 pointer-coarse:p-2 ${
           scoring
@@ -404,45 +402,7 @@ function TaskRow({
         Indented to the task's own text rather than the card's edge, so it reads as
         belonging to the row above it instead of to the day.
       */}
-      {scoring && (
-        <div className="ml-[1.625rem] mr-6 flex items-center gap-x-3 gap-y-1.5 flex-wrap text-xs">
-          <label className="flex items-center gap-1.5 text-emerald-400">
-            right
-            <input
-              type="number"
-              min={0}
-              value={score?.right ?? 0}
-              onChange={event => setScore({ right: Number(event.target.value) })}
-              autoFocus={score === undefined}
-              className="w-14 bg-zinc-950 border border-zinc-800 rounded-md px-2 py-1 text-zinc-100 outline-none focus:border-zinc-600 tabular-nums"
-            />
-          </label>
-          <label className="flex items-center gap-1.5 text-red-400">
-            wrong
-            <input
-              type="number"
-              min={0}
-              value={score?.wrong ?? 0}
-              onChange={event => setScore({ wrong: Number(event.target.value) })}
-              className="w-14 bg-zinc-950 border border-zinc-800 rounded-md px-2 py-1 text-zinc-100 outline-none focus:border-zinc-600 tabular-nums"
-            />
-          </label>
-          <input
-            value={score?.which ?? ''}
-            onChange={event => setScore({ which: event.target.value })}
-            placeholder="which: 121-140"
-            aria-label="Which exercises"
-            className="w-32 bg-zinc-950 border border-zinc-800 rounded-md px-2 py-1 text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600"
-          />
-          <input
-            value={score?.review ?? ''}
-            onChange={event => setScore({ review: event.target.value })}
-            placeholder="wrong ones: 124, 131"
-            aria-label="Which ones went wrong"
-            className="flex-1 min-w-32 bg-zinc-950 border border-zinc-800 rounded-md px-2 py-1 text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600"
-          />
-        </div>
-      )}
+      {scoring && <PlanTaskScore task={task} onPatch={onPatch} />}
 
       {noting && (
         <textarea

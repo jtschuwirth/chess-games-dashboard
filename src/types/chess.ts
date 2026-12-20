@@ -838,12 +838,20 @@ export interface PlanTask {
 }
 
 export interface TaskScore {
-  right: number
-  wrong: number
-  /** Which exercises these were, as you number them: `121-140`. */
-  which?: string
-  /** The ones that went wrong, to come back to: `124, 131`. */
-  review?: string
+  /** The number of the first exercise, so the rest are numbered from it: 121, 122… */
+  first?: number
+  /** One per exercise, in order — as many as the task's target. Totals are read off these. */
+  results: ScoreResult[]
+}
+
+/**
+ * One exercise: what it scored out of what it was worth. Worth 1 unless said otherwise,
+ * so a puzzle is right or wrong and a test problem can score 2 of 3. Not yet marked has
+ * no `got`. Absent fields rather than undefined, the rule every optional field follows.
+ */
+export interface ScoreResult {
+  got?: number
+  of?: number
 }
 
 /** A book, course or page the plan works from. */

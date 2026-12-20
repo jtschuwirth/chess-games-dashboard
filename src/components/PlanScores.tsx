@@ -21,21 +21,20 @@ export default function PlanScores({ plan }: { plan: StudyPlan }) {
 
       <div className="flex flex-col divide-y divide-zinc-800/70">
         {totals.map(total => {
-          const tried = total.right + total.wrong
           return (
             <div
               key={total.text}
               className="grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_3.5rem] gap-2 items-center py-1.5"
             >
               <span className="text-xs text-zinc-300 truncate">{total.text || 'untitled task'}</span>
-              <span className="text-sm font-mono text-emerald-400 text-right tabular-nums" title="right">
-                {total.right}
+              <span className="text-sm font-mono text-emerald-400 text-right tabular-nums" title="points scored">
+                {total.got}
               </span>
-              <span className="text-sm font-mono text-red-400 text-right tabular-nums" title="wrong">
-                {total.wrong}
+              <span className="text-sm font-mono text-zinc-400 text-right tabular-nums" title="out of">
+                /{total.of}
               </span>
               <span className="text-xs font-mono text-zinc-400 text-right tabular-nums">
-                {tried === 0 ? '—' : `${Math.round((total.right / tried) * 100)}%`}
+                {total.of === 0 ? '—' : `${Math.round((total.got / total.of) * 100)}%`}
               </span>
             </div>
           )
@@ -58,7 +57,6 @@ export default function PlanScores({ plan }: { plan: StudyPlan }) {
                 <li key={index} className="text-xs text-zinc-400 flex gap-2 flex-wrap">
                   <span className="text-zinc-600 w-24 shrink-0">{formatDay(entry.at)}</span>
                   <span className="text-zinc-500 truncate max-w-[14rem]">{entry.task}</span>
-                  {entry.which && <span className="text-zinc-600">{entry.which}</span>}
                   <span className="text-red-300">{entry.review}</span>
                 </li>
               ))}

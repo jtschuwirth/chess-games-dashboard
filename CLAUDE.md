@@ -133,9 +133,13 @@ the patterns those studies are made of, and the model games showing them played.
    with the template's tasks as they stand, so a plan is built over the template rather
    than typed out eighty-four times. Count things off — three of five
    puzzles — mark one as **not done** when the evening disappeared, write a note on the
-   day, and see the games you played that day beside it. A task can carry a **score** —
-   how many right and wrong, which exercises, which went wrong — and the plan adds those
-   up per task and lists every wrong one, for the weeks that review them. The plan opens
+   day, and see the games you played that day beside it. A task can carry a **score**:
+   a chip per exercise, as many as the task's count, numbered from the first exercise.
+   Each is worth a point unless you say more — a test problem worth 3 scores 0 to 3 —
+   and a press walks it from full marks down. The row reads how many are done and the
+   points (`12/12` · `25/30`), the wrong ones are read off the chips by number, and the
+   plan adds the points up per task and lists every wrong one, for the weeks that review
+   them. The plan opens
    on its **goals** and the **books** it works from. A
    task can be picked up by the grip beside it and dropped somewhere else: further up its
    own day, or onto another day entirely, including a folded one and one in another open

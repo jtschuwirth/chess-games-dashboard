@@ -10,6 +10,7 @@ import type {
   PlanWeek,
   PlanWeekTemplate,
   StudyPlan,
+  ScoreResult,
   TaskScore,
 } from '@/types/chess'
 
@@ -66,33 +67,78 @@ export function blankTask(task: PlanTask): PlanTask {
   return next
 }
 
+/** What one exercise is worth: 1 unless it says otherwise. */
+export const worth = (result: ScoreResult | undefined): number => result?.of ?? 1
+
 /**
  * A score on a task, set or removed — the `withTaskNote` rule for the score.
  *
- * Counts are whole and never negative, empty words are left out, and a score with
- * nothing in it is deleted rather than stored. Putting a score in also counts the task
- * along — twenty exercises scored is twenty done, up to the task's own target — and
- * takes off a *not done*, since a score says it happened.
+ * Results are cleaned to whole points, `got` never past `of`, and trailing empties
+ * dropped; a score with nothing in it is deleted rather than stored. Marking exercises
+ * also counts the task along — up to its own target — and takes off a *not done*, since
+ * a score says it happened. A score from before exercises had chips has no `results` and
+ * is dropped: nothing was ever written in that shape.
  */
-export function withTaskScore(task: PlanTask, score: TaskScore | null): PlanTask {
+export function withTaskScore(task: PlanTask, score: Partial<TaskScore> | null): PlanTask {
   const next = { ...task }
   const count = (value: unknown) => Math.max(0, Math.round(Number(value) || 0))
-  const clean: TaskScore = { right: count(score?.right), wrong: count(score?.wrong) }
-  if (score?.which?.trim()) clean.which = score.which
-  if (score?.review?.trim()) clean.review = score.review
 
-  const attempted = clean.right + clean.wrong
-  if (attempted === 0 && !clean.which && !clean.review) {
+  const results: ScoreResult[] = (Array.isArray(score?.results) ? score.results : []).map(raw => {
+    const of = Math.max(1, Math.min(99, count(raw?.of) || 1))
+    const entry: ScoreResult = of === 1 ? {} : { of }
+    if (raw?.got !== undefined && raw?.got !== null) entry.got = Math.min(of, count(raw.got))
+    return entry
+  })
+  while (results.length > 0 && Object.keys(results[results.length - 1]).length === 0) results.pop()
+
+  const clean: TaskScore = { results }
+  if (score?.first !== undefined && score.first !== null && Number.isFinite(Number(score.first))) {
+    clean.first = count(score.first)
+  }
+  if (results.length === 0 && clean.first === undefined) {
     delete next.score
     return next
   }
 
   next.score = clean
-  if (attempted > 0) {
-    next.done = Math.max(next.done, Math.min(next.target, attempted))
+  const marked = results.filter(result => result.got !== undefined).length
+  if (marked > 0) {
+    next.done = Math.max(next.done, Math.min(next.target, marked))
     delete next.missed
   }
   return next
+}
+
+/** How exercise `index` of a task is numbered: from its first number, or from 1. */
+export function exerciseLabel(score: TaskScore | undefined, index: number): string {
+  return String((score?.first ?? 1) + index)
+}
+
+export interface ScoreSummary {
+  /** Exercises marked. */
+  marked: number
+  /** Points scored, out of the points the marked ones were worth. */
+  got: number
+  of: number
+  /** The ones that went wrong, by their number, with the points where it was partial. */
+  wrong: string[]
+}
+
+/** A task's score as it reads: `25/30`, and which ones to go back to. */
+export function scoreSummary(score: TaskScore | undefined): ScoreSummary | null {
+  if (!score) return null
+  const summary: ScoreSummary = { marked: 0, got: 0, of: 0, wrong: [] }
+  score.results.forEach((result, index) => {
+    if (result.got === undefined) return
+    summary.marked += 1
+    summary.got += result.got
+    summary.of += worth(result)
+    if (result.got < worth(result)) {
+      const label = exerciseLabel(score, index)
+      summary.wrong.push(worth(result) > 1 ? `${label} (${result.got}/${worth(result)})` : label)
+    }
+  })
+  return summary.marked === 0 ? null : summary
 }
 
 /**
@@ -689,10 +735,11 @@ export function reviewedCount(games: GameRecord[]): number {
 export interface ScoreTotal {
   /** The task as written on the first day that scored it. */
   text: string
-  right: number
-  wrong: number
-  /** Every wrong list written, with the day it was written on. */
-  review: { at: number; which?: string; review: string }[]
+  /** Points scored, out of the points the marked exercises were worth. */
+  got: number
+  of: number
+  /** Every day with wrong ones, and which. */
+  review: { at: number; review: string }[]
 }
 
 /**
@@ -706,16 +753,16 @@ export function scoreTotals(plan: Pick<StudyPlan, 'weeks' | 'startDate'>): Score
   plan.weeks.forEach((week, weekIndex) => {
     week.days.forEach((day, dayIndex) => {
       for (const task of day.tasks) {
-        if (!task.score) continue
+        const summary = scoreSummary(task.score)
+        if (!summary) continue
         const key = task.text.trim().replace(/\s+/g, ' ').toLowerCase()
-        const total = totals.get(key) ?? { text: task.text.trim(), right: 0, wrong: 0, review: [] }
-        total.right += task.score.right
-        total.wrong += task.score.wrong
-        if (task.score.review?.trim()) {
+        const total = totals.get(key) ?? { text: task.text.trim(), got: 0, of: 0, review: [] }
+        total.got += summary.got
+        total.of += summary.of
+        if (summary.wrong.length > 0) {
           total.review.push({
             at: dayDate(plan, weekIndex, dayIndex),
-            ...(task.score.which?.trim() ? { which: task.score.which.trim() } : {}),
-            review: task.score.review.trim(),
+            review: summary.wrong.join(', '),
           })
         }
         totals.set(key, total)
