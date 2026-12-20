@@ -462,6 +462,7 @@ export function searchLines(nodes: OpeningNode[], text: string, color: OpeningCo
     const found =
       (color === 'any' || opening.color === 'any' || opening.color === color) &&
       (opening.name.toLowerCase().includes(words) ||
+        Boolean(opening.family?.toLowerCase().includes(words)) ||
         (moves !== '' &&
           openingLines(opening).some(line =>
             ` ${line.moves.join(' ').toLowerCase()}`.includes(` ${moves}`),
@@ -693,8 +694,48 @@ export function openingBody(opening: NewOpeningLine): NewOpeningLine {
   }
 
   if (opening.alts && opening.alts.length > 0) body.alts = opening.alts
+  const family = opening.family?.trim()
+  if (family) body.family = family
 
   return body
+}
+
+/** The Opening filter's value for a family, beside a line id and the two fixed ones. */
+export const FAMILY_PREFIX = 'family:'
+
+/** A line's family as a filter value — colour included, since a family is one colour. */
+export function familyValue(line: Pick<OpeningLine, 'family' | 'color'>): string | null {
+  return line.family ? `${FAMILY_PREFIX}${line.color}:${line.family}` : null
+}
+
+export interface OpeningFamily {
+  value: string
+  name: string
+  color: OpeningColor
+  lines: OpeningLine[]
+}
+
+/** Every family the saved lines name, read off the lines themselves: there is no list. */
+export function openingFamilies(openings: OpeningLine[]): OpeningFamily[] {
+  const families = new Map<string, OpeningFamily>()
+  for (const line of openings) {
+    const value = familyValue(line)
+    if (!value) continue
+    const family = families.get(value) ?? { value, name: line.family!, color: line.color, lines: [] }
+    family.lines.push(line)
+    families.set(value, family)
+  }
+  return [...families.values()].sort((a, b) => a.name.localeCompare(b.name) || a.color.localeCompare(b.color))
+}
+
+/** "Barmen endgame offer (White)" — the family named the way a line is. */
+export function familyLabel(family: Pick<OpeningFamily, 'name' | 'color'>): string {
+  return family.name + COLOR_SUFFIX[family.color]
+}
+
+/** The saved lines in a family, as nodes of the tree. */
+export function familyNodes(tree: OpeningNode[], value: string): OpeningNode[] {
+  return flattenTree(tree).filter(node => familyValue(node.opening) === value)
 }
 
 export function normalizeOpening(raw: Omit<OpeningLine, 'keys'>): OpeningLine {

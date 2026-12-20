@@ -383,6 +383,12 @@ export interface OpeningLine {
    */
   alts?: AltLine[]
   /**
+   * The family this line belongs to: lines that reach the same idea by different
+   * positions, each kept in its own place in the tree. A name, shared with lines of the
+   * same colour only — the family is name and colour together. Absent when none.
+   */
+  family?: string
+  /**
    * Every position that counts as having reached this opening: the main line's and each
    * alternate's. **Derived by `normalizeOpening`, never stored** — it is the main key on
    * a line with no alternates, so the 72 documents written before any of this need

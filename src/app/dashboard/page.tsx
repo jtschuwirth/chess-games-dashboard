@@ -24,6 +24,10 @@ import {
   branchAbove,
   branchesFrom,
   buildOpeningTree,
+  FAMILY_PREFIX,
+  familyLabel,
+  familyNodes,
+  openingFamilies,
   findPath,
   flattenTree,
   formatMoves,
@@ -169,6 +173,15 @@ function DashboardBody({ userId }: { userId: string }) {
     [tree, opening],
   )
   const current = path.length > 0 ? path[path.length - 1] : null
+  /** A family picked in the Opening row: its lines, each a row of the breakdown. */
+  const family = useMemo(() => {
+    if (!opening.startsWith(FAMILY_PREFIX)) return null
+    const found = openingFamilies(openings).find(entry => entry.value === opening)
+    return {
+      label: found ? familyLabel(found) : 'a family with no lines left',
+      nodes: familyNodes(tree, opening),
+    }
+  }, [opening, openings, tree])
   const parent = path.length > 1 ? path[path.length - 2] : null
 
   /**
@@ -239,7 +252,13 @@ function DashboardBody({ userId }: { userId: string }) {
       decidedAt: averageDecidingMove(games),
     })
 
-    const children = unclassifiedView || then.length > 0 ? [] : current ? current.children : tree
+    const children = family
+      ? family.nodes
+      : unclassifiedView || then.length > 0
+        ? []
+        : current
+          ? current.children
+          : tree
     const claimed = new Set<string>()
     const rows: VariationRow[] = children.map(node => {
       const matching = scoped.filter(game =>
@@ -249,7 +268,10 @@ function DashboardBody({ userId }: { userId: string }) {
 
       return {
         key: node.opening.id,
-        name: openingLabel(node.opening),
+        // a family's lines sit in different places, so each is named by its whole path
+        name: family
+          ? findPath(tree, node.opening.id).map(entry => entry.opening.name).join(' › ')
+          : openingLabel(node.opening),
         note: formatMoves(node.opening.moves),
         ...row(matching),
         onSelect: () => patch({ opening: node.opening.id }),
@@ -311,7 +333,7 @@ function DashboardBody({ userId }: { userId: string }) {
     }
 
     return rows
-  }, [scoped, current, tree, positionKeys, patch, unclassifiedView, then, branches, path])
+  }, [scoped, current, tree, positionKeys, patch, unclassifiedView, then, branches, path, family])
 
   /**
    * Each game at the most specific line under the selection that still holds five of
@@ -557,7 +579,9 @@ function DashboardBody({ userId }: { userId: string }) {
           title={
             then.length > 0
               ? `${picked} · ${formatMoves(then, ply)}`
-              : current
+              : family
+                ? `Family: ${family.label}`
+                : current
                 ? `Out of ${picked}`
                 : unclassifiedView
                   ? picked

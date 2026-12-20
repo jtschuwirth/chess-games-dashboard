@@ -804,6 +804,7 @@ export async function updateOpening(
     ...openingBody(opening),
     // an update merges, so a line whose last other way in was removed has to be told so
     alts: opening.alts && opening.alts.length > 0 ? opening.alts : deleteField(),
+    family: opening.family?.trim() || deleteField(),
     updatedAt: Date.now(),
     ...stamp(),
   })

@@ -12,7 +12,7 @@ import {
   type Filters,
 } from '@/lib/dashboard-filters'
 import { SINCE_OPTIONS } from '@/lib/game-filters'
-import { formatMoves, openingLabel } from '@/lib/opening'
+import { FAMILY_PREFIX, familyLabel, formatMoves, openingFamilies, openingLabel } from '@/lib/opening'
 import { ARC_LABEL, cycleDecider, deciders, BY_CLOCK, gameNames } from '@/lib/shape'
 import { tagName } from '@/lib/tags'
 import { formatWait, startWait, useSecondsLeft } from '@/lib/wait'
@@ -451,6 +451,15 @@ function activeFilters(
 
   if (filters.opening === UNCLASSIFIED_OPENING) {
     active.push({ key: 'opening', label: 'Not in a saved opening', clear: { opening: ALL_OPENINGS } })
+  } else if (filters.opening.startsWith(FAMILY_PREFIX)) {
+    const family = openingFamilies(allNodes.map(node => node.opening)).find(
+      entry => entry.value === filters.opening,
+    )
+    active.push({
+      key: 'opening',
+      label: family ? `Family: ${familyLabel(family)}` : 'A family with no lines left',
+      clear: { opening: ALL_OPENINGS, arrival: null },
+    })
   } else if (filters.opening !== ALL_OPENINGS) {
     const node = allNodes.find(entry => entry.opening.id === filters.opening)
     active.push({
@@ -650,6 +659,7 @@ export default function FilterPanel({
   const { endedIn, decidedIn, shape, mistakes, reviewed, opening } = filters
   const { source, timeControls, color, since, minRating, maxRating } = filters
   const unclassifiedView = opening === UNCLASSIFIED_OPENING
+  const families = openingFamilies(openings)
 
   const hiddenActive = [
     endedIn !== null,
@@ -707,6 +717,15 @@ export default function FilterPanel({
               </option>
             ))}
             <option value={UNCLASSIFIED_OPENING}>Not in a saved opening</option>
+            {families.length > 0 && (
+              <optgroup label="Families">
+                {families.map(family => (
+                  <option key={family.value} value={family.value}>
+                    {familyLabel(family)} · {family.lines.length} line{family.lines.length === 1 ? '' : 's'}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
 
           {(path.length > 1 || unclassifiedView || (path.length > 0 && filters.then.length > 0)) && (

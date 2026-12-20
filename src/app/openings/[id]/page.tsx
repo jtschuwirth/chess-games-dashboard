@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import BackLink from '@/components/BackLink'
 import ColorDot from '@/components/ColorDot'
+import FamilyPill from '@/components/FamilyPill'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
 import { getOpenings, getStudies, saveStudyRecord } from '@/lib/firestore'
@@ -180,6 +181,7 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
             <ColorDot color={opening.color} size="w-2.5 h-2.5" />
             <h2 className="text-xl font-semibold text-zinc-100">{opening.name}</h2>
             <span className="text-xs text-zinc-600">{COLOR_LABEL[opening.color]}</span>
+            <FamilyPill line={opening} link />
           </div>
 
           <p className="text-xs text-zinc-500 font-mono mt-1 break-words">

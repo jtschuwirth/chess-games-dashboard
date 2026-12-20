@@ -8,6 +8,8 @@ import {
   lineNameFrom,
   formatMoves,
   normalizeOpening,
+  openingBody,
+  openingFamilies,
   parseOpening,
   searchLines,
 } from './opening'
@@ -162,5 +164,47 @@ describe('the moves after a line', () => {
 
   it('numbers moves from where they were played', () => {
     expect(formatMoves(['Nc6', 'Nf3'], 7)).toBe('4… Nc6 5. Nf3')
+  })
+})
+
+describe('opening families', () => {
+  const line = (id: string, pgn: string, family?: string, color = 'white') =>
+    normalizeOpening({ id, name: id, color, family, ...parseOpening(pgn) } as unknown as Parameters<
+      typeof normalizeOpening
+    >[0])
+  const openings = [
+    line('nf6', '1. e4 c5 2. c3 d5 3. exd5 Qxd5 4. d4 Nf6'),
+    line('barmen-a', '1. e4 c5 2. c3 d5 3. exd5 Qxd5 4. d4 Nf6 5. Nf3 Bg4 6. dxc5', 'Barmen'),
+    line('barmen-b', '1. e4 c5 2. c3 d5 3. exd5 Qxd5 4. d4 Nc6 5. Nf3 Bg4 6. dxc5', 'Barmen'),
+    // same name, other colour: not the same family
+    line('barmen-black', '1. d4 d5', 'Barmen', 'black'),
+  ]
+  const tree = buildOpeningTree(openings)
+  const played = (id: string, pgn: string) =>
+    ({ ...game(parseOpening(pgn).moves), id, color: 'white', result: 'win' }) as GameRecord
+  const games = [
+    played('a', '1. e4 c5 2. c3 d5 3. exd5 Qxd5 4. d4 Nf6 5. Nf3 Bg4 6. dxc5 e6'),
+    played('b', '1. e4 c5 2. c3 d5 3. exd5 Qxd5 4. d4 Nc6 5. Nf3 Bg4 6. dxc5 e6'),
+    played('be2', '1. e4 c5 2. c3 d5 3. exd5 Qxd5 4. d4 Nf6 5. Nf3 Bg4 6. Be2 e6'),
+  ]
+  const keys = positionKeyMap(games)
+
+  it('groups lines by name and colour, each staying where the tree puts it', () => {
+    const families = openingFamilies(openings)
+    expect(families.map(family => [family.value, family.lines.length])).toEqual([
+      ['family:black:Barmen', 1],
+      ['family:white:Barmen', 2],
+    ])
+    expect(findPath(tree, 'barmen-a').map(node => node.opening.id)).toEqual(['nf6', 'barmen-a'])
+  })
+
+  it('narrows the slice to the games reaching any of its lines', () => {
+    const scoped = scopeGames(games, tree, keys, { ...DEFAULT_FILTERS, opening: 'family:white:Barmen' })
+    expect(scoped.map(entry => entry.id)).toEqual(['a', 'b'])
+  })
+
+  it('stores a family only when there is one', () => {
+    expect(openingBody({ ...openings[1], family: ' Barmen ' }).family).toBe('Barmen')
+    expect('family' in openingBody({ ...openings[0], family: '  ' })).toBe(false)
   })
 })

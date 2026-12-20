@@ -6,6 +6,7 @@ import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell
 import Button from '@/components/Button'
 import { FilterFrame, FilterGrid, FilterRow, Segmented } from '@/components/FilterPanel'
 import OpeningForm from '@/components/OpeningForm'
+import FamilyPill from '@/components/FamilyPill'
 import { INPUT } from '@/components/ui'
 import {
   deleteOpening,
@@ -308,6 +309,7 @@ function OpeningsBody({ userId }: { userId: string }) {
                     <span className="text-xs px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-zinc-400">
                       {COLOR_LABEL[opening.color]}
                     </span>
+                    <FamilyPill line={opening} />
                     <span className="text-xs text-zinc-600">
                       {/*
                         Other ways in are a count here rather than rows: they are the same

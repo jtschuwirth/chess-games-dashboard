@@ -32,6 +32,12 @@ export default function OpeningForm({
   const [name, setName] = useState(initial?.name ?? '')
   const [pgn, setPgn] = useState(initial?.pgn ?? '')
   const [color, setColor] = useState<OpeningColor>(initial?.color ?? 'any')
+  const [family, setFamily] = useState(initial?.family ?? '')
+  /** Families already used by lines of this colour — a family is one colour. */
+  const families = useMemo(
+    () => [...new Set(others.flatMap(other => (other.color === color && other.family ? [other.family] : [])))].sort(),
+    [others, color],
+  )
   /** The other ways in, as the text of each — parsed the same way the main line is. */
   const [altPgns, setAltPgns] = useState<string[]>(
     () => initial?.alts?.map(alt => alt.pgn || formatMoves(alt.moves)) ?? [],
@@ -107,6 +113,7 @@ export default function OpeningForm({
         positionKey: parsed.value.positionKey,
         ply: parsed.value.ply,
         color,
+        family: family.trim() || undefined,
         // a way in that will not parse, or that reaches the main line's own position, is
         // dropped rather than stored — the same bargain an empty exercise makes
         alts: alts.flatMap(alt =>
@@ -118,6 +125,7 @@ export default function OpeningForm({
         setPgn('')
         setAltPgns([])
         setColor('any')
+        setFamily('')
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save that opening.')
@@ -248,6 +256,23 @@ export default function OpeningForm({
             </option>
           ))}
         </select>
+      </label>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-xs uppercase tracking-wide text-zinc-500">Family</span>
+        <input
+          value={family}
+          onChange={event => setFamily(event.target.value)}
+          list="opening-families"
+          placeholder="IQP structures"
+          title="Lines that reach the same idea from different places, each kept where it is in the tree. Only lines of the same colour share a family."
+          className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm outline-none focus:border-zinc-600"
+        />
+        <datalist id="opening-families">
+          {families.map(name => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
       </label>
 
       {parsed && !parsed.ok && <p className="text-sm text-red-400">{parsed.message}</p>}
