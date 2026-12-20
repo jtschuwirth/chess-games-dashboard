@@ -21,6 +21,7 @@ import { getGames, getOpenings, getProfile, getRatingHistory } from '@/lib/fires
 import { sinceTimestamp } from '@/lib/game-filters'
 import type { RatingHistory } from '@/lib/rating-history'
 import {
+  branchAbove,
   branchesFrom,
   buildOpeningTree,
   findPath,
@@ -30,6 +31,7 @@ import {
   openingLabel,
   openingRoute,
   routeSteps,
+  sideOf,
   subtreeOpenings,
   groupBySubvariation,
   MIN_ROW_GAMES,
@@ -227,7 +229,7 @@ function DashboardBody({ userId }: { userId: string }) {
   )
 
   /**
-   * One row per saved sub-variation, then one per next move nobody saved, then the saved
+   * One row per saved sub-variation, then one per move that left them, theirs or yours, then the saved
    * lines those games reached later. Pressing a move keeps the opening and adds the move,
    * so the games can be walked to the end without saving a line.
    */
@@ -274,14 +276,19 @@ function DashboardBody({ userId }: { userId: string }) {
       `${under.has(node.opening.id) ? '›' : '→'} ${openingLabel(node.opening)}`
     const ply = (current?.opening.ply ?? 0) + then.length
 
-    for (const { san, games, unsaved, lands } of branches.moves) {
+    for (const { moves, instead, games, unsaved, lands } of branches.moves) {
       rows.push({
-        key: `move:${san}`,
-        name: formatMoves([san], ply) + (lands ? ` ${named(lands)}` : ''),
+        key: `move:${moves.join(' ')}`,
+        name: formatMoves(moves, ply) + (lands ? ` ${named(lands)}` : ''),
         note:
-          unsaved < games.length ? `${unsaved} of them in no saved sub-variation` : undefined,
+          [
+            instead.length > 0 && `You left your repertoire: ${instead.join(' or ')} is saved here`,
+            unsaved < games.length && `${unsaved} of them in no saved sub-variation`,
+          ]
+            .filter(Boolean)
+            .join(' · ') || undefined,
         ...row(games),
-        onSelect: () => patch({ then: [...then, san] }),
+        onSelect: () => patch({ then: [...then, ...moves] }),
       })
     }
 
@@ -300,7 +307,7 @@ function DashboardBody({ userId }: { userId: string }) {
     }
 
     if (branches.ended.length > 0) {
-      rows.push({ key: 'ended', name: 'Ended here', ...row(branches.ended) })
+      rows.push({ key: 'ended', name: 'Ended before another branch', ...row(branches.ended) })
     }
 
     return rows
@@ -455,11 +462,12 @@ function DashboardBody({ userId }: { userId: string }) {
 
   const ply = current?.opening.ply ?? 0
   const picked = current ? openingLabel(current.opening) : 'Not in a saved opening'
+  const above = branchAbove(current, then, sideOf(scoped))
   const up =
     then.length > 0
       ? {
-          label: then.length > 1 ? formatMoves(then.slice(0, -1), ply) : picked,
-          onSelect: () => patch({ then: then.slice(0, -1) }),
+          label: above.length > 0 ? formatMoves(above, ply) : picked,
+          onSelect: () => patch({ then: above }),
         }
       : branches
         ? {

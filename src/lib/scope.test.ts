@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_FILTERS, UNCLASSIFIED_OPENING, patchFilters, readFilters, writeFilters } from './dashboard-filters'
 import {
+  branchAbove,
   branchesFrom,
   buildOpeningTree,
   findPath,
@@ -42,15 +43,15 @@ describe('the moves after a line', () => {
     // reached from the Caro by transposition: 1. e4 c6 2. d4 d5
     line('slav', '1. d4 d5 2. e4 c6'),
   ])
-  const played = (id: string, pgn: string) =>
-    ({ ...game(parseOpening(pgn).moves), id, userColor: 'white', result: 'win' }) as GameRecord
+  const played = (id: string, pgn: string, color = 'white') =>
+    ({ ...game(parseOpening(pgn).moves), id, color, result: 'win' }) as GameRecord
   const games = [
     played('child', '1. e4 c6 2. d4 d5 3. e5'),
-    played('left', '1. e4 c6 2. d4 d5 3. Nc3'),
+    played('left', '1. e4 c6 2. d4 d5 3. Nc3 dxe4'),
     played('stayed', '1. e4 c6 2. Nf3 d5'),
     played('stayed2', '1. e4 c6 2. Nf3 g6'),
     played('ended', '1. e4 c6'),
-    played('elsewhere', '1. c4'),
+    played('elsewhere', '1. c4 e5'),
   ]
   const keys = positionKeyMap(games)
   const filters = { ...DEFAULT_FILTERS, opening: 'caro' }
@@ -60,34 +61,64 @@ describe('the moves after a line', () => {
     return branchesFrom(tree, findPath(tree, opening).at(-1) ?? null, then, slice, entry => keys.get(entry.id)!)
   }
 
-  it('offers each unsaved next move, and where the games went later', () => {
+  it('shows where a saved line was left, by them or by you', () => {
     const { moves, lines, ended } = walk([])
-    expect(moves.map(move => [move.san, ids(move.games), move.unsaved])).toEqual([
-      ['d4', ['child', 'left'], 1],
+    expect(moves.map(move => [move.moves.join(' '), ids(move.games), move.unsaved])).toEqual([
       ['Nf3', ['stayed', 'stayed2'], 2],
+      ['d4 d5 Nc3', ['left'], 1],
     ])
+    expect(moves.map(move => move.instead)).toEqual([['d4'], ['e5']])
     expect(lines.map(entry => [entry.node.opening.id, ids(entry.games)])).toEqual([['slav', ['left']]])
     expect(ids(ended)).toEqual(['ended'])
+  })
+
+  it('folds your own moves in where they keep to the saved lines', () => {
+    const more = [
+      ...games,
+      played('early', '1. e4 c6 2. d4 e6'),
+      played('late', '1. e4 c6 2. d4 d5 3. e5'),
+      played('mine', '1. e4 c6 2. d4 d5 3. Nc3 dxe4'),
+    ]
+    const map = positionKeyMap(more)
+    const at = (then: string[], list = more) =>
+      branchesFrom(tree, findPath(tree, 'caro')[0], then, scopeGames(list, tree, map, { ...filters, then }), entry => map.get(entry.id)!)
+        .moves.map(move => move.moves.join(' '))
+    expect(at([])).toEqual(['d4 d5 Nc3', 'Nf3', 'd4 e6'])
+    expect(at(['d4'])).toEqual(['d5', 'e6'])
+    // back goes past your move, and past what is only the way to a saved line
+    const caro = findPath(tree, 'caro')[0]
+    expect(branchAbove(caro, ['d4', 'e6'], 'white')).toEqual([])
+    expect(branchAbove(caro, ['d4', 'd5', 'Nc3', 'dxe4'], 'white')).toEqual(['d4', 'd5', 'Nc3'])
+    expect(branchAbove(caro, ['Nf3', 'd5', 'exd5', 'cxd5'], 'white')).toEqual(['Nf3', 'd5'])
+  })
+
+  it('branches on the white moves when you had Black, and on all of them when you had both', () => {
+    const black = [played('b', '1. e4 c6 2. Nf3 d5', 'black')]
+    const of = (list: GameRecord[]) =>
+      branchesFrom(tree, findPath(tree, 'caro')[0], [], list, entry => positionKeyMap(list).get(entry.id)!)
+        .moves.map(move => move.moves.join(' '))
+    expect(of(black)).toEqual(['Nf3'])
+    expect(of([...black, played('w', '1. e4 c6 2. Nc3 d5')])).toEqual(['Nf3', 'Nc3'])
   })
 
   it('delivers exactly the games each move counted, all the way down', () => {
     const check = (then: string[], opening: string) => {
       for (const move of walk(then, opening).moves) {
-        const next = [...then, move.san]
+        const next = [...then, ...move.moves]
         expect(ids(scopeGames(games, tree, keys, { ...filters, opening, then: next }))).toEqual(ids(move.games))
         check(next, opening)
       }
     }
     check([], 'caro')
     check([], UNCLASSIFIED_OPENING)
-    expect(walk([], UNCLASSIFIED_OPENING).moves.map(move => move.san)).toEqual(['c4'])
+    expect(walk([], UNCLASSIFIED_OPENING).moves.map(move => move.moves.join(' '))).toEqual(['c4 e5'])
   })
 
   it('names the saved line a move lands in, and knows when it stands on one', () => {
     expect(walk(['d4']).moves[0].lands?.opening.id).toBe('slav')
     const there = walk(['d4', 'd5'])
     expect(there.at?.opening.id).toBe('slav')
-    expect(there.moves.find(move => move.san === 'e5')?.lands?.opening.id).toBe('advance')
+    expect(there.moves[0]).toMatchObject({ moves: ['Nc3', 'dxe4'], instead: [] })
   })
 
   it('survives the address and is dropped with the opening', () => {

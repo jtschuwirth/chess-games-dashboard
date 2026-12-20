@@ -283,11 +283,14 @@ export function playedAfter(
 }
 
 export interface MoveBranch {
-  san: string
+  /** Up to and including the move that makes it a branch. */
+  moves: string[]
+  /** Your saved moves there, when it was you who left them; empty for the opponent's. */
+  instead: string[]
   games: GameRecord[]
   /** How many of them reached no saved sub-variation. */
   unsaved: number
-  /** The saved line this very move lands in, in its own order or by transposition. */
+  /** The saved line the last of those moves lands in, in its own order or by transposition. */
   lands: OpeningNode | null
 }
 
@@ -297,15 +300,63 @@ export interface Branches {
   moves: MoveBranch[]
   /** Saved lines reached further on, by the games that reached them next. */
   lines: { node: OpeningNode; games: GameRecord[] }[]
-  /** Games with no move after this position. */
+  /** Games over before anybody played a move that branches. */
   ended: GameRecord[]
+}
+
+/** The side you had in all of these games, or null when it was not always the same one. */
+export function sideOf(games: GameRecord[]): GameRecord['color'] | null {
+  const color = games[0]?.color ?? null
+  return games.every(game => game.color === color) ? color : null
+}
+
+/** Who played the last of this many half-moves. */
+const moverAt = (ply: number) => (ply % 2 === 1 ? 'white' : 'black')
+
+/** The saved sub-variations' own moves past `opening`. */
+function savedBelow(opening: OpeningNode | null): string[][] {
+  return opening?.children.map(child => child.opening.moves.slice(opening.opening.ply)) ?? []
+}
+
+/** What the saved lines play where the last of `moves` was played instead. */
+function savedInstead(saved: string[][], moves: string[]): string[] {
+  const before = moves.slice(0, -1)
+  return [...new Set(saved.filter(line => isParentLine(before, line)).map(line => line[before.length]))]
+}
+
+/**
+ * Whether the last of `moves`, played from half-move `from`, is a branch to show.
+ *
+ * The opponent's move is one unless it is on the way to a saved line. Yours is one only
+ * when it leaves a saved line: with nothing saved there it is simply what you play, so it
+ * is part of the way to their reply. Where you had both sides every move counts.
+ */
+function isBranch(saved: string[][], from: number, moves: string[], side: GameRecord['color'] | null) {
+  if (saved.some(line => isParentLine(moves, line))) return false
+  if (moverAt(from + moves.length) !== side) return true
+  const instead = savedInstead(saved, moves)
+  return instead.length > 0 && !instead.includes(moves[moves.length - 1])
+}
+
+/** The branch above this one: what Back returns to. */
+export function branchAbove(
+  opening: OpeningNode | null,
+  then: string[],
+  side: GameRecord['color'] | null,
+): string[] {
+  let above = then.slice(0, -1)
+  const saved = savedBelow(opening)
+  const from = opening?.opening.ply ?? 0
+  while (above.length > 0 && !isBranch(saved, from, above, side)) above = above.slice(0, -1)
+  return above
 }
 
 /**
  * Where games went from a position: `opening` and then `then`, over games already there.
  *
- * A move's count is every game that played it, since that is what pressing it shows. On
- * the line itself a move is left out when a saved sub-variation already covers all its
+ * A branch ends where somebody left the saved lines (`isBranch`) and counts every
+ * game that played it, since that is what pressing it shows. On the line itself one is
+ * left out when a saved sub-variation already covers all its
  * games, and `lines` holds only games no sub-variation claims, or the rows would repeat
  * the sub-variations listed beside them.
  */
@@ -319,6 +370,10 @@ export function branchesFrom(
   const moves = new Map<string, MoveBranch>()
   const lines = new Map<string, { node: OpeningNode; games: GameRecord[] }>()
   const ended: GameRecord[] = []
+  const side = sideOf(games)
+  // further down, the saved lines are not rows beside these, so nothing is skipped for them
+  const below = then.length === 0 ? savedBelow(opening) : []
+  const from = (opening?.opening.ply ?? 0) + then.length
   let at: OpeningNode | null = null
 
   for (const game of games) {
@@ -332,24 +387,38 @@ export function branchesFrom(
     const route = openingRoute(nodes, game, keys)
     if (then.length > 0) at = route.findLast(arrival => arrival.ply === ply)?.node ?? at
 
-    const san = game.moves[ply]
-    if (san === undefined) {
+    let end = ply + 1
+    while (
+      end <= game.moves.length &&
+      !isBranch(below, from, game.moves.slice(ply, end), side)
+    ) {
+      end++
+    }
+    const next = route.find(arrival => arrival.ply > ply)
+    // a line the branch itself lands in is already named on its row
+    if (!saved && next && next.ply !== end) {
+      const line = lines.get(next.node.opening.id) ?? { node: next.node, games: [] }
+      line.games.push(game)
+      lines.set(next.node.opening.id, line)
+    }
+
+    if (end > game.moves.length) {
       if (!saved) ended.push(game)
       continue
     }
 
-    const branch = moves.get(san) ?? { san, games: [], unsaved: 0, lands: null }
+    const played = game.moves.slice(ply, end)
+    const branch = moves.get(played.join(' ')) ?? {
+      moves: played,
+      instead: moverAt(from + played.length) === side ? savedInstead(below, played) : [],
+      games: [],
+      unsaved: 0,
+      lands: null,
+    }
     branch.games.push(game)
     if (!saved) branch.unsaved++
-    branch.lands ??= route.findLast(arrival => arrival.ply === ply + 1)?.node ?? null
-    moves.set(san, branch)
-
-    const next = route.find(arrival => arrival.ply > ply)
-    // the very next move is already named on its own row
-    if (saved || !next || next.ply === ply + 1) continue
-    const line = lines.get(next.node.opening.id) ?? { node: next.node, games: [] }
-    line.games.push(game)
-    lines.set(next.node.opening.id, line)
+    branch.lands ??= route.findLast(arrival => arrival.ply === end)?.node ?? null
+    moves.set(played.join(' '), branch)
   }
 
   const most = (a: { games: GameRecord[] }, b: { games: GameRecord[] }) =>

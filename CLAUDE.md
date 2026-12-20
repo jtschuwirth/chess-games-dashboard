@@ -4838,7 +4838,7 @@ src/
 - **Past a saved line, the games are walked by the move.** The breakdown swept whatever no
   sub-variation claimed into **Other lines**, and the way round it was saving `4.Nc6`,
   `4.dxc4` and `4.a6` as openings to see their games. Now `branchesFrom` in `lib/opening.ts`
-  gives every next move a row of its own, read off the games, and *Not in a saved opening*
+  gives every reply nobody saved a row of its own, read off the games, and *Not in a saved opening*
   is walked the same way from move one.
 
   **It is a filter on top of the opening, not instead of it.** `then` (`?then=e3,Nf6`) is
@@ -4847,6 +4847,15 @@ src/
   drill and a game's Newer / Older follow it. The moves belong to the line they were
   pressed on: `patchFilters` drops them when the opening changes, which is why every page
   patches its filters through that. The breadcrumb and *Back to* climb out a move at a time.
+
+  **A branch is where somebody left the saved lines.** It was one row per next move at first, so a repertoire
+  line saved as White offered `2. d4` with 66 games under an Exchange Variation holding 62
+  of them: your own move, which is not a deviation. `isBranch` runs a row on through
+  anything on the way to a saved sub-variation to the reply that leaves them: `2. d4 e6`.
+  Your own move ends a row only where a saved line plays something else, and the row says
+  what: `2. Nf3`, *You left your repertoire: d4 is saved here*. With nothing saved there,
+  your move is not a deviation and is folded in too. *Back to* (`branchAbove`) skips the same moves. Where the slice
+  holds games from both sides there is no one opponent, and every move is a branch.
 
   **A move's count is every game that played it**, including ones a deeper sub-variation
   also claims, because that is what pressing it shows; the note says how many reached no
