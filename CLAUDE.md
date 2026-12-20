@@ -4862,10 +4862,13 @@ src/
   saved sub-variation. A move all of whose games are in one is left out, since it would
   repeat the row above it.
 
-  **A saved line is named where the moves meet it.** The move that lands in one says so,
-  `›` under the picked line and `→` out of it, the glyphs of a game row, and standing on it
-  the table offers *This is …*. Lines reached later than the next move are rows of their
-  own, after the moves, and those games are counted in both.
+  **A line you transpose into is a saved line, so it sits with them.** It read
+  `6. Nf3 Nc6 → with 6.e6` at the foot of the table, under moves nobody saved and with half
+  a name. Now it is `→ Modern Defense › with 6.e6`, spelled out from where it parts with
+  the picked line (`›` in front when it is under that line), above the unsaved moves, and
+  pressing it opens that line. From there on its deviations are that line's to show, so they
+  are not rows here. A game that left your lines here first and transposed afterwards is
+  counted under the move too, and the row says how many.
 
   `then` is matched as it was played. Two orders of the same moves are two branches.
 

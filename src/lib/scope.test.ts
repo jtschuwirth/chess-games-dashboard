@@ -5,6 +5,7 @@ import {
   branchesFrom,
   buildOpeningTree,
   findPath,
+  lineNameFrom,
   formatMoves,
   normalizeOpening,
   parseOpening,
@@ -65,11 +66,12 @@ describe('the moves after a line', () => {
     const { moves, lines, ended } = walk([])
     expect(moves.map(move => [move.moves.join(' '), ids(move.games), move.unsaved])).toEqual([
       ['Nf3', ['stayed', 'stayed2'], 2],
-      ['d4 d5 Nc3', ['left'], 1],
     ])
-    expect(moves.map(move => move.instead)).toEqual([['d4'], ['e5']])
+    expect(moves.map(move => move.instead)).toEqual([['d4']])
     expect(lines.map(entry => [entry.node.opening.id, ids(entry.games)])).toEqual([['slav', ['left']]])
     expect(ids(ended)).toEqual(['ended'])
+    // it left after reaching the Slav's position, so the Slav is where that shows
+    expect(walk([], 'slav').moves.map(move => move.moves.join(' '))).toContain('Nc3 dxe4')
   })
 
   it('folds your own moves in where they keep to the saved lines', () => {
@@ -83,8 +85,8 @@ describe('the moves after a line', () => {
     const at = (then: string[], list = more) =>
       branchesFrom(tree, findPath(tree, 'caro')[0], then, scopeGames(list, tree, map, { ...filters, then }), entry => map.get(entry.id)!)
         .moves.map(move => move.moves.join(' '))
-    expect(at([])).toEqual(['d4 d5 Nc3', 'Nf3', 'd4 e6'])
-    expect(at(['d4'])).toEqual(['d5', 'e6'])
+    expect(at([])).toEqual(['Nf3', 'd4 e6'])
+    expect(at(['d4'])).toEqual(['e6'])
     // back goes past your move, and past what is only the way to a saved line
     const caro = findPath(tree, 'caro')[0]
     expect(branchAbove(caro, ['d4', 'e6'], 'white')).toEqual([])
@@ -114,8 +116,11 @@ describe('the moves after a line', () => {
     expect(walk([], UNCLASSIFIED_OPENING).moves.map(move => move.moves.join(' '))).toEqual(['c4 e5'])
   })
 
-  it('names the saved line a move lands in, and knows when it stands on one', () => {
-    expect(walk(['d4']).moves[0].lands?.opening.id).toBe('slav')
+  it('files a move that lands in a saved line under that line, and knows when it stands on one', () => {
+    const landing = walk(['d4'])
+    expect(landing.moves).toEqual([])
+    expect(landing.lines).toMatchObject([{ node: { opening: { id: 'slav' } }, also: 0 }])
+    expect(ids(landing.lines[0].games)).toEqual(['child', 'left'])
     const there = walk(['d4', 'd5'])
     expect(there.at?.opening.id).toBe('slav')
     expect(there.moves[0]).toMatchObject({ moves: ['Nc3', 'dxe4'], instead: [] })
@@ -134,6 +139,25 @@ describe('the moves after a line', () => {
     expect([...found.matches]).toEqual(['advance'])
     expect([...found.leads]).toEqual(['caro'])
     expect([...searchLines(tree, 'SLAV', 'any').matches]).toEqual(['slav'])
+  })
+
+  it('spells a line out from where it parts with the picked one', () => {
+    const saved = buildOpeningTree([
+      line('Panov', '1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4'),
+      line('Main Line', '1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4 Nf6 5. Nc3 e6'),
+      line('Modern Defense', '1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4 Nf6 5. Nc3 Nc6'),
+      line('with 6.e6', '1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4 Nf6 5. Nc3 Nc6 6. Nf3 e6'),
+    ])
+    const target = findPath(saved, 'with 6.e6').at(-1)!
+    const from = (id: string) => lineNameFrom(saved, findPath(saved, id), target)
+    expect(from('Main Line')).toBe('→ Modern Defense › with 6.e6')
+    expect(from('Panov')).toBe('› Modern Defense › with 6.e6')
+
+    // 6. Nf3 Nc6 is that line by another order, so it is a saved line and not a move
+    const games = [played('t', '1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4 Nf6 5. Nc3 e6 6. Nf3 Nc6 7. c5')]
+    const { moves, lines } = branchesFrom(saved, findPath(saved, 'Main Line').at(-1)!, [], games, () => positionKeyMap(games).get('t')!)
+    expect(moves).toEqual([])
+    expect(lines.map(entry => [entry.node.opening.id, entry.also])).toEqual([['with 6.e6', 0]])
   })
 
   it('numbers moves from where they were played', () => {

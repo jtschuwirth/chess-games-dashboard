@@ -290,16 +290,17 @@ export interface MoveBranch {
   games: GameRecord[]
   /** How many of them reached no saved sub-variation. */
   unsaved: number
-  /** The saved line the last of those moves lands in, in its own order or by transposition. */
-  lands: OpeningNode | null
 }
 
 export interface Branches {
   /** The saved line the position stood on is itself, past the one that was picked. */
   at: OpeningNode | null
   moves: MoveBranch[]
-  /** Saved lines reached further on, by the games that reached them next. */
-  lines: { node: OpeningNode; games: GameRecord[] }[]
+  /**
+   * The saved lines these games reached next. `also` is how many branched here first
+   * and got there afterwards, and so are counted under that move as well.
+   */
+  lines: { node: OpeningNode; games: GameRecord[]; also: number }[]
   /** Games over before anybody played a move that branches. */
   ended: GameRecord[]
 }
@@ -368,7 +369,7 @@ export function branchesFrom(
   keysOf: (game: GameRecord) => GameKeys,
 ): Branches {
   const moves = new Map<string, MoveBranch>()
-  const lines = new Map<string, { node: OpeningNode; games: GameRecord[] }>()
+  const lines = new Map<string, Branches['lines'][number]>()
   const ended: GameRecord[] = []
   const side = sideOf(games)
   // further down, the saved lines are not rows beside these, so nothing is skipped for them
@@ -394,12 +395,16 @@ export function branchesFrom(
     ) {
       end++
     }
-    const next = route.find(arrival => arrival.ply > ply)
-    // a line the branch itself lands in is already named on its row
-    if (!saved && next && next.ply !== end) {
-      const line = lines.get(next.node.opening.id) ?? { node: next.node, games: [] }
+    const first = route.find(arrival => arrival.ply > ply)
+    if (!saved && first) {
+      // of several lines at one position, the most specific
+      const { node } = route.findLast(arrival => arrival.ply === first.ply)!
+      const line = lines.get(node.opening.id) ?? { node, games: [], also: 0 }
       line.games.push(game)
-      lines.set(next.node.opening.id, line)
+      lines.set(node.opening.id, line)
+      // from that line on, what they did is its own page's to show
+      if (first.ply <= end) continue
+      line.also++
     }
 
     if (end > game.moves.length) {
@@ -413,11 +418,9 @@ export function branchesFrom(
       instead: moverAt(from + played.length) === side ? savedInstead(below, played) : [],
       games: [],
       unsaved: 0,
-      lands: null,
     }
     branch.games.push(game)
     if (!saved) branch.unsaved++
-    branch.lands ??= route.findLast(arrival => arrival.ply === end)?.node ?? null
     moves.set(played.join(' '), branch)
   }
 
@@ -429,6 +432,18 @@ export function branchesFrom(
     lines: [...lines.values()].sort(most),
     ended,
   }
+}
+
+/**
+ * A saved line's name seen from another: `with 6.e6` is half a name, so it is spelled out
+ * from where it parts with `path`. `›` carries on down that path and `→` leaves it.
+ */
+export function lineNameFrom(nodes: OpeningNode[], path: OpeningNode[], node: OpeningNode): string {
+  const chain = findPath(nodes, node.opening.id)
+  const parts = Math.max(chain.findIndex((entry, i) => entry.opening.id !== path[i]?.opening.id), 0)
+  const above = chain.slice(parts, -1).map(entry => entry.opening.name)
+  const glyph = path.length > 0 && parts === path.length ? '›' : '→'
+  return `${glyph} ${[...above, openingLabel(node.opening)].join(' › ')}`
 }
 
 /**

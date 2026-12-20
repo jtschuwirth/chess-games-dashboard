@@ -28,6 +28,7 @@ import {
   flattenTree,
   formatMoves,
   gameMatchesNode,
+  lineNameFrom,
   openingLabel,
   openingRoute,
   routeSteps,
@@ -35,7 +36,6 @@ import {
   subtreeOpenings,
   groupBySubvariation,
   MIN_ROW_GAMES,
-  type OpeningNode,
   type RouteStep,
 } from '@/lib/opening'
 import { arrivalCounts, positionKeyMap, scopeGames } from '@/lib/scope'
@@ -229,9 +229,9 @@ function DashboardBody({ userId }: { userId: string }) {
   )
 
   /**
-   * One row per saved sub-variation, then one per move that left them, theirs or yours, then the saved
-   * lines those games reached later. Pressing a move keeps the opening and adds the move,
-   * so the games can be walked to the end without saving a line.
+   * One row per saved sub-variation, then the saved lines games transposed into, then one
+   * per move that left them all, theirs or yours. Pressing a move keeps the opening and
+   * adds the move, so the games can be walked to the end without saving a line.
    */
   const breakdown = useMemo(() => {
     const row = (games: GameRecord[]) => ({
@@ -270,16 +270,30 @@ function DashboardBody({ userId }: { userId: string }) {
       return rows
     }
 
-    // `›` carries on down the picked line and `→` leaves it, as on a game row
     const under = new Set(current ? subtreeOpenings(current).map(line => line.id) : [])
-    const named = (node: OpeningNode) =>
-      `${under.has(node.opening.id) ? '›' : '→'} ${openingLabel(node.opening)}`
     const ply = (current?.opening.ply ?? 0) + then.length
 
-    for (const { moves, instead, games, unsaved, lands } of branches.moves) {
+    for (const { node, games, also } of branches.lines) {
+      rows.push({
+        key: `to:${node.opening.id}`,
+        name: lineNameFrom(tree, path, node),
+        note:
+          also > 0
+            ? `${also} of them also counted under a move below`
+            : formatMoves(node.opening.moves),
+        ...row(games),
+        onSelect: () =>
+          patch({
+            opening: node.opening.id,
+            arrival: under.has(node.opening.id) ? null : 'transposed',
+          }),
+      })
+    }
+
+    for (const { moves, instead, games, unsaved } of branches.moves) {
       rows.push({
         key: `move:${moves.join(' ')}`,
-        name: formatMoves(moves, ply) + (lands ? ` ${named(lands)}` : ''),
+        name: formatMoves(moves, ply),
         note:
           [
             instead.length > 0 && `You left your repertoire: ${instead.join(' or ')} is saved here`,
@@ -292,26 +306,12 @@ function DashboardBody({ userId }: { userId: string }) {
       })
     }
 
-    for (const { node, games } of branches.lines) {
-      rows.push({
-        key: `to:${node.opening.id}`,
-        name: named(node),
-        note: 'Reached later on, by games counted above',
-        ...row(games),
-        onSelect: () =>
-          patch({
-            opening: node.opening.id,
-            arrival: under.has(node.opening.id) ? null : 'transposed',
-          }),
-      })
-    }
-
     if (branches.ended.length > 0) {
       rows.push({ key: 'ended', name: 'Ended before another branch', ...row(branches.ended) })
     }
 
     return rows
-  }, [scoped, current, tree, positionKeys, patch, unclassifiedView, then, branches])
+  }, [scoped, current, tree, positionKeys, patch, unclassifiedView, then, branches, path])
 
   /**
    * Each game at the most specific line under the selection that still holds five of
