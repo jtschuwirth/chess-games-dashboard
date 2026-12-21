@@ -1691,7 +1691,7 @@ src/
 
 - **Learn can be dealt from one game.** `game` on `Filters` (`?game=`) narrows any slice
   to one game id. No row sets it: **Learn from this game** on an analysed or reviewed game
-  links to `/learn?game=…`, and it shows as a removable pill like any other filter. The
+  links to `/learn?game=…`, as does the target beside ✎ on every row of the mistakes list, and it shows as a removable pill like any other filter. The
   game view stays; this is the drill's way through the same mistakes.
 
 - **There are no saved slices.** The drill had them — *threw a won game* set the source,

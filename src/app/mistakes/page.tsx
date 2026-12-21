@@ -406,6 +406,18 @@ function MistakesBody({ userId }: { userId: string }) {
                     </span>
                   </span>
                 </Link>
+                {/* the drill over this row's game, with nothing dealt yet */}
+                <Link
+                  href={`/learn?game=${encodeURIComponent(row.game.id)}`}
+                  title="Learn from this game"
+                  aria-label={`Learn from the game against ${row.game.opponent}`}
+                  className="shrink-0 mr-1.5 w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-lg border border-zinc-800 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200 transition-colors"
+                >
+                  <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <circle cx="12" cy="12" r="8" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </Link>
                 {/* outside the link: editing the write-up is not opening the game */}
                 <button
                   type="button"
