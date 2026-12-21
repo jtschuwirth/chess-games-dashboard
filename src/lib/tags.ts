@@ -298,8 +298,8 @@ export const DEFAULT_TAG_GROUPS: TagGroup[] = SEED.map(group => ({
 /** Where a tag found on a review but missing from the vocabulary is offered a home. */
 export const ADOPTED_GROUP = 'Your own'
 
-/** Past this the picker is a wall rather than a list, and nothing is findable in it. */
-export const MAX_TAG_GROUPS = 12
+/** A ceiling on the document's size, not a matter of taste: groups past it are not read. */
+export const MAX_TAG_GROUPS = 40
 
 /** Enough for any vocabulary worth keeping, and a ceiling on the document's size. */
 export const MAX_TAGS = 250

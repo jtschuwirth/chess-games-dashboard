@@ -220,7 +220,7 @@ export default function TagGroupsPanel<T>({
         </div>
       )}
 
-      {draft.length < MAX_TAG_GROUPS && (
+      {draft.length < MAX_TAG_GROUPS ? (
         <button
           type="button"
           onClick={() => edit([...draft, { id: newTagId(), name: 'New group', tags: [] }])}
@@ -228,6 +228,8 @@ export default function TagGroupsPanel<T>({
         >
           + Add a group
         </button>
+      ) : (
+        <p className="text-xs text-zinc-600">{MAX_TAG_GROUPS} groups is the most a list can hold.</p>
       )}
 
       {/* words on what is tagged that the list does not offer: adopted, they keep their id */}
