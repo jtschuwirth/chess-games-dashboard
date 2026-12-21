@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { BUTTON_OUTLINE } from '@/components/ui'
 import { useSearchParams } from 'next/navigation'
 import { useAnalysisQueue } from '@/components/AnalyseButton'
 import GameRow from '@/components/GameRow'
@@ -547,19 +548,13 @@ function DashboardBody({ userId }: { userId: string }) {
             question asked of the same set. It was a full-width card of its own between the
             filters and the figures, which is a lot of page for one link.
           */
-          <span className="flex items-center gap-4">
-            <Link
-              href={`/mistakes${search}`}
-              className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
-            >
-              What went wrong →
+          <span className="flex items-center gap-2">
+            <Link href={`/mistakes${search}`} className={BUTTON_OUTLINE}>
+              What went wrong
             </Link>
             {/* Learn opens on these filters and waits for Apply, so the moves rows can be added first */}
-            <Link
-              href={`/learn${search}`}
-              className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
-            >
-              Practise in Learn →
+            <Link href={`/learn${search}`} className={BUTTON_OUTLINE}>
+              Practise in Learn
             </Link>
           </span>
         }

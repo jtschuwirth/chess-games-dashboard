@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { BUTTON_OUTLINE } from '@/components/ui'
 import Panel from '@/components/Section'
 import { aggregateTags, reviewQueue, reviewSummary } from '@/lib/review'
 import type { GameRecord } from '@/types/chess'
@@ -55,7 +56,7 @@ export default function ReviewPanel({
           {summary.reviewed > 0 && (
             <Link
               href={drillHref}
-              className="px-3 py-1.5 text-xs font-medium border border-zinc-700 text-zinc-200 rounded-lg hover:border-zinc-500 transition-colors"
+              className={BUTTON_OUTLINE}
             >
               Drill these positions
             </Link>

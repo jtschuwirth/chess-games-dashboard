@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { BUTTON_OUTLINE } from '@/components/ui'
 import { useSearchParams } from 'next/navigation'
 import AccuracyPanel from '@/components/AccuracyPanel'
 import FilterPanel from '@/components/FilterPanel'
@@ -307,8 +308,8 @@ function MistakesBody({ userId }: { userId: string }) {
         id="mistake-list"
         title="Every mistake"
         actions={
-          <Link href={learnHref} className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors">
-            Practise in Learn →
+          <Link href={learnHref} className={BUTTON_OUTLINE}>
+            Practise in Learn
           </Link>
         }
         meta={

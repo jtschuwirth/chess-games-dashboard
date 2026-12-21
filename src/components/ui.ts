@@ -18,3 +18,6 @@ export const TEXTAREA = `w-full ${INPUT} resize-y`
 /** One of the answers a dialog offers, full width. */
 export const DIALOG_CHOICE =
   'text-left px-4 py-3 rounded-xl border border-zinc-800 bg-zinc-950/60 text-sm font-medium text-zinc-100 hover:border-zinc-600 transition-colors'
+/** A secondary action or a way to another page, drawn as a button so it can be found. */
+export const BUTTON_OUTLINE =
+  'inline-flex items-center px-3 py-1.5 text-xs font-medium border border-zinc-700 text-zinc-200 rounded-lg hover:border-zinc-500 hover:text-white transition-colors'
