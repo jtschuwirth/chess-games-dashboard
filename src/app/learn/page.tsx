@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation'
 import Chip from '@/components/Chip'
 import DrillCardView from '@/components/DrillCard'
 import FilterPanel, { FilterFrame, FilterRow, LABEL, Segmented } from '@/components/FilterPanel'
-import MoveFilterRows from '@/components/MoveFilterRows'
+import MoveFilterRows, { moveFilterPills } from '@/components/MoveFilterRows'
 import PlayFromHere from '@/components/PlayFromHere'
 import TagFilterRows from '@/components/TagFilterRows'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
@@ -47,7 +47,6 @@ import { withTry } from '@/lib/practice'
 import { arrivalCounts, positionKeyMap, scopeGames } from '@/lib/scope'
 import {
   DEFAULT_EXERCISE_FILTER,
-  DRILL_PRESETS,
   RECORD_HINT,
   RECORD_LABEL,
   RECORD_STATES,
@@ -58,13 +57,11 @@ import {
   inRecordState,
   isDrillSource,
   matchesDrill,
-  matchesPreset,
   matchesRecord,
   readExerciseFilter,
   readRecordFilter,
   shuffleByWeight,
   writeExerciseFilter,
-  type DrillPreset,
   type DrillSource,
   type ExerciseFilter,
   type RecordState,
@@ -364,20 +361,6 @@ function LearnBody({ userId }: { userId: string }) {
   const currentGuide = guides.find(guide => guide.id === next?.gameId)
   const currentLine = useMemo(() => currentGame?.moves.slice(0, next?.ply) ?? [], [currentGame, next])
 
-  /**
-   * Everything a preset sets, in one press — see `DRILL_PRESETS`.
-   *
-   * It sets the **draft** like any other row, rather than dealing on the spot: a preset
-   * is three controls moved at once, and a press that re-dealt would make it the one
-   * control on the panel that behaves differently from the ones it is setting.
-   */
-  const apply = useCallback((preset: DrillPreset) => {
-    setSource('games')
-    setFilters(preset.filters)
-    setCardFilter(preset.cards)
-    setRecordFilter([])
-  }, [])
-
   /** Commit the panel: the queue, the address bar and the card you are on, together. */
   const [dealing, startDealing] = useTransition()
   /**
@@ -605,31 +588,7 @@ function LearnBody({ userId }: { userId: string }) {
           setRecordFilter([])
         }}
         extraTitle={source === 'games' ? 'Moves' : 'Exercises'}
-        extraAbove={
-          source !== 'games' ? undefined : (
-            <>
-              <span
-                className="inline-flex items-center gap-1.5 mr-1 text-xs font-medium text-zinc-500"
-                title="A whole set of rows in one press — the games and the moves together"
-              >
-                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M6 3h12v18l-6-4-6 4z" />
-                </svg>
-                Saved slices
-              </span>
-              {DRILL_PRESETS.map(preset => (
-                <Chip
-                  key={preset.id}
-                  active={recordFilter.length === 0 && matchesPreset(preset, source, filters, cardFilter)}
-                  onClick={() => apply(preset)}
-                  title={preset.hint}
-                >
-                  {preset.label}
-                </Chip>
-              ))}
-            </>
-          )
-        }
+        extraPills={source === 'games' ? moveFilterPills(cardFilter, setCardFilter) : undefined}
         extra={
           source === 'games' ? (
             <MoveFilterRows facts={facts} filter={cardFilter} onChange={setCardFilter} noun="position" />

@@ -2,8 +2,8 @@
 
 import { useMemo } from 'react'
 import Chip from '@/components/Chip'
-import EndingRow from '@/components/EndingRow'
-import { FilterRow, MoreFilters, Segmented } from '@/components/FilterPanel'
+import EndingRow, { endingName } from '@/components/EndingRow'
+import { FilterRow, MoreFilters, Segmented, type FilterPill } from '@/components/FilterPanel'
 import TagFilterRows from '@/components/TagFilterRows'
 import PieceSprites, { PieceIcon } from '@/components/PieceSprites'
 import { THINK_BANDS } from '@/lib/accuracy'
@@ -19,12 +19,18 @@ import {
   except,
   matchesMistake,
   toggleIn,
+  NO_MISTAKE_FILTER,
+  NO_TAG,
   type MistakeFilter,
   type MoveFacts,
+  type Piece,
   type Tri,
 } from '@/lib/mistakes'
 import { ARCS, ARC_LABEL } from '@/lib/shape'
 import { BREADTH_LABEL, STANDING_INK, STANDING_LABEL } from '@/lib/verdict'
+import { tagName } from '@/lib/tags'
+import type { Arc } from '@/lib/shape'
+import type { Standing } from '@/lib/bands'
 
 /**
  * The moves filter: every question this app can ask of one move, as rows.
@@ -36,8 +42,8 @@ import { BREADTH_LABEL, STANDING_INK, STANDING_LABEL } from '@/lib/verdict'
  *
  * Every chip is counted with the *other* rows in force and not its own, so it says what
  * pressing it would give you. The counts are not drawn; they decide which chips are dead
- * and what the tooltip says. A chip that is on stays pressable even at zero, or a saved
- * slice could light a filter with no way off it.
+ * and what the tooltip says. A chip that is on stays pressable even at zero, or a filter
+ * restored from the address could be on with no way off it.
  */
 export default function MoveFilterRows({
   facts,
@@ -296,4 +302,60 @@ export default function MoveFilterRows({
       </MoreFilters>
     </>
   )
+}
+
+/**
+ * A removable pill per moves filter that is on, the way the games panel shows its own:
+ * what has been narrowed, read at a glance, and taken off with one press.
+ */
+export function moveFilterPills(
+  filter: MistakeFilter,
+  onChange: (update: (current: MistakeFilter) => MistakeFilter) => void,
+): FilterPill[] {
+  const pills: FilterPill[] = []
+  const each = <K extends keyof MistakeFilter>(row: K, label: (value: string) => string) => {
+    for (const value of filter[row] as string[]) {
+      pills.push({
+        key: `${row}:${value}`,
+        label: label(value),
+        onRemove: () =>
+          onChange(current => ({ ...current, [row]: (current[row] as string[]).filter(entry => entry !== value) })),
+      })
+    }
+  }
+  const tri = (row: 'reviewed' | 'starred' | 'hard', label: string) => {
+    if (filter[row] === 'any') return
+    pills.push({
+      key: row,
+      label: filter[row] === 'yes' ? label : `Not ${label.toLowerCase()}`,
+      onRemove: () => onChange(current => ({ ...current, [row]: 'any' })),
+    })
+  }
+
+  tri('reviewed', 'Reviewed')
+  tri('starred', 'Starred')
+  tri('hard', 'Hard to find')
+  each('marks', mark => `Mark ${mark}`)
+  each('stood', stood => `Stood ${STANDING_LABEL[stood as Standing].toLowerCase()}`)
+  each('phases', phase => `Played in ${phase}`)
+  each('board', want =>
+    want.startsWith('-')
+      ? `No ${PIECE_LABEL[want.slice(1) as Piece].toLowerCase()}`
+      : `With ${PIECE_LABEL[want as Piece].toLowerCase()}`,
+  )
+  each('endings', endingName)
+  if (filter.endings.length > 0 && filter.stronger !== 'any') {
+    pills.push({
+      key: 'stronger',
+      label: filter.stronger === 'yes' ? 'I was stronger' : 'I was weaker',
+      onRemove: () => onChange(current => ({ ...current, stronger: NO_MISTAKE_FILTER.stronger })),
+    })
+  }
+  each('pieces', piece => `Moved ${PIECE_LABEL[piece as Piece].toLowerCase()}`)
+  each('think', band => `Thought ${band}`)
+  each('breadth', breadth => `${breadth[0].toUpperCase()}${breadth.slice(1)} position`)
+  each('arcs', arc => `Game: ${ARC_LABEL[arc as Arc]}`)
+  each('squares', square => `On ${square}`)
+  each('tags', id => (id === NO_TAG ? 'No tag' : `Tag: ${tagName(id)}`))
+  return pills
 }

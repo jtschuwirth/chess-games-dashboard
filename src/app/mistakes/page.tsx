@@ -6,7 +6,7 @@ import { BUTTON_OUTLINE } from '@/components/ui'
 import { useSearchParams } from 'next/navigation'
 import AccuracyPanel from '@/components/AccuracyPanel'
 import FilterPanel from '@/components/FilterPanel'
-import MoveFilterRows from '@/components/MoveFilterRows'
+import MoveFilterRows, { moveFilterPills } from '@/components/MoveFilterRows'
 import MistakeHeatmap from '@/components/MistakeHeatmap'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
@@ -270,6 +270,7 @@ function MistakesBody({ userId }: { userId: string }) {
         refreshing={refreshing}
         arrivals={arrivals}
         extraActive={activeMoveRows(mistakeFilter)}
+        extraPills={moveFilterPills(mistakeFilter, setMistakeFilter)}
         onReset={() => {
           setFilters(DEFAULT_FILTERS)
           setMistakeFilter(NO_MISTAKE_FILTER)

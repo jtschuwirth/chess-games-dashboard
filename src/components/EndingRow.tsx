@@ -145,7 +145,7 @@ export default function EndingRow({
 }
 
 /** `rp-r` as `K+R+P v K+R`, for the tooltip and a screen reader. */
-function endingName(key: string): string {
+export function endingName(key: string): string {
   const { strong, weak, pawns } = endingParts(key)
   const side = (men: string) => men.toUpperCase() || 'K'
   const difference =

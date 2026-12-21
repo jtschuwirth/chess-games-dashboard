@@ -1,5 +1,4 @@
 import { playMove, replayGame } from './board'
-import { DEFAULT_FILTERS, type Filters } from './dashboard-filters'
 import { exerciseTitle, toPlay } from './exercise'
 import { mainLine } from './movetree'
 import { commentedNodes, lineTree } from './pattern'
@@ -8,7 +7,6 @@ import { type Arc } from './shape'
 import { holdsFrom, standingOf, type Standing } from './verdict'
 import { settings } from './settings'
 import {
-  NO_MISTAKE_FILTER,
   carriesTag,
   gameFacts,
   matchesMistake,
@@ -714,70 +712,3 @@ export function standingOfCard(card: DrillCard): Standing | null {
   return card.cpBefore === null ? null : standingOf(card.cpBefore)
 }
 
-/**
- * A slice worth keeping, as one press.
- *
- * The rows above can express a great many sheets and exactly one of them gets asked for
- * every time — the moves you played in a game you were winning and did not win. Reaching
- * it is three presses across two different controls (the source, then an arc), two of
- * which are a scroll away from each other, and getting one of them wrong is a list that
- * looks right and is not. A preset is the whole slice named once.
- *
- * It sets **everything**, the game filters included, rather than narrowing whatever is
- * already on. That is what makes it reproducible: pressing it twice from two different
- * states has to give the same deal, or it is not a saved slice but a nudge.
- */
-export interface DrillPreset {
-  id: string
-  label: string
-  /** What the slice is, in the words the rows it sets would use. */
-  hint: string
-  filters: Filters
-  cards: MistakeFilter
-}
-
-export const DRILL_PRESETS: DrillPreset[] = [
-  /*
-   * **The throw is the move, not the game.** This asked for every flagged move in a game
-   * whose arc was `threw`, which is two different things wrong at once: most of those
-   * moves were played from a position that was already gone — you throw a won game once
-   * and go on making mistakes in the wreckage — and it missed the moves that threw a win
-   * you then recovered, which are the same mistake and the ones you got away with.
-   *
-   * So it is the **fall**: played from winning, left level or worse. That is spelled as
-   * `winning` plus `??` rather than as a landing of its own, because the transition
-   * table already says it — from winning, every fall to level or below is a blunder and
-   * the only lighter cell is `winning → better`, which is the one-band fall that leaves
-   * you on top. Measured over the 2,257 positions: 568 moves, landing level (420),
-   * losing (107), worse (36) and mate (5), and not one of them still winning or better;
-   * the 337 marked `?` land on `better`, every one.
-   *
-   * The coupling is worth knowing, since it is what makes two rows say one thing: regrade
-   * `winning > level` down to a mistake in the analysis settings and this preset stops
-   * reaching those moves. Nothing else here depends on how a cell is graded.
-   */
-  {
-    id: 'threw',
-    label: 'Threw a won game',
-    hint: 'The moves you played from winning that left you level or worse — from all your games, reviewed or not',
-    filters: DEFAULT_FILTERS,
-    cards: { ...NO_MISTAKE_FILTER, stood: ['winning'], marks: ['??'] },
-  },
-]
-
-/**
- * Whether the page is standing in exactly what a preset asks for.
- *
- * By value and across all three, because a preset is one slice rather than three
- * suggestions: a chip that lit up while the source still said `reviewed` would be
- * claiming to have delivered a sheet it had not.
- */
-export function matchesPreset(
-  preset: DrillPreset,
-  source: DrillSource,
-  filters: Filters,
-  cards: MistakeFilter,
-): boolean {
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-  return source === 'games' && same(filters, preset.filters) && same(cards, preset.cards)
-}

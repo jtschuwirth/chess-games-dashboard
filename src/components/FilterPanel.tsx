@@ -266,7 +266,6 @@ export function FilterFrame({
   actions,
   pills,
   emptyPills,
-  above,
   footer,
   startFolded,
   children,
@@ -282,8 +281,6 @@ export function FilterFrame({
   /** What narrows the slice; the strip is left out when this is not given. */
   pills?: FilterPill[]
   emptyPills?: string
-  /** A strip of its own under the heading — saved slices, say. */
-  above?: React.ReactNode
   footer?: React.ReactNode
   /** What it does until someone folds or opens it themselves. */
   startFolded?: boolean
@@ -374,12 +371,6 @@ export function FilterFrame({
               </span>
             ))
           )}
-        </div>
-      )}
-
-      {above && (
-        <div className="flex flex-wrap items-center gap-2 px-4 sm:px-5 py-3 border-t border-zinc-800/70 bg-zinc-950/40">
-          {above}
         </div>
       )}
 
@@ -590,13 +581,13 @@ export default function FilterPanel({
   arrivals,
   extra,
   extraActive,
+  extraPills,
   onReset,
   scope = true,
   count,
   footer,
   extraTitle = 'Moves',
   extraSubtitle,
-  extraAbove,
   startOpen,
 }: {
   filters: Filters
@@ -626,6 +617,8 @@ export default function FilterPanel({
    * one Reset rather than one per set of rows.
    */
   extraActive?: number
+  /** Pills naming what the page's own rows narrow, drawn like the games panel's. */
+  extraPills?: FilterPill[]
   onReset?: () => void
   /**
    * Whether the rows that narrow a slice of **games** are drawn at all.
@@ -647,8 +640,6 @@ export default function FilterPanel({
    */
   extraTitle?: string
   extraSubtitle?: React.ReactNode
-  /** A strip over the page's own rows: the drill's saved slices. */
-  extraAbove?: React.ReactNode
   /**
    * Open on a phone too. Everywhere else the panel starts folded there, since what the
    * page is for is under it; the drill opens on its filters, so there it is the page.
@@ -1168,7 +1159,8 @@ export default function FilterPanel({
                 (pageActive > 0 ? `${pageActive} condition${pageActive === 1 ? '' : 's'} set` : 'Nothing narrowed')
               }
               onReset={pageActive > 0 || active.length > 0 ? reset : undefined}
-              above={extraAbove}
+              pills={extraPills}
+              emptyPills="Nothing narrowed"
               footer={footer}
               startFolded={startFolded}
             >

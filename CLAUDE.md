@@ -189,9 +189,8 @@ the patterns those studies are made of, and the model games showing them played.
    `from my starred moves` or `from every flagged mistake` — then where you stood when
    the move was played, what became of the game, which phase it was played in and the
    mark, then where the engine
-   runs. Under the table are the **saved slices**: a press that sets the whole thing,
-   so *the moves I played from winning that left me level or worse* is one chip rather
-   than three controls found in two places. The board is the only way to answer; play the move and press
+   runs. Each panel shows what is on as removable pills, the moves as much as the games.
+   The board is the only way to answer; play the move and press
    Answer. Find the move you
    wrote down and the drill plays their reply and asks what you do about it, down the
    whole line you recorded. Once you have answered, the position can be **written up
@@ -688,7 +687,7 @@ src/
 - **The filter's look lives in one file, and the redesign is what made that true.**
   `FilterPanel.tsx` exports every piece a filtering screen draws — `FilterFrame` (the
   box: an icon, the title, a line saying what the slice is, Reset, the fold, a strip of
-  removable pills, a strip for saved slices, the rows and a footer), `FilterRow` (the
+  removable pills, the rows and a footer), `FilterRow` (the
   name **above** its control now, rather than in a label column), `FilterGrid` and
   `Segmented` — and `Chip` is the other half. The games dashboard, the mistakes page,
   the drill and the patterns and studies finders all draw from those, so changing how a
@@ -742,7 +741,9 @@ src/
   positions and the mistakes page's moves were a second group inside one tall box; now
   `extraTitle` puts them in a second `FilterFrame` next to the games one on a wide
   screen, and the page's `footer` — the drill's Apply — sits under the rows it applies.
-  The drill's saved slices are the strip over its rows.
+  Both panels carry removable pills for what is on; the moves panel's come from
+  `moveFilterPills` beside `MoveFilterRows`, so the drill and the mistakes page say it
+  alike.
 
   **A class you turn on shows its clocks under it.** *All rapid* is the whole class and a
   clock on its own narrows to that clock — pressing 15+10 while all of rapid is on leaves
@@ -1579,10 +1580,6 @@ src/
   coach's sheet has no game, so it is dropped by the row rather than guessed at, and the
   row is hidden on those sources like the others.
 
-  **The presets became the last row of the same table.** They were a strip under it with
-  their own heading, which is a second control shape for something that is exactly these
-  rows set at once — so a press sets the draft like any other chip, and Apply deals it.
-
 - **An exercise's solution is hidden once there is one.** The card opened on the moves and
   the notes, which spoils the position you opened it to solve. `ExerciseBody` decides it
   once, on mounting, so closing a card hides it again and typing a first solution does not
@@ -1692,42 +1689,11 @@ src/
   left-aligned column either way, and the write-up's own rows — a line beside the reason
   it is there — want the room.
 
-- **A saved slice is the whole thing, not a nudge.** The rows can express a great many
-  sheets and one of them gets asked for every time: the moves that threw a won game.
-  Reaching it is three presses across two controls, and getting one of them wrong is a
-  list that looks right and is not.
-
-  `DRILL_PRESETS` names it once. A preset sets the **source, the game filters and the card
-  rows together**, rather than narrowing whatever happens to be on — that is what makes it
-  reproducible, and what lets the chip light up at all: `matchesPreset` compares all three
-  by value, so a chip claiming to have delivered a sheet it had not is not expressible.
-
-  **It also made a chip reachable that could not be pressed.** A chip with a count of zero
-  is disabled, which was safe while the only way to turn one on was to press it; a preset
-  can light a value the slice has none of, and a chip both active and dead is a filter
-  with no way off it. `disabled={count === 0 && !active}` is the dashboard's Arrival row's
-  rule, which had been the only row that needed it.
-
-- **The throw is the move, not the game, and the first version of that preset had it
-  the wrong way round.** It asked for every flagged move in a game whose arc was
-  `threw`, which is two things wrong at once: most of those moves were played from a
-  position already gone — you throw a won game once and go on making mistakes in the
-  wreckage — and it missed the moves that threw a win you then recovered, which are the
-  same mistake and the ones you got away with.
-
-  So it is the **fall**: played from winning, left level or worse. It is spelled as
-  `winning` plus `??` rather than as a landing row of its own, because `TRANSITIONS`
-  already says it — from winning, every fall to level or below is a blunder, and the only
-  lighter cell is `winning → better`, the one-band fall that leaves you on top. Measured
-  over the 2,257 positions in the data: 568 moves, landing level (420), losing (107),
-  worse (36) and mate (5), **not one of them still winning or better**, against 337 marked
-  `?` that land on `better`, every one.
-
-  The coupling is the thing to know, since it is what lets two rows say one thing:
-  regrade `winning > level` down to a mistake and this preset stops reaching those
-  moves. It is the only place here that depends on how a cell is graded — and the reason
-  it is worth it is that a landing row would be a second way to ask what the mark already
-  answers.
+- **There are no saved slices.** The drill had them — *threw a won game* set the source,
+  the game filters and the moves rows in one press — and they went unused; the pills
+  saying what is on did the job they were for. A chip that is on stays pressable at zero
+  (`disabled={count === 0 && !active}`), since a filter restored from the address can be
+  on with nothing behind it.
 
 - **A mistake is written up where it is met.** The drill is the moment the write-up is
   cheapest: you have just been put back in the position, tried something and been told
