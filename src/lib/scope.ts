@@ -64,6 +64,7 @@ export function matchesOpening(
 ): boolean {
   if (opening === ALL_OPENINGS) return true
   if (opening === UNCLASSIFIED_OPENING) {
+    // past move one nothing is saved to go on into, so the walk is just the moves
     return (
       playedAfter(game, keys, null, then) !== null &&
       !tree.some(node => gameMatchesNode(game, keys, node))
@@ -75,7 +76,12 @@ export function matchesOpening(
 
   const node = path[path.length - 1]
   if (!gameMatchesNode(game, keys, node)) return false
-  if (then.length > 0 && playedAfter(game, keys, node.opening, then) === null) return false
+  if (then.length > 0) {
+    if (playedAfter(game, keys, node.opening, then) === null) return false
+    // a game that went on into a saved line is in that line's row, not the move's
+    const from = playedAfter(game, keys, node.opening, [])!
+    if (openingRoute(tree, game, keys).some(entry => entry.ply > from)) return false
+  }
   if (!arrival) return true
 
   /*

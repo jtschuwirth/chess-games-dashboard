@@ -497,10 +497,6 @@ function DashboardBody({ userId }: { userId: string }) {
             onSelect: () => patch({ opening: parent ? parent.opening.id : ALL_OPENINGS }),
           }
         : undefined
-  const at = branches?.at
-  const into = at
-    ? { label: openingLabel(at.opening), onSelect: () => patch({ opening: at.opening.id, arrival: null }) }
-    : undefined
 
   return (
     <>
@@ -591,7 +587,6 @@ function DashboardBody({ userId }: { userId: string }) {
           caption={breakdown.length === 0 ? 'No games here under these filters.' : undefined}
           rows={breakdown}
           up={up}
-          into={into}
         />
       )}
 

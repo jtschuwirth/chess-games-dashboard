@@ -296,8 +296,6 @@ export interface MoveBranch {
 }
 
 export interface Branches {
-  /** The saved line the position stood on is itself, past the one that was picked. */
-  at: OpeningNode | null
   moves: MoveBranch[]
   /** The saved lines these games reached next, each game in one row only. */
   lines: { node: OpeningNode; games: GameRecord[] }[]
@@ -378,7 +376,6 @@ export function branchesFrom(
   // further down, the saved lines are not rows beside these, so nothing is skipped for them
   const below = then.length === 0 ? savedBelow(opening) : []
   const from = (opening?.opening.ply ?? 0) + then.length
-  let at: OpeningNode | null = null
 
   for (const game of games) {
     const keys = keysOf(game)
@@ -389,7 +386,6 @@ export function branchesFrom(
       then.length === 0 &&
       (opening?.children.some(child => gameMatchesNode(game, keys, child)) ?? false)
     const route = openingRoute(nodes, game, keys)
-    if (then.length > 0) at = route.findLast(arrival => arrival.ply === ply)?.node ?? at
 
     let end = ply + 1
     while (
@@ -399,15 +395,18 @@ export function branchesFrom(
       end++
     }
     const first = route.find(arrival => arrival.ply > ply)
-    if (!saved && first) {
-      // of several lines at one position, the most specific
-      const { node } = route.findLast(arrival => arrival.ply === first.ply)!
-      const line = lines.get(node.opening.id) ?? { node, games: [] }
-      line.games.push(game)
-      lines.set(node.opening.id, line)
-      // from that line on, what they did is its own page's to show
+    if (first) {
+      if (!saved) {
+        // of several lines at one position, the most specific
+        const { node } = route.findLast(arrival => arrival.ply === first.ply)!
+        const line = lines.get(node.opening.id) ?? { node, games: [] }
+        line.games.push(game)
+        lines.set(node.opening.id, line)
+      }
+      // a sub-variation has its own row, and from that line on it is its own page's to show
       if (first.ply <= end) continue
-      // branched here first and got there afterwards: the move row only says how many
+      // branched here first and got there afterwards: the move row only says how many,
+      // and pressing the move leaves it out too (`matchesOpening`)
       const played = game.moves.slice(ply, end).join(' ')
       const branch = moves.get(played)
       if (branch) branch.onward++
@@ -436,7 +435,6 @@ export function branchesFrom(
   const most = (a: { games: GameRecord[] }, b: { games: GameRecord[] }) =>
     b.games.length - a.games.length
   return {
-    at,
     moves: [...moves.values()].filter(branch => branch.unsaved > 0).sort(most),
     lines: [...lines.values()].sort(most),
     ended,

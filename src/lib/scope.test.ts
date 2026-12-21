@@ -119,14 +119,11 @@ describe('the moves after a line', () => {
     expect(walk([], UNCLASSIFIED_OPENING).moves.map(move => move.moves.join(' '))).toEqual(['c4 e5'])
   })
 
-  it('files a move that lands in a saved line under that line, and knows when it stands on one', () => {
-    const landing = walk(['d4'])
-    expect(landing.moves).toEqual([])
-    expect(landing.lines).toMatchObject([{ node: { opening: { id: 'slav' } } }])
-    expect(ids(landing.lines[0].games)).toEqual(['child', 'left'])
-    const there = walk(['d4', 'd5'])
-    expect(there.at?.opening.id).toBe('slav')
-    expect(there.moves[0]).toMatchObject({ moves: ['Nc3', 'dxe4'], instead: [] })
+  it('files a move that lands in a saved line under that line, and not under the move', () => {
+    // the Slav's row holds the game that got there; walking on by hand finds none of them
+    expect(walk([]).lines.map(entry => entry.node.opening.id)).toEqual(['slav'])
+    expect(walk(['d4', 'd5']).moves).toEqual([])
+    expect(walk(['d4']).moves).toEqual([])
   })
 
   it('survives the address and is dropped with the opening', () => {
