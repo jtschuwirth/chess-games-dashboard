@@ -547,12 +547,21 @@ function DashboardBody({ userId }: { userId: string }) {
             question asked of the same set. It was a full-width card of its own between the
             filters and the figures, which is a lot of page for one link.
           */
-          <Link
-            href={`/mistakes${search}`}
-            className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
-          >
-            What went wrong →
-          </Link>
+          <span className="flex items-center gap-4">
+            <Link
+              href={`/mistakes${search}`}
+              className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
+            >
+              What went wrong →
+            </Link>
+            {/* Learn opens on these filters and waits for Apply, so the moves rows can be added first */}
+            <Link
+              href={`/learn${search}`}
+              className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
+            >
+              Practise in Learn →
+            </Link>
+          </span>
         }
       >
         <div className="grid gap-3 md:grid-cols-3">

@@ -232,6 +232,13 @@ function MistakesBody({ userId }: { userId: string }) {
   const read = useMemo(() => readCount(rows), [rows])
 
   const search = useMemo(() => writeFilters(filters), [filters])
+  // the moves rows go along too: Learn reads the same ones, and waits for Apply
+  const learnHref = useMemo(() => {
+    const query = new URLSearchParams(search.replace(/^\?/, ''))
+    Object.entries(writeMoveFilter(mistakeFilter)).forEach(([key, value]) => query.set(key, value))
+    const text = query.toString()
+    return `/learn${text ? `?${text}` : ''}`
+  }, [search, mistakeFilter])
   /* the row being edited, over the game as it stands now, so a save shows straight away */
   const editingRow = useMemo(() => {
     if (!editing) return null
@@ -293,12 +300,17 @@ function MistakesBody({ userId }: { userId: string }) {
         activeTag={filters.tag}
         onPickTag={value => patch({ tag: value })}
         hrefFor={game => withFrom(`/games/${game.id}${search}`, '/mistakes')}
-        drillHref={`/learn${search}`}
+        drillHref={learnHref}
       />
 
       <Panel
         id="mistake-list"
         title="Every mistake"
+        actions={
+          <Link href={learnHref} className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors">
+            Practise in Learn →
+          </Link>
+        }
         meta={
           <span title="The second pass reads the marked moves one at a time. What it has not read carries no descriptor — Read more on the panel above.">
             {rows.length}
