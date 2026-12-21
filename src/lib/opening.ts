@@ -291,17 +291,16 @@ export interface MoveBranch {
   games: GameRecord[]
   /** How many of them reached no saved sub-variation. */
   unsaved: number
+  /** Games that played it and went on into a saved line: counted in that line's row, not here. */
+  onward: number
 }
 
 export interface Branches {
   /** The saved line the position stood on is itself, past the one that was picked. */
   at: OpeningNode | null
   moves: MoveBranch[]
-  /**
-   * The saved lines these games reached next. `also` is how many branched here first
-   * and got there afterwards, and so are counted under that move as well.
-   */
-  lines: { node: OpeningNode; games: GameRecord[]; also: number }[]
+  /** The saved lines these games reached next, each game in one row only. */
+  lines: { node: OpeningNode; games: GameRecord[] }[]
   /** Games over before anybody played a move that branches. */
   ended: GameRecord[]
 }
@@ -356,8 +355,9 @@ export function branchAbove(
 /**
  * Where games went from a position: `opening` and then `then`, over games already there.
  *
- * A branch ends where somebody left the saved lines (`isBranch`) and counts every
- * game that played it, since that is what pressing it shows. On the line itself one is
+ * A branch ends where somebody left the saved lines (`isBranch`) and counts the games
+ * that played it and stayed out of the saved lines; one that went on into a saved line
+ * is counted in that line's row and only tallied here as `onward`. On the line itself one is
  * left out when a saved sub-variation already covers all its
  * games, and `lines` holds only games no sub-variation claims, or the rows would repeat
  * the sub-variations listed beside them.
@@ -372,6 +372,8 @@ export function branchesFrom(
   const moves = new Map<string, MoveBranch>()
   const lines = new Map<string, Branches['lines'][number]>()
   const ended: GameRecord[] = []
+  // games that went on into a saved line, by the move, before that move had a row
+  const onward = new Map<string, number>()
   const side = sideOf(games)
   // further down, the saved lines are not rows beside these, so nothing is skipped for them
   const below = then.length === 0 ? savedBelow(opening) : []
@@ -400,12 +402,17 @@ export function branchesFrom(
     if (!saved && first) {
       // of several lines at one position, the most specific
       const { node } = route.findLast(arrival => arrival.ply === first.ply)!
-      const line = lines.get(node.opening.id) ?? { node, games: [], also: 0 }
+      const line = lines.get(node.opening.id) ?? { node, games: [] }
       line.games.push(game)
       lines.set(node.opening.id, line)
       // from that line on, what they did is its own page's to show
       if (first.ply <= end) continue
-      line.also++
+      // branched here first and got there afterwards: the move row only says how many
+      const played = game.moves.slice(ply, end).join(' ')
+      const branch = moves.get(played)
+      if (branch) branch.onward++
+      else onward.set(played, (onward.get(played) ?? 0) + 1)
+      continue
     }
 
     if (end > game.moves.length) {
@@ -419,6 +426,7 @@ export function branchesFrom(
       instead: moverAt(from + played.length) === side ? savedInstead(below, played) : [],
       games: [],
       unsaved: 0,
+      onward: onward.get(played.join(' ')) ?? 0,
     }
     branch.games.push(game)
     if (!saved) branch.unsaved++

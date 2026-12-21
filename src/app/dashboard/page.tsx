@@ -296,14 +296,11 @@ function DashboardBody({ userId }: { userId: string }) {
     const under = new Set(current ? subtreeOpenings(current).map(line => line.id) : [])
     const ply = (current?.opening.ply ?? 0) + then.length
 
-    for (const { node, games, also } of branches.lines) {
+    for (const { node, games } of branches.lines) {
       rows.push({
         key: `to:${node.opening.id}`,
         name: lineNameFrom(tree, path, node),
-        note:
-          also > 0
-            ? `${also} of them also counted under a move below`
-            : formatMoves(node.opening.moves),
+        note: formatMoves(node.opening.moves),
         ...row(games),
         onSelect: () =>
           patch({
@@ -313,14 +310,16 @@ function DashboardBody({ userId }: { userId: string }) {
       })
     }
 
-    for (const { moves, instead, games, unsaved } of branches.moves) {
+    for (const { moves, instead, games, unsaved, onward } of branches.moves) {
       rows.push({
         key: `move:${moves.join(' ')}`,
-        name: formatMoves(moves, ply),
+        // games that went on into a saved line are in its row above, so this is what is left
+        name: onward > 0 ? `Other lines with ${formatMoves(moves, ply)}` : formatMoves(moves, ply),
         note:
           [
             instead.length > 0 && `You left your repertoire: ${instead.join(' or ')} is saved here`,
             unsaved < games.length && `${unsaved} of them in no saved sub-variation`,
+            onward > 0 && `${onward} more went on into a saved line above`,
           ]
             .filter(Boolean)
             .join(' · ') || undefined,

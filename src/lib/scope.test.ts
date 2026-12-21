@@ -122,7 +122,7 @@ describe('the moves after a line', () => {
   it('files a move that lands in a saved line under that line, and knows when it stands on one', () => {
     const landing = walk(['d4'])
     expect(landing.moves).toEqual([])
-    expect(landing.lines).toMatchObject([{ node: { opening: { id: 'slav' } }, also: 0 }])
+    expect(landing.lines).toMatchObject([{ node: { opening: { id: 'slav' } } }])
     expect(ids(landing.lines[0].games)).toEqual(['child', 'left'])
     const there = walk(['d4', 'd5'])
     expect(there.at?.opening.id).toBe('slav')
@@ -160,7 +160,25 @@ describe('the moves after a line', () => {
     const games = [played('t', '1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4 Nf6 5. Nc3 e6 6. Nf3 Nc6 7. c5')]
     const { moves, lines } = branchesFrom(saved, findPath(saved, 'Main Line').at(-1)!, [], games, () => positionKeyMap(games).get('t')!)
     expect(moves).toEqual([])
-    expect(lines.map(entry => [entry.node.opening.id, entry.also])).toEqual([['with 6.e6', 0]])
+    expect(lines.map(entry => entry.node.opening.id)).toEqual(['with 6.e6'])
+  })
+
+  it('counts a game that left by a move and later reached a saved line in that line only', () => {
+    const saved = buildOpeningTree([
+      line('Panov', '1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4'),
+      line('Main Line', '1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4 Nf6 5. Nc3 e6'),
+      line('Be7 Bd3', '1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4 e6 5. Nc3 Nf6 6. Nf3 Be7 7. Bd3'),
+    ])
+    const list = [
+      played('on', '1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4 Nf6 5. Nc3 e6 6. Nf3 Be7 7. Bd3 O-O'),
+      played('off', '1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4 Nf6 5. Nc3 e6 6. Nf3 Be7 7. a3 O-O'),
+    ]
+    const keyed = positionKeyMap(list)
+    const { moves, lines } = branchesFrom(saved, findPath(saved, 'Main Line').at(-1)!, [], list, game => keyed.get(game.id)!)
+    expect(lines.map(entry => [entry.node.opening.id, ids(entry.games)])).toEqual([['Be7 Bd3', ['on']]])
+    expect(moves.map(move => [move.moves.join(' '), ids(move.games), move.onward])).toEqual([
+      ['Nf3 Be7', ['off'], 1],
+    ])
   })
 
   it('numbers moves from where they were played', () => {
