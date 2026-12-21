@@ -51,6 +51,7 @@ describe('dashboard filters in the address', () => {
       tag: 'hung a piece',
       endedIn: '51+',
       decidedIn: ['16-30', '-clock', '-51+'],
+      game: 'lichess_abc123',
     }
     expect(roundTrip(filters)).toEqual(filters)
   })

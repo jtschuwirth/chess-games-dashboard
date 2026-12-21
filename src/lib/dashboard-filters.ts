@@ -25,6 +25,8 @@ export interface Filters extends GameCriteria {
    * tag and a line can be asked together.
    */
   openingTags: string[]
+  /** One game by id, so Learn can be dealt from a single game. No row sets it; a link does. */
+  game: string | null
 }
 
 export const DEFAULT_FILTERS: Filters = {
@@ -32,6 +34,7 @@ export const DEFAULT_FILTERS: Filters = {
   arrival: null,
   then: [],
   openingTags: [],
+  game: null,
   timeControls: [],
   since: 'all',
   minRating: null,
@@ -143,6 +146,7 @@ export function readFilters(params: { get: (key: string) => string | null }): Fi
     shape: readShape(params.get('shape')),
     reviewed: readReviewed(params.get('review')),
     tag: params.get('tag') || null,
+    game: params.get('game') || null,
   }
 }
 
@@ -165,6 +169,7 @@ export function writeFilters(filters: Filters): string {
   if (filters.shape) params.set('shape', filters.shape)
   if (filters.reviewed) params.set('review', filters.reviewed)
   if (filters.tag) params.set('tag', filters.tag)
+  if (filters.game) params.set('game', filters.game)
 
   const query = params.toString()
   return query ? '?' + query : ''

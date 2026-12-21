@@ -29,6 +29,7 @@ import ReviewEditor from '@/components/ReviewEditor'
 import OpeningRoute from '@/components/OpeningRoute'
 import StatusTag from '@/components/StatusTag'
 import BackLink from '@/components/BackLink'
+import { BUTTON_OUTLINE } from '@/components/ui'
 import ColorDot from '@/components/ColorDot'
 import UploadDetails from '@/components/UploadDetails'
 import { readFrom, withFrom } from '@/lib/nav'
@@ -645,6 +646,11 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
             >
               ⚙ d{analysed.depth}
             </StatusTag>
+          )}
+          {(analysed || hasReview(game)) && (
+            <Link href={`/learn?game=${encodeURIComponent(game.id)}`} className={BUTTON_OUTLINE}>
+              Learn from this game
+            </Link>
           )}
 
           <a

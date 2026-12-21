@@ -108,6 +108,7 @@ export function scopeGames(
   const tagged = filters.openingTags.length > 0 ? openingTagNodes(tree, filters.openingTags) : null
   return games.filter(
     game =>
+      (!filters.game || game.id === filters.game) &&
       matchesCriteria(game, filters, now) &&
       // each line carrying a picked tag, with its sub-variations
       (!tagged || tagged.some(node => gameMatchesNode(game, keys.get(game.id) ?? new Map(), node))) &&

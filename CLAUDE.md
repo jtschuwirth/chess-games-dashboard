@@ -1689,6 +1689,11 @@ src/
   left-aligned column either way, and the write-up's own rows — a line beside the reason
   it is there — want the room.
 
+- **Learn can be dealt from one game.** `game` on `Filters` (`?game=`) narrows any slice
+  to one game id. No row sets it: **Learn from this game** on an analysed or reviewed game
+  links to `/learn?game=…`, and it shows as a removable pill like any other filter. The
+  game view stays; this is the drill's way through the same mistakes.
+
 - **There are no saved slices.** The drill had them — *threw a won game* set the source,
   the game filters and the moves rows in one press — and they went unused; the pills
   saying what is on did the job they were for. A chip that is on stays pressable at zero

@@ -439,8 +439,14 @@ function activeFilters(
   allNodes: OpeningNode[],
   availableControls: ControlOption[],
   openingTags: StudyTag[],
+  games: GameRecord[],
 ): ActiveFilter[] {
   const active: ActiveFilter[] = []
+
+  if (filters.game) {
+    const game = games.find(entry => entry.id === filters.game)
+    active.push({ key: 'game', label: game ? `game vs ${game.opponent}` : 'one game', clear: { game: null } })
+  }
 
   if (filters.opening === UNCLASSIFIED_OPENING) {
     active.push({ key: 'opening', label: 'Not in a saved opening', clear: { opening: ALL_OPENINGS } })
@@ -649,7 +655,7 @@ export default function FilterPanel({
   const startFolded = usePhone() && !startOpen
   /** Which of the two panels is showing where there is room for one: the page's own first. */
   const [tab, setTab] = useState<'games' | 'extra'>('extra')
-  const active = scope ? activeFilters(filters, allNodes, availableControls, openingTags) : []
+  const active = scope ? activeFilters(filters, allNodes, availableControls, openingTags, games) : []
   const { endedIn, decidedIn, shape, mistakes, reviewed, opening } = filters
   const { source, timeControls, color, since, minRating, maxRating } = filters
   const unclassifiedView = opening === UNCLASSIFIED_OPENING
