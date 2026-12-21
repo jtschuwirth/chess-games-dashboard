@@ -9,6 +9,7 @@ import {
   formatMoves,
   normalizeOpening,
   openingBody,
+  openingTagNodes,
   openingTagsInUse,
   parseOpening,
   searchLines,
@@ -193,6 +194,14 @@ describe('opening tags', () => {
     expect('family' in openings[2]).toBe(false)
     expect(openingTagsInUse(openings).get('barmen')).toBe(2)
     expect(findPath(tree, 'barmen-a').map(node => node.opening.id)).toEqual(['nf6', 'barmen-a'])
+  })
+
+  it('offers only the highest tagged line of a branch, not the tagged lines under it', () => {
+    const deeper = line('barmen-a-e6', '1. e4 c5 2. c3 d5 3. exd5 Qxd5 4. d4 Nf6 5. Nf3 Bg4 6. dxc5 e6', {
+      tags: ['barmen'],
+    })
+    const nested = buildOpeningTree([...openings, deeper])
+    expect(openingTagNodes(nested, ['barmen']).map(node => node.opening.id).sort()).toEqual(['barmen-a', 'barmen-b'])
   })
 
   it('narrows the slice to the games reaching any line carrying the tag', () => {

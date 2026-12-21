@@ -700,9 +700,12 @@ export function openingBody(opening: NewOpeningLine): NewOpeningLine {
   return body
 }
 
-/** The saved lines carrying any of these tags, as nodes of the tree. */
+/** The highest saved lines carrying any of these tags, as nodes of the tree. */
 export function openingTagNodes(tree: OpeningNode[], ids: string[]): OpeningNode[] {
-  return flattenTree(tree).filter(node => node.opening.tags?.some(tag => ids.includes(tag)))
+  // the highest tagged line of each branch only: a line's games already include those under it
+  return tree.flatMap(node =>
+    node.opening.tags?.some(tag => ids.includes(tag)) ? [node] : openingTagNodes(node.children, ids),
+  )
 }
 
 /** Every tag the saved lines carry, with how many carry it. */
