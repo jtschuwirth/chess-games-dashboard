@@ -41,12 +41,12 @@ export function parseOpening(pgn: string): ParsedOpening {
   try {
     chess.loadPgn(pgn.trim())
   } catch {
-    throw new Error('Invalid PGN — check the move notation and try again.')
+    throw new Error('Invalid PGN. Check the move notation and try again.')
   }
 
   const moves = chess.history()
   if (moves.length === 0) {
-    throw new Error('That line has no moves — an empty opening would match every game.')
+    throw new Error('That line has no moves. An empty opening would match every game.')
   }
 
   return { moves, positionKey: positionKey(chess.fen()), ply: moves.length }
@@ -150,14 +150,14 @@ export function reachedAt(keys: GameKeys, opening: OpeningLine): number | null {
   return first
 }
 
-/** ["e4","c6","d4"] -> "1. e4 c6 2. d4"; `from` is the half-moves already played. */
+/** ["e4","c6","d4"] -> "1.e4 c6 2.d4"; `from` is the half-moves already played. */
 export function formatMoves(moves: string[], from = 0): string {
   return moves
     .map((san, i) => {
       const ply = from + i
       const number = Math.floor(ply / 2) + 1
-      if (ply % 2 === 0) return `${number}. ${san}`
-      return i === 0 ? `${number}… ${san}` : san
+      if (ply % 2 === 0) return `${number}.${san}`
+      return i === 0 ? `${number}...${san}` : san
     })
     .join(' ')
 }

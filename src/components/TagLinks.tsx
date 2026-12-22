@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Link from 'next/link'
+import Button from '@/components/Button'
 import { LINK_HREF, itemsOf, type LinkKind } from '@/components/MoveLinks'
 import { useAuth } from '@/context/AuthContext'
 import { linksOfTags, type TagGroup } from '@/lib/tags'
@@ -48,16 +48,17 @@ export default function TagLinks({ tags, groups }: { tags: string[]; groups: Tag
   return (
     <div className="flex items-center gap-1.5 flex-wrap">
       {links.map(link => (
-        <Link
+        <Button
           key={link.id}
+          kind="default"
+          size="sm"
+          icon="external"
+          external
           href={`${LINK_HREF[link.kind]}${link.id}`}
-          target="_blank"
           title="Opens in a new tab"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 px-2.5 py-1 text-xs text-zinc-200 hover:border-zinc-500 hover:bg-zinc-800 transition-colors"
         >
-          <span className="text-zinc-500">{link.what}</span>
-          {names.get(link.id)} ↗
-        </Link>
+          <span className="font-normal text-ink-3">{link.what}</span> {names.get(link.id)}
+        </Button>
       ))}
     </div>
   )

@@ -1,13 +1,19 @@
 'use client'
 
-import { useEffect, useMemo, useState, type ComponentProps } from 'react'
-import Link from 'next/link'
-import BackLink from '@/components/BackLink'
-import Chip from '@/components/Chip'
+import { Suspense, useEffect, useMemo, useState, type ComponentProps } from 'react'
+import Button from '@/components/Button'
+import ConfirmDelete from '@/components/ConfirmDelete'
 import DragHandle from '@/components/DragHandle'
-import { FilterGrid, FilterRow } from '@/components/FilterPanel'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
-import Panel from '@/components/Section'
+import FormDialog from '@/components/FormDialog'
+import { Field, Label } from '@/components/Label'
+import PageShell, { LoadError, errorText } from '@/components/PageShell'
+import { INPUT, TEXTAREA } from '@/components/ui'
+import Icon from '@/components/ui/Icon'
+import { List } from '@/components/ui/Library'
+import PageHeader from '@/components/ui/PageHeader'
+import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
+import Tag from '@/components/ui/Tag'
+import { useCrumb } from '@/lib/use-crumb'
 import {
   deleteMoveStep,
   getDailyGames,
@@ -31,9 +37,6 @@ import {
 import { moveIdTo } from '@/lib/reorder'
 import { LIFTED, useReorder } from '@/lib/use-reorder'
 import type { DailyGame, MoveStep, NewMoveStep } from '@/types/chess'
-import { INPUT } from '@/components/ui'
-import Button from '@/components/Button'
-import ConfirmDelete from '@/components/ConfirmDelete'
 
 
 /**
@@ -60,7 +63,7 @@ function StepsBody({ userId }: { userId: string }) {
   /** The loop as it stands on screen: every edit, and the order it is in. */
   const [working, setWorking] = useState<MoveStep[]>([])
   const [games, setGames] = useState<DailyGame[]>([])
-  const [adding, setAdding] = useState(false)
+  const crumb = useCrumb({ href: '/daily', label: 'Daily games' })
   const [draft, setDraft] = useState<NewMoveStep | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -167,7 +170,6 @@ function StepsBody({ userId }: { userId: string }) {
       setStored(current => [...(current ?? []), step])
       setWorking(current => [...current, step])
       setDraft(null)
-      setAdding(false)
     } catch (caught) {
       setError(errorText(caught, 'Could not save that step.'))
     } finally {
@@ -287,159 +289,109 @@ function StepsBody({ userId }: { userId: string }) {
 
   const pending = [
     orderChanged ? 'the order' : null,
-    changedSteps.length > 0
-      ? `${changedSteps.length} step${changedSteps.length === 1 ? '' : 's'}`
-      : null,
+    changedSteps.length > 0 ? `${changedSteps.length} step${changedSteps.length === 1 ? '' : 's'}` : null,
   ].filter(Boolean)
 
-  const saveBar = working.length > 0 && (
-    <div className="flex items-center gap-3 flex-wrap">
-      <Button
-        onClick={saveLoop}
-        disabled={!unsaved || busy !== null || untitled}
-      >
-        {busy === 'all' ? 'Saving…' : 'Save loop'}
-      </Button>
-      {unsaved ? (
-        <>
-          <span className="text-xs text-amber-400">
-            Unsaved: {pending.join(' and ')}
-            {untitled && ' — every step needs a question first'}
-          </span>
-          <button
-            onClick={discard}
-            disabled={busy !== null}
-            className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors disabled:opacity-40"
-          >
-            Discard
-          </button>
-        </>
-      ) : (
-        <span className="text-xs text-zinc-500">Everything is saved</span>
-      )}
-    </div>
-  )
-
   return (
-    <div className="flex flex-col gap-4">
-      <BackLink fallback={{ href: '/daily', label: 'Daily games' }} />
-
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <p className="text-sm text-zinc-500 max-w-xl">
-          The loop, step by step, in the order it is asked. The form on a move asks these
-          and nothing else, and a step reworded here is reworded on every game already
-          played through it.
-        </p>
-        {!adding && (
-          <Button
-            onClick={() => {
-              setAdding(true)
-              setDraft(newMoveStep('text', nextOrder, Date.now()))
-            }}
-            className="shrink-0"
-          >
-            New step
-          </Button>
-        )}
-      </div>
-
-      {saveBar}
-
-      {adding && draft && (
-        <Panel id="movesteps-new" title="A new step">
-          <Editor step={draft} onChange={setDraft} kindEditable />
-          {error && <p className="text-xs text-red-400">{error}</p>}
-          <div className="flex items-center gap-3">
+    <>
+      <PageHeader
+        title="Your steps"
+        crumb={crumb}
+        sub="What you ask yourself before each move, in order. Rewording a step rewords it on every game."
+        actions={
+          <>
             <Button
-              onClick={create}
-              disabled={busy !== null || draft.title.trim().length === 0}
+              kind="default"
+              icon="plus"
+              onClick={() => setDraft(newMoveStep('text', nextOrder, Date.now()))}
             >
-              {busy === 'new' ? 'Saving…' : 'Add the step'}
+              New step
             </Button>
-            <button
-              onClick={() => {
-                setAdding(false)
-                setDraft(null)
-              }}
-              className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
-        </Panel>
+            {working.length > 0 && (
+              <Button onClick={saveLoop} disabled={!unsaved || busy !== null || untitled} busy={busy === 'all'}>
+                Save changes
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {error && !draft && <Notice tone="bad">{error}</Notice>}
+      {unsaved && (
+        <Notice
+          tone="warn"
+          action={
+            <Button kind="default" size="sm" onClick={discard} disabled={busy !== null}>
+              Discard
+            </Button>
+          }
+        >
+          Not saved: {pending.join(' and ')}.{untitled && ' Every step needs a question first.'}
+        </Notice>
       )}
 
-      {error && !adding && <p className="text-xs text-red-400">{error}</p>}
+      <FormDialog
+        open={draft !== null}
+        onClose={() => setDraft(null)}
+        title="New step"
+        submit="Add step"
+        busy={busy === 'new'}
+        disabled={!draft || draft.title.trim().length === 0}
+        error={error}
+        onSubmit={create}
+      >
+        {draft && <Editor step={draft} onChange={setDraft} />}
+      </FormDialog>
 
       {stored === null ? (
-        <div className="py-16 flex justify-center">
-          <Spinner size="w-6 h-6" />
-        </div>
+        <Skeleton rows={6} />
       ) : working.length === 0 ? (
-        /*
-          The method as it stood when the loop became documents, offered rather than
-          written on first load: seeding somebody's own collection unasked is a write
-          nobody pressed, and it is a starting point rather than the answer — which is
-          the whole reason these are documents now.
-        */
-        <div className="py-12 flex flex-col items-center gap-4 text-center">
-          <p className="text-sm text-zinc-500 max-w-md">
-            No loop yet. Write the steps one at a time, or start from the method the app
-            shipped with — the book pass, Azel Chua&rsquo;s burger in three steps, his
-            five evaluation points for a quiet position, and the commit pass — and change
-            it from there.
-          </p>
-          <Button
-            onClick={addStarterSet}
-            disabled={busy !== null}
-          >
-            {busy === 'starter' ? 'Adding…' : 'Start from that method'}
-          </Button>
-        </div>
+        /* offered rather than written on first load: nobody pressed anything */
+        <EmptyState
+          title="No steps yet"
+          action={
+            <Button onClick={addStarterSet} busy={busy === 'starter'} busyLabel="Adding…" disabled={busy !== null}>
+              Start from the method
+            </Button>
+          }
+        >
+          Write your own, or start from the method the app comes with and change it: your preparation, threats and
+          candidates, five points for a quiet position, and a last check.
+        </EmptyState>
       ) : (
-        <div className="flex flex-col gap-4">
-          {reorder.arrange(working, step => step.id).map((step, index) => {
-            const saved = baseline.get(step.id)
-            return (
-              <div
-                key={step.id}
-                {...reorder.item(step.id)}
-                className={reorder.dragging === step.id ? LIFTED : ''}
-              >
-                <StepCard
-                  step={step}
-                  position={index + 1}
-                  moved={saved !== undefined && (stored ?? []).indexOf(saved) !== working.indexOf(step)}
-                  unsaved={!saved || contentChanged(step, saved)}
-                  usedBy={usage.get(step.id) ?? 0}
-                  busy={busy === step.id || busy === 'all'}
-                  handle={reorder.handle(step.id)}
-                  onChange={next =>
-                    setWorking(current =>
-                      current.map(entry => (entry.id === step.id ? { ...next, id: step.id } : entry)),
-                    )
-                  }
-                  onSave={() => saveStep(step.id)}
-                  onRemove={() => remove(step.id)}
-                />
-              </div>
-            )
-          })}
-        </div>
+        <List>
+          {reorder
+            .arrange(working, step => step.id)
+            .map((step, index) => {
+              const saved = baseline.get(step.id)
+              return (
+                <div
+                  key={step.id}
+                  {...reorder.item(step.id)}
+                  className={reorder.dragging === step.id ? `${LIFTED} bg-surface` : ''}
+                >
+                  <StepRow
+                    step={step}
+                    position={index + 1}
+                    moved={saved !== undefined && (stored ?? []).indexOf(saved) !== working.indexOf(step)}
+                    unsaved={!saved || contentChanged(step, saved)}
+                    usedBy={usage.get(step.id) ?? 0}
+                    busy={busy === step.id || busy === 'all'}
+                    handle={reorder.handle(step.id)}
+                    onChange={next =>
+                      setWorking(current =>
+                        current.map(entry => (entry.id === step.id ? { ...next, id: step.id } : entry)),
+                      )
+                    }
+                    onSave={() => saveStep(step.id)}
+                    onRemove={() => remove(step.id)}
+                  />
+                </div>
+              )
+            })}
+        </List>
       )}
-
-      {working.length > 0 && (
-        <>
-          {saveBar}
-          <p className="text-xs text-zinc-600">
-            {working.length} step{working.length === 1 ? '' : 's'} ·{' '}
-            <Link href="/daily" className="text-zinc-400 hover:text-zinc-100">
-              back to the games
-            </Link>
-          </p>
-        </>
-      )}
-    </div>
+    </>
   )
 }
 
@@ -449,15 +401,10 @@ function contentChanged(a: MoveStep, b: MoveStep): boolean {
 }
 
 /**
- * One step, edited where it is read.
- *
- * The working copy lives on the page rather than in the card, because Save loop has to
- * reach every step at once; the card's own button still saves just this one. Either way
- * nothing is written as you type — the title, the prompt, the checklist and the condition
- * are one change to make together, and a field that saved as you typed would put a
- * half-reworded question in front of you on the next move.
+ * One step, edited where it is read. The working copy lives on the page, because Save
+ * changes has to reach every step at once; the row's own Save writes just this one.
  */
-function StepCard({
+function StepRow({
   step,
   position,
   moved,
@@ -480,185 +427,134 @@ function StepCard({
   onSave: () => void
   onRemove: () => void
 }) {
+  const [open, setOpen] = useState(false)
 
   return (
-    <Panel
-      id={`movestep-${step.id}`}
-      title={`${position}. ${stepTitle(step)}`}
-      meta={
-        <span className="flex items-center gap-2">
-          <span className="text-[10px] uppercase tracking-wide text-zinc-500">
-            {MOVE_STEP_KIND[step.kind].label}
+    <div>
+      <div className="flex items-center gap-3 px-5 max-nav:px-4 py-3">
+        <DragHandle {...handle} aria-label={`Move ${stepTitle(step)}`} />
+        <button type="button" onClick={() => setOpen(on => !on)} aria-expanded={open} className="flex-1 min-w-0 text-left">
+          <span className="block text-base font-medium text-ink">
+            {position}. {stepTitle(step)}
           </span>
-          <span>{MOVE_STEP_WHEN[step.when]}</span>
-          {usedBy > 0 && <span>· on {usedBy} moves</span>}
-          {unsaved ? (
-            <span className="text-amber-400">· unsaved</span>
-          ) : (
-            moved && <span className="text-amber-400/70">· moved</span>
-          )}
-        </span>
-      }
-      startFolded
-      actions={<DragHandle {...handle} aria-label="Drag to move this step" />}
-    >
-      <Editor step={step} onChange={onChange} />
-
-      <div className="flex items-center gap-3 flex-wrap pt-1">
-        <Button
-          onClick={onSave}
-          disabled={!unsaved || busy || step.title.trim().length === 0}
-        >
-          {busy ? 'Saving…' : unsaved ? 'Save the step' : 'Saved'}
-        </Button>
-
-        <ConfirmDelete
-          onConfirm={onRemove}
-          disabled={busy}
-          label="✕ remove"
-          warning={
-            usedBy > 0
-              ? `${usedBy} move${usedBy === 1 ? '' : 's'} wrote something under it, which stays on the game and stops being drawn.`
-              : 'Nothing is written under it.'
-          }
-        />
+          <span className="block text-sm text-ink-3">
+            {[step.group, MOVE_STEP_KIND[step.kind].label, MOVE_STEP_WHEN[step.when], usedBy > 0 && `used on ${usedBy} moves`]
+              .filter(Boolean)
+              .join(', ')}
+          </span>
+        </button>
+        {unsaved ? <Tag tone="warn">Not saved</Tag> : moved && <Tag tone="warn">Moved</Tag>}
+        <Icon name={open ? 'up' : 'down'} className="text-ink-3" />
       </div>
-    </Panel>
+
+      {open && (
+        <div className="px-5 max-nav:px-4 pt-1 pb-5 flex flex-col gap-4">
+          <Editor step={step} onChange={onChange} />
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              kind="default"
+              onClick={onSave}
+              disabled={!unsaved || busy || step.title.trim().length === 0}
+              busy={busy}
+            >
+              Save this step
+            </Button>
+            <ConfirmDelete
+              onConfirm={onRemove}
+              disabled={busy}
+              label="Delete step"
+              ask={`Delete ${stepTitle(step)}?`}
+              warning={
+                usedBy > 0
+                  ? `${usedBy} move${usedBy === 1 ? '' : 's'} wrote something under it. That stays on the games but is no longer shown.`
+                  : 'Nothing is written under it.'
+              }
+            />
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
 /**
- * The fields of a step.
- *
- * The **kind is only editable on a new one**, and that is the same fact a section
- * template states: the kind decides which box is drawn and therefore where the answer is
- * stored, and the stored shapes are not convertible — a step re-filed from the chips to a
- * written answer would leave every verdict already pressed with nothing to draw them. A
- * different kind is a different step.
+ * The fields of a step. Its kind can be changed while in use: what moves wrote is kept by
+ * step id, so switching back finds it where it was.
  */
-function Editor({
-  step,
-  onChange,
-  kindEditable = false,
-}: {
-  step: NewMoveStep
-  onChange: (next: NewMoveStep) => void
-  kindEditable?: boolean
-}) {
+function Editor({ step, onChange }: { step: NewMoveStep; onChange: (next: NewMoveStep) => void }) {
   return (
-    <div className="flex flex-col gap-3">
-      <FilterGrid>
-        <FilterRow label="What it is">
-          {MOVE_STEP_KINDS.map(kind => (
-            <Chip
-              key={kind}
-              active={step.kind === kind}
-              onClick={() =>
-                onChange({
-                  ...step,
-                  kind,
-                  ...(kind === 'chips' && !step.points ? { points: [] } : {}),
-                })
-              }
-              title={MOVE_STEP_KIND[kind].about}
-            >
-              {MOVE_STEP_KIND[kind].label}
-            </Chip>
-          ))}
-        </FilterRow>
-
-        <FilterRow label="Asked">
-          {MOVE_STEP_WHENS.map(when => (
-            <Chip
-              key={when}
-              active={step.when === when}
-              onClick={() => onChange({ ...step, when })}
-            >
-              {MOVE_STEP_WHEN[when]}
-            </Chip>
-          ))}
-        </FilterRow>
-      </FilterGrid>
-
-      {/*
-        The kind can be changed on a step already in use, and nothing written under it is
-        lost by doing so: a written answer stays in its box, and lines, verdicts and points
-        are kept by step id — so switching back finds them where they were.
-      */}
-      <p className="text-[11px] text-zinc-500">
-        {MOVE_STEP_KIND[step.kind].label} — {MOVE_STEP_KIND[step.kind].about}.
-        {!kindEditable &&
-          ' Changing it keeps what moves already wrote under it; switch back and it is there.'}
-      </p>
-
-      <div className="flex flex-col gap-1.5">
-        <label className="text-xs uppercase tracking-wide text-zinc-500">
-          The question
-        </label>
+    <div className="flex flex-col gap-4">
+      <Field label="Question">
         <input
           value={step.title}
           onChange={event => onChange({ ...step, title: event.target.value })}
-          placeholder="Existing and potential threats"
+          placeholder="What are the threats?"
           className={INPUT}
         />
+      </Field>
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Field label="Kind of answer" hint={`${MOVE_STEP_KIND[step.kind].about}.`}>
+          <select
+            value={step.kind}
+            onChange={event => {
+              const kind = event.target.value as MoveStep['kind']
+              onChange({ ...step, kind, ...(kind === 'chips' && !step.points ? { points: [] } : {}) })
+            }}
+            className={INPUT}
+          >
+            {MOVE_STEP_KINDS.map(kind => (
+              <option key={kind} value={kind}>
+                {MOVE_STEP_KIND[kind].label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="When it is asked">
+          <select
+            value={step.when}
+            onChange={event => onChange({ ...step, when: event.target.value as MoveStep['when'] })}
+            className={INPUT}
+          >
+            {MOVE_STEP_WHENS.map(when => (
+              <option key={when} value={when}>
+                {MOVE_STEP_WHEN[when][0].toUpperCase() + MOVE_STEP_WHEN[when].slice(1)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Hint inside the box">
+          <input
+            value={step.prompt}
+            onChange={event => onChange({ ...step, prompt: event.target.value })}
+            className={INPUT}
+          />
+        </Field>
+        <Field label="Group" hint="Steps next to each other with the same group read under one heading.">
+          <input
+            value={step.group ?? ''}
+            onChange={event => onChange({ ...step, group: event.target.value })}
+            className={INPUT}
+          />
+        </Field>
       </div>
-
-      <div className="flex flex-col gap-1.5">
-        <label className="text-xs uppercase tracking-wide text-zinc-500">
-          What goes in the box
-        </label>
-        <input
-          value={step.prompt}
-          onChange={event => onChange({ ...step, prompt: event.target.value })}
-          placeholder="both sides, one per line: the piece, the square, who is attacking it"
-          className={INPUT}
-        />
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <label className="text-xs uppercase tracking-wide text-zinc-500">
-          Group
-        </label>
-        <input
-          value={step.group ?? ''}
-          onChange={event => onChange({ ...step, group: event.target.value })}
-          placeholder="Burger — consecutive steps sharing a name read under one heading"
-          className={INPUT}
-        />
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <label className="text-xs uppercase tracking-wide text-zinc-500">
-          Checklist, one per line
-        </label>
+      <Field label="Checklist" hint="One per line.">
         <textarea
           value={(step.checklist ?? []).join('\n')}
-          onChange={event =>
-            onChange({ ...step, checklist: event.target.value.split('\n') })
-          }
+          onChange={event => onChange({ ...step, checklist: event.target.value.split('\n') })}
           rows={4}
-          placeholder={'hanging — attackers outnumber defenders\nx-ray attacks'}
-          className={`${INPUT} resize-y`}
+          className={TEXTAREA}
         />
-      </div>
+      </Field>
 
       {step.kind === 'chips' && (
         <div className="flex flex-col gap-2">
-          <span className="text-xs uppercase tracking-wide text-zinc-500">
-            The points judged, highest first
-          </span>
-          {/*
-            A point has an id that does not change and a label that does, the same split
-            the tag vocabulary makes: a verdict is stored against the id, so rewording
-            "Piece activity" keeps every verdict already pressed on it.
-          */}
-          {(step.points ?? []).map((point, index) => (
-            <div key={point.id} className="flex items-center gap-2">
-              <span className="text-xs text-zinc-600 font-mono w-4 shrink-0">
-                {index + 1}
-              </span>
+          <Label>Points, most important first</Label>
+          {/* a verdict is stored against the point's id, so rewording one keeps them */}
+          {(step.points ?? []).map(point => (
+            <div key={point.id} className="flex items-center gap-1.5">
               <input
                 value={point.label}
+                aria-label="Point"
                 onChange={event =>
                   onChange({
                     ...step,
@@ -668,28 +564,28 @@ function Editor({
                   })
                 }
                 placeholder="King safety"
-                className={`${INPUT} flex-1`}
+                className={`${INPUT} flex-1 min-w-0`}
               />
-              <button
+              <Button
+                kind="quiet"
+                icon="trash"
+                aria-label={`Remove ${point.label || 'this point'}`}
+                title="Remove"
                 onClick={() =>
-                  onChange({
-                    ...step,
-                    points: (step.points ?? []).filter(entry => entry.id !== point.id),
-                  })
+                  onChange({ ...step, points: (step.points ?? []).filter(entry => entry.id !== point.id) })
                 }
-                aria-label="Remove this point"
-                className="text-xs text-zinc-600 hover:text-red-400 transition-colors"
-              >
-                ✕
-              </button>
+              />
             </div>
           ))}
-          <button
+          <Button
+            kind="default"
+            size="sm"
+            icon="plus"
+            className="self-start"
             onClick={() => onChange({ ...step, points: [...(step.points ?? []), newStepPoint()] })}
-            className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
           >
-            + a point
-          </button>
+            Add a point
+          </Button>
         </div>
       )}
     </div>
@@ -698,8 +594,12 @@ function Editor({
 
 export default function MoveStepsPage() {
   return (
-    <PageShell title="The move loop" tab="Loop" wide>
-      {user => <StepsBody userId={user.uid} />}
+    <PageShell title="Your steps" tab="Steps" header={false}>
+      {user => (
+        <Suspense fallback={<Skeleton rows={6} />}>
+          <StepsBody userId={user.uid} />
+        </Suspense>
+      )}
     </PageShell>
   )
 }

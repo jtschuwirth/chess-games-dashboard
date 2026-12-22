@@ -439,11 +439,16 @@ export function moveNumberAt(startFen: string, ply: number): number {
   return first + Math.floor((ply + (blackFirst ? 1 : 0)) / 2)
 }
 
+/** A move on screen: `12.Nf3`, or `12...Nf3`. */
+export function moveLabel(startFen: string, ply: number, san: string, forceNumber = false): string {
+  return pgnLabel(startFen, ply, san, forceNumber).replace('. ', '.')
+}
+
 /**
- * How a move is written in a line: `12. Nf3`, or `12... Nf3` when it is Black's or
+ * How a move is written in a PGN: `12. Nf3`, or `12... Nf3` when it is Black's or
  * when it opens a variation and needs the number repeating.
  */
-export function moveLabel(startFen: string, ply: number, san: string, forceNumber = false): string {
+function pgnLabel(startFen: string, ply: number, san: string, forceNumber = false): string {
   const number = moveNumberAt(startFen, ply)
   const white = colorAt(startFen, ply) === 'white'
   if (white) return `${number}. ${san}`
@@ -469,7 +474,7 @@ export function toPgn(tree: MoveTree): string {
 
   /** One branch: the move, what is written on it, and everything below it. */
   const branch = (node: MoveNode, ply: number, numberNext: boolean): string => {
-    const parts: string[] = [moveLabel(tree.startFen, ply, node.san, numberNext)]
+    const parts: string[] = [pgnLabel(tree.startFen, ply, node.san, numberNext)]
     parts.push(...braces(node))
 
     // its own siblings-below are handled by `write`, which treats child 0 as the line
@@ -483,7 +488,7 @@ export function toPgn(tree: MoveTree): string {
     if (children.length === 0) return ''
 
     const [main, ...variations] = children
-    const parts: string[] = [moveLabel(tree.startFen, ply, main.san, numberNext)]
+    const parts: string[] = [pgnLabel(tree.startFen, ply, main.san, numberNext)]
     parts.push(...braces(main))
 
     // each variation is an alternative to `main`, written straight after it and

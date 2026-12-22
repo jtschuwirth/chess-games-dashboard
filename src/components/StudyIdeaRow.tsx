@@ -1,7 +1,9 @@
 'use client'
 
 import type { ComponentProps } from 'react'
+import Button from '@/components/Button'
 import DragHandle from '@/components/DragHandle'
+import { TEXTAREA } from '@/components/ui'
 import { LIFTED } from '@/lib/use-reorder'
 import type { StudyIdea } from '@/types/chess'
 
@@ -22,7 +24,6 @@ export default function StudyIdeaRow({
   item,
   handle,
   lifted,
-  children,
 }: {
   idea: StudyIdea
   editing: boolean
@@ -33,49 +34,25 @@ export default function StudyIdeaRow({
   item: Record<string, string>
   handle: ComponentProps<typeof DragHandle>
   lifted: boolean
-  /** What the bullet points at — patterns, games. Shown under it in both modes. */
-  children?: React.ReactNode
 }) {
   if (!editing) {
     // a bullet with nothing written in it is not worth a line of its own when reading
     if (idea.text.trim().length === 0) return null
-
-    return (
-      <li className="flex gap-2.5">
-        <span className="text-zinc-700 select-none leading-relaxed">•</span>
-        <div className="min-w-0 flex-1 flex flex-col gap-1.5">
-          <p className="text-sm text-zinc-300 leading-relaxed whitespace-pre-wrap">{idea.text}</p>
-          {children}
-        </div>
-      </li>
-    )
+    return <li className="text-md leading-relaxed whitespace-pre-wrap marker:text-ink-3">{idea.text}</li>
   }
 
   return (
     <li {...item} className={`flex gap-2 items-start ${lifted ? `${LIFTED} p-1 -m-1` : ''}`}>
-      <DragHandle {...handle} className="mt-3" />
-      <div className="min-w-0 flex-1 flex flex-col gap-1.5">
-        <textarea
-          value={idea.text}
-          onChange={event => onChange({ ...idea, text: event.target.value })}
-          placeholder={placeholder}
-          rows={2}
-          className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600 resize-y"
-        />
-        {children}
-      </div>
-
-      <div className="flex flex-col items-center shrink-0 pt-1">
-        <button
-          type="button"
-          onClick={onRemove}
-          title="Remove this"
-          aria-label="Remove this"
-          className="w-5 h-5 text-sm text-zinc-700 hover:text-red-400 transition-colors"
-        >
-          ×
-        </button>
-      </div>
+      <DragHandle {...handle} className="mt-2.5" />
+      <textarea
+        value={idea.text}
+        onChange={event => onChange({ ...idea, text: event.target.value })}
+        placeholder={placeholder}
+        aria-label="Line"
+        rows={2}
+        className={TEXTAREA}
+      />
+      <Button kind="quiet" icon="trash" onClick={onRemove} title="Remove this line" aria-label="Remove this line" />
     </li>
   )
 }

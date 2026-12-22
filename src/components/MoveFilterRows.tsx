@@ -1,13 +1,15 @@
 'use client'
 
 import { useMemo } from 'react'
+import Button from '@/components/Button'
 import Chip from '@/components/Chip'
 import EndingRow, { endingName } from '@/components/EndingRow'
-import { FilterRow, MoreFilters, Segmented, type FilterPill } from '@/components/FilterPanel'
+import type { FilterPill } from '@/components/FilterBar'
+import FilterRow from '@/components/FilterRow'
 import TagFilterRows from '@/components/TagFilterRows'
-import PieceSprites, { PieceIcon } from '@/components/PieceSprites'
-import { THINK_BANDS } from '@/lib/accuracy'
-import { gamePhases } from '@/lib/clocks'
+import Segmented from '@/components/ui/Segmented'
+import { THINK_BANDS, thinkWords } from '@/lib/accuracy'
+import { gamePhases, phaseRange } from '@/lib/clocks'
 import {
   BOARD_PIECES,
   BREADTHS_IN,
@@ -27,8 +29,8 @@ import {
   type Tri,
 } from '@/lib/mistakes'
 import { ARCS, ARC_LABEL } from '@/lib/shape'
-import { BREADTH_LABEL, STANDING_INK, STANDING_LABEL } from '@/lib/verdict'
-import { tagName } from '@/lib/tags'
+import { BREADTH_LABEL, STANDING_LABEL } from '@/lib/verdict'
+import { groupTags, tagName } from '@/lib/tags'
 import type { Arc } from '@/lib/shape'
 import type { Standing } from '@/lib/bands'
 
@@ -50,6 +52,7 @@ export default function MoveFilterRows({
   filter,
   onChange,
   noun = 'move',
+  onMore,
 }: {
   /** The moves before this filter is applied. */
   facts: MoveFacts[]
@@ -57,6 +60,8 @@ export default function MoveFilterRows({
   onChange: (update: (current: MistakeFilter) => MistakeFilter) => void
   /** What one of them is called on this page, for the tooltips. */
   noun?: string
+  /** Draws only the rows used most, and is what opens the rest. */
+  onMore?: () => void
 }) {
   const counted = (row: keyof MistakeFilter) =>
     facts.filter(fact => matchesMistake(fact, except(filter, row)))
@@ -79,6 +84,18 @@ export default function MoveFilterRows({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [facts, filter])
   const marks = useMemo(() => activeMarks(), [])
+  /** The three tags these moves carry most, and any already picked. A name can stand for two ids. */
+  const tagsUsed = useMemo(() => {
+    const used = groupTags(new Set([...counts.tagged.flat(), ...filter.tags]))
+      .flatMap(group => group.tags)
+      .map(tag => ({
+        ...tag,
+        on: tag.ids.some(id => filter.tags.includes(id)),
+        count: counts.tagged.filter(tags => tags.some(id => tag.ids.includes(id))).length,
+      }))
+      .sort((a, b) => b.count - a.count)
+    return used.filter((tag, index) => tag.on || index < 3)
+  }, [counts, filter.tags])
   const read = facts.filter(fact => fact.breadth !== null).length
 
   const plural = (count: number) => `${count} ${noun}${count === 1 ? '' : 's'}`
@@ -117,13 +134,10 @@ export default function MoveFilterRows({
 
   return (
     <>
-      {/* defines the symbols the piece chips point at; draws nothing itself */}
-      <PieceSprites />
-
-      <div className="flex flex-col gap-5">
+      <div className={onMore ? 'grid gap-x-8 gap-y-3 sm:grid-cols-2' : 'flex flex-col gap-3'}>
         {tri('reviewed', 'Reviewed', 'Yes', 'No')}
         {tri('starred', 'Starred', 'Yes', 'No')}
-        {tri('hard', 'Hard to find', 'Yes', 'No')}
+        {!onMore && tri('hard', 'Hard to find', 'Yes', 'No')}
       </div>
 
       <FilterRow label="Mark">
@@ -131,21 +145,21 @@ export default function MoveFilterRows({
           const chip = list('marks', mark)
           return (
             <Chip key={mark} {...chip.props} title={plural(chip.count)}>
-              <span className="font-mono">{mark}</span>
+              {MARK_WORD[mark] ?? ''} {mark}
             </Chip>
           )
         })}
       </FilterRow>
 
       <FilterRow
-        label="Where I stood"
-        title="The band you were in before you played it — the axis the verdict is named from. A narrow band is left more easily than a wide one, and winning and losing have no ceiling or floor to fall through."
+        label="You were"
+        title="The band you were in before you played it, which the verdict is named from. A narrow band is left more easily than a wide one, and winning and losing have no ceiling or floor to fall through."
       >
         {STOOD_IN.map(stood => {
           const chip = list('stood', stood)
           return (
             <Chip key={stood} {...chip.props} title={`${plural(chip.count)} played from ${STANDING_LABEL[stood]}`}>
-              <span className={chip.on ? '' : STANDING_INK[stood]}>{STANDING_LABEL[stood]}</span>
+              <span className="first-letter:uppercase">{STANDING_LABEL[stood]}</span>
             </Chip>
           )
         })}
@@ -153,18 +167,46 @@ export default function MoveFilterRows({
 
       <FilterRow
         label="Played in"
-        title="When the move was played, in your own move numbers — not how long the game lasted"
+        title="When the move was played, in your own move numbers, not how long the game lasted"
       >
-        {gamePhases().map(phase => {
+        {gamePhases().map((phase, index) => {
           const chip = list('phases', phase.label)
           return (
-            <Chip key={phase.label} {...chip.props} title={`Moves ${phase.label} — ${plural(chip.count)}`}>
-              {phase.name}
+            <Chip key={phase.label} {...chip.props} title={`${phase.name}: ${plural(chip.count)}`}>
+              {phaseRange(phase, index === 0)}
             </Chip>
           )
         })}
       </FilterRow>
 
+      {onMore ? (
+        <FilterRow label="Tags">
+          {tagsUsed
+            .filter(tag => tag.name !== NO_TAG)
+            .map(tag => (
+              <Chip
+                key={tag.ids[0]}
+                active={tag.on}
+                disabled={tag.count === 0 && !tag.on}
+                title={plural(tag.count)}
+                onClick={() =>
+                  onChange(current => ({
+                    ...current,
+                    tags: tag.on
+                      ? current.tags.filter(id => !tag.ids.includes(id))
+                      : [...current.tags, ...tag.ids],
+                  }))
+                }
+              >
+                {tag.name}
+              </Chip>
+            ))}
+          <Button kind="quiet" size="sm" onClick={onMore}>
+            Browse tags
+          </Button>
+        </FilterRow>
+      ) : (
+        <>
       <FilterRow
         label="On the board"
         title="What either side still had. Press once for positions with the piece, again for positions without it, again for either"
@@ -189,18 +231,9 @@ export default function MoveFilterRows({
               onClick={() => onChange(current => ({ ...current, board: [...others, ...next] }))}
               title={`${
                 state === 'with' ? `With a ${name}` : state === 'without' ? `No ${name}s` : `With or without a ${name}`
-              } — ${plural(has)} with, ${lacks} without`}
+              }: ${plural(has)} with, ${lacks} without`}
             >
-              <span className="relative inline-flex">
-                <span className={state === 'without' ? 'opacity-70' : ''}>
-                  <PieceIcon piece={piece} color="white" size="w-4 h-4" />
-                </span>
-                {state === 'without' && (
-                  <svg viewBox="0 0 16 16" className="absolute inset-0 w-4 h-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                    <path d="M2 14L14 2" />
-                  </svg>
-                )}
-              </span>
+              {state === 'without' ? `No ${name}` : PIECE_LABEL[piece]}
             </Chip>
           )
         })}
@@ -208,46 +241,46 @@ export default function MoveFilterRows({
 
       <EndingRow facts={facts} filter={filter} onChange={onChange} noun={noun} />
 
-      <FilterRow label="Piece moved" title="The piece you played, not what was on the board">
+      <FilterRow label="Piece you moved" title="The piece you played, not what was on the board">
         {PIECES.map(piece => {
           const chip = list('pieces', piece)
           return (
-            <Chip key={piece} {...chip.props} title={`${PIECE_LABEL[piece]} — ${plural(chip.count)}`}>
-              <PieceIcon piece={piece} color="white" size="w-4 h-4" />
+            <Chip key={piece} {...chip.props} title={`${PIECE_LABEL[piece]}: ${plural(chip.count)}`}>
+              {PIECE_LABEL[piece]}
             </Chip>
           )
         })}
       </FilterRow>
 
       <FilterRow
-        label="Thought for"
+        label="Time spent"
         title="Seconds you spent on the move itself, read off the game's own clock readings"
       >
         {THINK_BANDS.map(band => {
           const chip = list('think', band.label)
           return (
             <Chip key={band.label} {...chip.props} title={plural(chip.count)}>
-              {band.label}
+              {thinkWords(band.label)}
             </Chip>
           )
         })}
       </FilterRow>
 
       <FilterRow
-        label="Position was"
-        title="What the position asked for: sharp is a line to find, tight a few playable moves, stable one that forgave anything. Only the moves the second pass has read carry this."
+        label="The position was"
+        title="Sharp is a line you had to find, tight a few playable moves, stable one that forgave anything"
       >
         {BREADTHS_IN.map(breadth => {
           const chip = list('breadth', breadth)
           return (
-            <Chip key={breadth} {...chip.props} title={`${BREADTH_LABEL[breadth]} — ${plural(chip.count)}`}>
-              {breadth}
+            <Chip key={breadth} {...chip.props} title={`${BREADTH_LABEL[breadth]}: ${plural(chip.count)}`}>
+              <span className="first-letter:uppercase">{breadth}</span>
             </Chip>
           )
         })}
         {read < facts.length && (
-          <span className="text-[11px] text-zinc-600">
-            {read} of {facts.length} read
+          <span className="text-xs text-ink-3">
+            {read} of {facts.length} have been read
           </span>
         )}
       </FilterRow>
@@ -260,7 +293,7 @@ export default function MoveFilterRows({
           const chip = list('arcs', arc)
           return (
             <Chip key={arc} {...chip.props} title={`${plural(chip.count)} from a game you ${ARC_LABEL[arc]}`}>
-              {ARC_LABEL[arc]}
+              <span className="first-letter:uppercase">{ARC_LABEL[arc]}</span>
             </Chip>
           )
         })}
@@ -281,28 +314,25 @@ export default function MoveFilterRows({
               }
               title={`Stop showing only ${square}`}
             >
-              <span className="font-mono">{square}</span>
-              <span className="text-zinc-500"> ✕</span>
+              {square}
             </Chip>
           ))}
         </FilterRow>
       )}
 
-      {/*
-        The tags its write-up carries, behind More filters: most moves have none, and a
-        row of twenty chips would push the rows used every visit down the panel.
-      */}
-      <MoreFilters id="moves-more" hint="Tags" active={filter.tags.length > 0 ? 1 : 0}>
-        <TagFilterRows
-          tagged={counts.tagged}
-          picked={filter.tags}
-          onChange={tags => onChange(current => ({ ...current, tags }))}
-          noun={noun}
-        />
-      </MoreFilters>
+      <TagFilterRows
+        tagged={counts.tagged}
+        picked={filter.tags}
+        onChange={tags => onChange(current => ({ ...current, tags }))}
+        noun={noun}
+      />
+        </>
+      )}
     </>
   )
 }
+
+const MARK_WORD: Record<string, string> = { '??': 'Blunder', '?': 'Mistake', '?!': 'Inaccuracy' }
 
 /**
  * A removable pill per moves filter that is on, the way the games panel shows its own:
@@ -335,9 +365,9 @@ export function moveFilterPills(
   tri('reviewed', 'Reviewed')
   tri('starred', 'Starred')
   tri('hard', 'Hard to find')
-  each('marks', mark => `Mark ${mark}`)
-  each('stood', stood => `Stood ${STANDING_LABEL[stood as Standing].toLowerCase()}`)
-  each('phases', phase => `Played in ${phase}`)
+  each('marks', mark => MARK_WORD[mark] ?? mark)
+  each('stood', stood => `You were ${STANDING_LABEL[stood as Standing].toLowerCase()}`)
+  each('phases', phase => `Played in moves ${phase}`)
   each('board', want =>
     want.startsWith('-')
       ? `No ${PIECE_LABEL[want.slice(1) as Piece].toLowerCase()}`
@@ -352,10 +382,10 @@ export function moveFilterPills(
     })
   }
   each('pieces', piece => `Moved ${PIECE_LABEL[piece as Piece].toLowerCase()}`)
-  each('think', band => `Thought ${band}`)
+  each('think', band => `Spent ${thinkWords(band).toLowerCase()}`)
   each('breadth', breadth => `${breadth[0].toUpperCase()}${breadth.slice(1)} position`)
-  each('arcs', arc => `Game: ${ARC_LABEL[arc as Arc]}`)
+  each('arcs', arc => `You ${ARC_LABEL[arc as Arc]}`)
   each('squares', square => `On ${square}`)
-  each('tags', id => (id === NO_TAG ? 'No tag' : `Tag: ${tagName(id)}`))
+  each('tags', id => (id === NO_TAG ? 'No tag' : tagName(id)))
   return pills
 }

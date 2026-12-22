@@ -72,25 +72,26 @@ export const MOVE_STEP_KIND: Record<
   MoveStepKind,
   { label: string; about: string }
 > = {
-  text: { label: 'A written answer', about: 'a box you write the reading into' },
+  text: { label: 'Written answer', about: 'A box you write in' },
   gate: {
-    label: 'A gate',
-    about: 'yes or no, and the steps marked “only when quiet” are asked on no',
+    label: 'Yes or no',
+    about: 'No means a quiet position, and the steps for quiet positions are asked',
   },
   eval: {
-    label: 'The evaluation',
-    about: 'what the position is worth, as a number from White’s side',
+    label: 'Evaluation',
+    about: 'What the position is worth, as a number from White’s side',
   },
   chips: {
-    label: 'Points judged',
-    about: 'a verdict on each of a few named points, highest first',
-  },  calc: {
+    label: 'Points',
+    about: 'Who is better on each of a few named points, most important first',
+  },
+  calc: {
     label: 'Calculation',
-    about: 'the lines you calculated as text, with sub-variations, each marked works or rejected',
+    about: 'The lines you calculated, as text, each marked works or rejected',
   },
   reminder: {
-    label: 'A reminder',
-    about: 'nothing to write — a step you do, like playing the move',
+    label: 'Reminder',
+    about: 'Nothing to write. A step you do, like playing the move',
   },
 }
 
@@ -100,8 +101,8 @@ export const MOVE_STEP_WHENS: MoveStepWhen[] = ['always', 'out-of-book', 'quiet'
 export const MOVE_STEP_WHEN: Record<MoveStepWhen, string> = {
   always: 'every move',
   'out-of-book': 'once out of book',
-  quiet: 'only when the gate came back no',
-  book: 'only while still in book',
+  quiet: 'in quiet positions',
+  book: 'while still in book',
 }
 
 export function readStepKind(raw: unknown): MoveStepKind | null {
@@ -460,7 +461,7 @@ export function techniqueSummary(
       const verdict = verdicts?.[point.id]
       return verdict === undefined ? [] : [`${point.label} ${VERDICT_WORD[verdict]}`]
     })
-    .join(' · ')
+    .join(', ')
 }
 
 /**

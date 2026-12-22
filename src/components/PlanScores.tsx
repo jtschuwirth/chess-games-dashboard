@@ -1,69 +1,61 @@
 'use client'
 
-import { useState } from 'react'
-import { formatDay, scoreTotals } from '@/lib/plan'
+import Panel from '@/components/Section'
+import { formatDate } from '@/lib/days'
+import { scoreTotals } from '@/lib/plan'
 import type { StudyPlan } from '@/types/chess'
 
 /**
- * The plan's scores added up, a row per task, and every wrong one written down — which
- * is the list the review weeks work through. Nothing here until a task is scored.
+ * The plan's scores added up, a row per task, and every wrong one, which is the list the
+ * review weeks work through. Nothing here until a task is scored.
  */
 export default function PlanScores({ plan }: { plan: StudyPlan }) {
   const totals = scoreTotals(plan)
   const review = totals.flatMap(total => total.review.map(entry => ({ ...entry, task: total.text })))
-  const [showReview, setShowReview] = useState(false)
 
   if (totals.length === 0) return null
 
   return (
-    <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col gap-2">
-      <h3 className="text-xs uppercase tracking-wide text-zinc-500">Scores</h3>
-
-      <div className="flex flex-col divide-y divide-zinc-800/70">
-        {totals.map(total => {
-          return (
-            <div
-              key={total.text}
-              className="grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_3.5rem] gap-2 items-center py-1.5"
-            >
-              <span className="text-xs text-zinc-300 truncate">{total.text || 'untitled task'}</span>
-              <span className="text-sm font-mono text-emerald-400 text-right tabular-nums" title="points scored">
-                {total.got}
-              </span>
-              <span className="text-sm font-mono text-zinc-400 text-right tabular-nums" title="out of">
-                /{total.of}
-              </span>
-              <span className="text-xs font-mono text-zinc-400 text-right tabular-nums">
-                {total.of === 0 ? '—' : `${Math.round((total.got / total.of) * 100)}%`}
-              </span>
-            </div>
-          )
-        })}
-      </div>
+    <Panel title="Scores">
+      <div className="-mx-4 nav:-mx-5 border-t border-line">
+<table className="tbl">
+        <thead>
+          <tr>
+            <th>Task</th>
+            <th className="r">Points</th>
+            <th className="r">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {totals.map(total => (
+            <tr key={total.text}>
+              <td>{total.text || 'Unnamed task'}</td>
+              <td className="r whitespace-nowrap">
+                {total.got} of {total.of}
+              </td>
+              <td className="r">{total.of === 0 ? '' : `${Math.round((total.got / total.of) * 100)}%`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+</div>
 
       {review.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <button
-            type="button"
-            onClick={() => setShowReview(open => !open)}
-            aria-expanded={showReview}
-            className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-          >
-            {showReview ? '−' : '+'} Wrong ones to review ({review.length})
-          </button>
-          {showReview && (
-            <ul className="flex flex-col gap-1">
-              {review.map((entry, index) => (
-                <li key={index} className="text-xs text-zinc-400 flex gap-2 flex-wrap">
-                  <span className="text-zinc-600 w-24 shrink-0">{formatDay(entry.at)}</span>
-                  <span className="text-zinc-500 truncate max-w-[14rem]">{entry.task}</span>
-                  <span className="text-red-300">{entry.review}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <details>
+          <summary className="cursor-pointer text-sm text-ink-2 hover:text-ink">
+            {review.length} {review.length === 1 ? 'day has' : 'days have'} wrong ones to review
+          </summary>
+          <ul className="mt-2 divide-y divide-line">
+            {review.map((entry, index) => (
+              <li key={index} className="py-2 flex gap-x-3 flex-wrap text-sm">
+                <span className="text-ink-3 w-16 shrink-0">{formatDate(entry.at)}</span>
+                <span className="flex-1 min-w-0">{entry.task}</span>
+                <span className="text-loss">{entry.review}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
-    </section>
+    </Panel>
   )
 }

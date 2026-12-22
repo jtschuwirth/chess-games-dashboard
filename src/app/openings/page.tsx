@@ -2,13 +2,22 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
+import Board from '@/components/Board'
 import Button from '@/components/Button'
-import { FilterFrame, FilterGrid, FilterRow, Segmented } from '@/components/FilterPanel'
+import ColorDot from '@/components/ColorDot'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import PageShell, { errorText } from '@/components/PageShell'
+import Panel, { usePhone } from '@/components/Section'
+import { ResultBar } from '@/components/ui/Figures'
+import Icon from '@/components/ui/Icon'
+import Library, { List } from '@/components/ui/Library'
+import Segmented from '@/components/ui/Segmented'
+import Tag from '@/components/ui/Tag'
+import { replayGame } from '@/lib/board'
+import { computeStats, type StatBlock } from '@/lib/stats'
 import OpeningForm from '@/components/OpeningForm'
 import TagPills from '@/components/TagPills'
 import { useVocabulary } from '@/lib/use-vocabulary'
-import { INPUT } from '@/components/ui'
 import {
   deleteOpening,
   getGames,
@@ -27,7 +36,6 @@ import {
 } from '@/lib/opening'
 import { positionKeyMap } from '@/lib/scope'
 import {
-  COLOR_LABEL,
   type GameRecord,
   type NewOpeningLine,
   type OpeningColor,
@@ -62,6 +70,8 @@ function OpeningsBody({ userId }: { userId: string }) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  /** The line on the board beside the list. */
+  const [pickedId, setPickedId] = useState<string | null>(null)
   // only ever mounted signed in, so never on the server
   const [view, setView] = useState<View>(readView)
   /** Lines folded or unfolded by hand against what the search opened. */
@@ -141,27 +151,23 @@ function OpeningsBody({ userId }: { userId: string }) {
   list(tree, null, false)
 
   /**
-   * How many games each line covers, so the list answers "where are my games" without
-   * opening every study. The dashboard's own rule, so the two can never disagree.
+   * How each line has gone, by the dashboard's own rule, so the two can never disagree.
    *
-   * Rewriting the matching to walk each game once instead of asking each node about
-   * each game was measured against this on the real data — identical counts, and 20%
-   * *slower*. So the simple version stays, and the lines do not wait for the games.
+   * Rewriting the matching to walk each game once was measured on the real data: the same
+   * counts and 20% slower. So the simple version stays, and the lines do not wait for it.
    */
-  const counts = useMemo(() => {
+  const results = useMemo(() => {
     const keys = positionKeyMap(games)
-    const map = new Map<string, number>()
-
+    const map = new Map<string, StatBlock>()
     const walk = (nodes: OpeningNode[]) => {
       for (const node of nodes) {
         map.set(
           node.opening.id,
-          games.filter(game => gameMatchesNode(game, keys.get(game.id) ?? new Map(), node)).length,
+          computeStats(games.filter(game => gameMatchesNode(game, keys.get(game.id) ?? new Map(), node))),
         )
         walk(node.children)
       }
     }
-
     walk(tree)
     return map
   }, [games, tree])
@@ -189,7 +195,6 @@ function OpeningsBody({ userId }: { userId: string }) {
           item.id === editingId ? normalizeOpening({ ...opening, id: editingId }) : item,
         ),
       )
-      setEditingId(null)
       return
     }
 
@@ -209,176 +214,198 @@ function OpeningsBody({ userId }: { userId: string }) {
     if (editingId === openingId) setEditingId(null)
   }
 
+  const picked = rows.find(row => row.node.opening.id === pickedId) ?? rows[0]
+  const phone = usePhone()
+
   return (
-    <>
-      <div className="flex items-center gap-3">
-        {openings !== null && !editingId && !adding && openings.length > 0 && (
-          <Button onClick={() => setAdding(true)}>+ Save an opening</Button>
-        )}
-        <Link
-          href="/tags?tab=openings"
-          className="ml-auto px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
-        >
-          Tags
-        </Link>
-      </div>
-
-      {(editingId || adding || openings?.length === 0) && (
-        <OpeningForm
-          key={editingId ?? 'new'}
-          initial={editing}
-          others={(openings ?? []).filter(opening => opening.id !== editingId)}
-          onSubmit={handleSubmit}
-          vocabulary={openingTags}
-          onCancel={
-            editingId ? () => setEditingId(null) : adding ? () => setAdding(false) : undefined
-          }
-        />
-      )}
-
-      {error && <LoadError message={error} onRetry={load} />}
-
-      {openings === null ? (
-        <div className="py-16 flex justify-center">
-          <Spinner size="w-6 h-6" />
-        </div>
-      ) : openings.length === 0 ? (
-        <div className="py-16 text-center text-zinc-500">
-          No openings saved yet — add your first line above.
-        </div>
-      ) : (
+    <Library
+      title="Openings"
+      sub={
+        openings && openings.length > 0
+          ? `${openings.length} line${openings.length === 1 ? '' : 's'} saved in ${tree.length} opening${tree.length === 1 ? '' : 's'}.`
+          : 'The lines you play, and how each one is going.'
+      }
+      actions={
         <>
-          <FilterFrame
-            id="openings-filters"
-            title="Find"
-            icon="search"
-            subtitle={
-              narrowed
-                ? `${found.matches.size} of ${openings.length} lines`
-                : `${openings.length} line${openings.length === 1 ? '' : 's'} in ${tree.length} opening${tree.length === 1 ? '' : 's'}`
-            }
-            onReset={narrowed ? () => search({ text: '', color: 'any' }) : undefined}
-          >
-            <FilterGrid>
-              <FilterRow label="Name or moves">
-                <input
-                  value={view.text}
-                  onChange={event => search({ text: event.target.value })}
-                  aria-label="Name or moves"
-                  placeholder="Exchange, or 2. d4 d5 3. exd5"
-                  className={`${INPUT} w-full`}
-                />
-              </FilterRow>
-              <FilterRow label="Colour">
-                <Segmented
-                  label="Colour"
-                  value={view.color}
-                  onChange={color => search({ color })}
-                  options={(['any', 'white', 'black'] as OpeningColor[]).map(value => ({
-                    value,
-                    label: COLOR_LABEL[value],
-                  }))}
-                />
-              </FilterRow>
-            </FilterGrid>
-          </FilterFrame>
-
-          {rows.length === 0 && (
-            <p className="py-12 text-center text-sm text-zinc-500">No saved line matches.</p>
-          )}
-          <div className="flex flex-col divide-y divide-zinc-800 border border-zinc-800 rounded-xl overflow-hidden empty:hidden">
-            {rows.map(({ node: { opening, depth, children }, parent }) => (
+          <Button kind="default" href="/settings?tab=tags&kind=openings">
+            Manage tags
+          </Button>
+          <Button icon="plus" onClick={() => setAdding(true)}>
+            Add a line
+          </Button>
+        </>
+      }
+      search={{ value: view.text, onChange: text => search({ text }), placeholder: 'Name or moves, like Exchange or 2.d4 d5' }}
+      filters={
+        <Segmented
+          label="Colour"
+          value={view.color}
+          onChange={color => search({ color })}
+          options={[
+            { value: 'any' as OpeningColor, label: 'Both' },
+            { value: 'white' as OpeningColor, label: <><ColorDot color="white" size="w-2.5 h-2.5" />White</> },
+            { value: 'black' as OpeningColor, label: <><ColorDot color="black" size="w-2.5 h-2.5" />Black</> },
+          ]}
+        />
+      }
+      error={error}
+      onRetry={load}
+      loading={openings === null}
+      count={openings?.length ?? 0}
+      shown={rows.length}
+      onClear={() => search({ text: '', color: 'any' })}
+      empty={{ title: 'No lines saved yet', text: 'Save a line you play and every game that reached it is counted under it.' }}
+      before={
+        (editing || adding) && (
+          <OpeningForm
+            key={editingId ?? 'new'}
+            initial={editing}
+            others={(openings ?? []).filter(opening => opening.id !== editingId)}
+            onSubmit={handleSubmit}
+            vocabulary={openingTags}
+            onClose={() => {
+              setEditingId(null)
+              setAdding(false)
+            }}
+          />
+        )
+      }
+    >
+      <div className="grid nav:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-4 items-start">
+        <List>
+          {rows.map(({ node: { opening, depth, children }, parent }) => {
+            const { id } = opening
+            const count = results.get(id)?.total ?? 0
+            const written = studyCounts.get(id) ?? 0
+            const on = !phone && picked?.node.opening.id === id
+            return (
               <div
-                key={opening.id}
-                style={{ paddingLeft: 8 + depth * 20 }}
-                className={`flex items-start gap-2 pr-5 py-3 transition-colors group ${
-                  opening.id === editingId ? 'bg-zinc-800' : 'bg-zinc-900 hover:bg-zinc-800'
-                }`}
+                key={id}
+                style={{ paddingLeft: 14 + depth * 22 }}
+                className={`flex items-center gap-2.5 pr-5 max-nav:pr-4 py-3 transition-colors ${on ? 'bg-fill-you' : 'hover:bg-raised'}`}
               >
                 {children.length > 0 ? (
                   <button
-                    onClick={() => toggle(opening.id)}
-                    aria-expanded={isOpen(opening.id)}
-                    aria-label={`Sub-variations of ${opening.name}`}
-                    className="w-7 h-7 -my-1 shrink-0 flex items-center justify-center rounded text-zinc-500 hover:text-zinc-100 hover:bg-zinc-700 transition-colors"
+                    type="button"
+                    onClick={() => toggle(id)}
+                    aria-expanded={isOpen(id)}
+                    aria-label={`${isOpen(id) ? 'Close' : 'Open'} the lines under ${opening.name}`}
+                    className="w-6 h-8 shrink-0 inline-flex items-center justify-center rounded-tag text-ink-3 hover:text-ink"
                   >
-                    {isOpen(opening.id) ? '−' : '+'}
+                    <Icon name={isOpen(id) ? 'down' : 'right'} size="w-3.5 h-3.5" />
                   </button>
                 ) : (
-                  <span className="w-7 shrink-0" />
+                  <span className="w-6 shrink-0" />
                 )}
-                {/* the row is the way in to the study; Edit and delete stay outside the
-                    link, because a button inside an anchor is both invalid and unusable */}
+                {opening.color !== parent?.opening.color && <ColorDot color={opening.color} size="w-2.5 h-2.5" />}
+                {/* a press puts the line on the board beside the list; a second one opens it */}
                 <Link
-                  href={`/openings/${opening.id}`}
-                  className="flex-1 min-w-0"
+                  href={`/openings/${id}`}
+                  aria-current={on || undefined}
+                  onClick={event => {
+                    if (phone || on || event.metaKey || event.ctrlKey || event.shiftKey) return
+                    event.preventDefault()
+                    setPickedId(id)
+                  }}
+                  className="min-w-0 flex-1"
                 >
-                  <div className="flex items-baseline gap-2 flex-wrap">
-                    <span className="font-medium text-sm">{opening.name}</span>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-zinc-400">
-                      {COLOR_LABEL[opening.color]}
-                    </span>
+                  <span className="flex items-center gap-2 flex-wrap">
+                    <span className="font-medium text-ink">{opening.name}</span>
                     <TagPills tags={opening.tags ?? []} vocabulary={openingTags} />
-                    <span className="text-xs text-zinc-600">
-                      {/*
-                        Other ways in are a count here rather than rows: they are the same
-                        opening, so listing them would be the self-nesting they replaced.
-                      */}
-                      {opening.alts &&
-                        opening.alts.length > 0 &&
-                        `${opening.alts.length} other way${opening.alts.length === 1 ? '' : 's'} in`}
-                      {children.length > 0 &&
-                        `${opening.alts?.length ? ' · ' : ''}${children.length} sub-variation${children.length === 1 ? '' : 's'}`}
-                    </span>
-                    {(studyCounts.get(opening.id) ?? 0) > 0 && (
-                      <span
-                        title={`${studyCounts.get(opening.id)} stud${
-                          studyCounts.get(opening.id) === 1 ? 'y covers' : 'ies cover'
-                        } this line`}
-                        className="text-xs px-1.5 py-0.5 rounded border border-sky-500/30 bg-sky-500/15 text-sky-300"
-                      >
-                        📚 {studyCounts.get(opening.id)}
-                      </span>
-                    )}
-                    {(counts.get(opening.id) ?? 0) > 0 && (
-                      <span className="text-xs text-zinc-600">
-                        {counts.get(opening.id)} game{counts.get(opening.id) === 1 ? '' : 's'}
-                      </span>
-                    )}
-                  </div>
+                  </span>
                   {/* what it adds to the line above it, which is on screen right there */}
-                  <div
-                    title={formatMoves(opening.moves)}
-                    className="text-xs text-zinc-500 font-mono mt-1 break-words"
-                  >
+                  <span title={formatMoves(opening.moves)} className="block text-sm text-ink-3 break-words">
                     {formatMoves(opening.moves.slice(parent?.opening.ply ?? 0), parent?.opening.ply)}
-                  </div>
+                  </span>
                 </Link>
-
-                <div className="flex items-center gap-3 shrink-0">
-                  <button
-                    onClick={() => setEditingId(opening.id)}
-                    className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => handleDelete(opening.id)}
-                    className="opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 text-zinc-600 hover:text-red-400 transition-all text-lg leading-none"
-                    title="Delete opening"
-                  >
-                    ×
-                  </button>
-                </div>
+                {written > 0 && (
+                  <Tag tone="you">
+                    {written} {written === 1 ? 'study' : 'studies'}
+                  </Tag>
+                )}
+                {games.length > 0 && (
+                  <span className={`text-sm whitespace-nowrap ${count === 0 ? 'text-ink-3' : ''}`}>
+                    {count === 0 ? 'No games' : `${count} game${count === 1 ? '' : 's'}`}
+                  </span>
+                )}
               </div>
-            ))}
-          </div>
-        </>
+            )
+          })}
+        </List>
+
+        {picked && !phone && (
+          <Preview
+            opening={picked.node.opening}
+            stats={results.get(picked.node.opening.id)}
+            onEdit={() => setEditingId(picked.node.opening.id)}
+            onDelete={() => handleDelete(picked.node.opening.id)}
+          />
+        )}
+      </div>
+    </Library>
+  )
+}
+
+/** The picked line on a board, how it has gone, and what you can do to it. */
+function Preview({
+  opening,
+  stats,
+  onEdit,
+  onDelete,
+}: {
+  opening: OpeningLine
+  stats?: StatBlock
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  const last = useMemo(() => {
+    const { fens, plies } = replayGame(opening.moves)
+    const ply = plies[plies.length - 1]
+    return { fen: fens[fens.length - 1], squares: ply ? [ply.from, ply.to] : [] }
+  }, [opening.moves])
+  return (
+    <Panel className="sticky top-0">
+      <Board fen={last.fen} orientation={opening.color === 'black' ? 'black' : 'white'} highlight={last.squares} />
+      <div>
+        <h2 className="text-md font-semibold text-ink">{opening.name}</h2>
+        <p className="text-sm text-ink-3">{formatMoves(opening.moves)}</p>
+      </div>
+      {stats && stats.total > 0 && (
+        <div className="flex flex-col gap-2 text-sm">
+          <ResultBar wins={stats.wins} draws={stats.draws} losses={stats.losses} />
+          <span className="flex justify-between gap-3">
+            <span>
+              {stats.wins} won, {stats.draws} drawn, {stats.losses} lost
+            </span>
+            <span className="font-semibold text-ink">{stats.score}%</span>
+          </span>
+        </div>
       )}
-    </>
+      <div className="flex items-center gap-2">
+        <Button kind="default" href={`/openings/${opening.id}`}>
+          Open
+        </Button>
+        <Button kind="quiet" icon="edit" onClick={onEdit}>
+          Edit
+        </Button>
+        <ConfirmDelete
+          label={null}
+          title="Delete this line"
+          ask={`Delete ${opening.name}?`}
+          warning="The games stay. The lines saved under it move up to the line above."
+          confirm="Delete line"
+          onConfirm={onDelete}
+          className="ml-auto"
+        />
+      </div>
+    </Panel>
   )
 }
 
 export default function OpeningsPage() {
-  return <PageShell title="Openings">{user => <OpeningsBody userId={user.uid} />}</PageShell>
+  return (
+    <PageShell title="Openings" header={false}>
+      {user => <OpeningsBody userId={user.uid} />}
+    </PageShell>
+  )
 }

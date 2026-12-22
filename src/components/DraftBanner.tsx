@@ -1,3 +1,4 @@
+import { Notice } from '@/components/ui/States'
 import { formatMoment } from '@/lib/days'
 
 /**
@@ -15,9 +16,9 @@ export default function DraftBanner({
   discard?: boolean
 }) {
   return (
-    <p className="text-xs text-amber-400">
+    <Notice tone="warn">
       Unsaved changes from {formatMoment(at)} were picked up from this device. Save them, or{' '}
       {discard ? 'discard' : 'reload the page'} to go back to the stored {what}.
-    </p>
+    </Notice>
   )
 }

@@ -66,3 +66,25 @@ export async function readChanged<S extends Snapshot>(source: Source<S>, mark: M
   mark.set(latest(changed, from))
   return snapshot
 }
+
+/**
+ * A state setter for a read that answers twice, awaited beside other reads.
+ *
+ * The server's answer to one can land before the device's answers to all of them, and
+ * setting the older one last would put it back on screen.
+ */
+export function answersTwice<T>(set: (value: T) => void): {
+  first: (value: T) => void
+  onFresh: (value: T) => void
+} {
+  let fresh = false
+  return {
+    first: value => {
+      if (!fresh) set(value)
+    },
+    onFresh: value => {
+      fresh = true
+      set(value)
+    },
+  }
+}

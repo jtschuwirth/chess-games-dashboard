@@ -363,7 +363,7 @@ export function dayDate(
 
 /** "28 Sep – 4 Oct", the span a week or a plan covers. */
 function rangeLabel(from: number, to: number): string {
-  return `${formatShortDay(from)} – ${formatShortDay(to)}`
+  return `${formatShortDay(from)} to ${formatShortDay(to)}`
 }
 
 export function weekRange(plan: Pick<StudyPlan, 'startDate' | 'weeks'>, weekIndex: number): string {
@@ -380,7 +380,7 @@ export function planRange(plan: Pick<StudyPlan, 'startDate' | 'weeks'>): string 
 
 /** What a week is called: its own name, or where it sits. */
 export function weekLabel(week: PlanWeek, index: number): string {
-  return week.name.trim() || `week ${index + 1}`
+  return week.name.trim() || `Week ${index + 1}`
 }
 
 export interface RatingWindow {
@@ -645,12 +645,17 @@ function sum(parts: Progress[]): Progress {
   )
 }
 
-export function weekProgress(week: PlanWeek): Progress {
-  return sum(week.days.map(dayProgress))
+type Templated = Pick<StudyPlan, 'template' | 'weekTemplates' | 'weeks'>
+
+/** One week's progress, counting what the template asks of a day nobody has touched. */
+export function weekProgress(plan: Templated, index: number): Progress {
+  return sum(
+    plan.weeks[index].days.map((day, at) => dayProgress(resolveDay(day, templateFor(plan, at, index)))),
+  )
 }
 
-export function planProgress(plan: Pick<StudyPlan, 'weeks'>): Progress {
-  return sum(plan.weeks.map(weekProgress))
+export function planProgress(plan: Templated): Progress {
+  return sum(plan.weeks.map((_, index) => weekProgress(plan, index)))
 }
 
 /** A day with something to do and all of it done. An empty day is not finished. */

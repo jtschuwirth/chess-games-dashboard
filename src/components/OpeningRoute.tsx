@@ -1,35 +1,23 @@
 import ColorDot from '@/components/ColorDot'
+import Icon from '@/components/ui/Icon'
 import type { RouteStep } from '@/lib/opening'
 
 /**
- * How a game got to the saved line it ended up in.
+ * How a game got to the saved line it ended up in. A chevron is a game that played its way
+ * down its own chain; "transposing to" is the same destination reached by a move order
+ * saved for something else, so a game with nothing to report has nothing added to it.
  *
- * `Caro Kann › Exchange Variation › Panov Attack` is a game that played its way down
- * its own chain; `Queen's Gambit Declined → Panov Attack` is the same destination
- * reached by a move order saved for something else. The separator is the whole of the
- * difference, so a game with nothing to report reads exactly as it always has and
- * nothing new is added to a row you are scanning.
- *
- * The arrow is a weight, not a hue. Every colour in this app already means something —
- * red a blunder, amber a mistake, violet the engine — and a transposition is not a
- * fault, so it earns a brighter grey and nothing more.
- *
- * One component rather than one per screen, because the dashboard list and the game
- * view both draw it and a route that read two ways would be two vocabularies for one
- * fact. Nothing differs between them any more: the colour used to, and does not.
- *
- * **The colour is one dot at the front, not a bracket on every name.** `openingLabel`
- * glued `(Black)` onto each step, so a four-step route said it four times — about a
- * repertoire that is all one colour by construction, under a header that had already
- * said it once. It is drawn at the first step that names a side, because every step
- * after it is that side too: `canNest` will not file a Black line under a White parent,
- * so the only thing a later step can add is a colour where the root had none.
+ * The colour is one dot, at the first step that names a side: every step after it is that
+ * side too, because `canNest` will not file a Black line under a White parent.
  */
 export default function OpeningRoute({
   steps,
-  className = 'text-zinc-400',
+  className = 'text-ink-2',
+  dot = true,
 }: {
   steps: RouteStep[]
+  /** Off where the side is already drawn beside it. */
+  dot?: boolean
   className?: string
 }) {
   const transposed = steps.filter(step => step.transposed)
@@ -40,12 +28,13 @@ export default function OpeningRoute({
     <span className={className} title={title(steps, transposed)}>
       {steps.map((step, index) => (
         <span key={`${step.name}-${index}`}>
-          {index > 0 && (
-            <span className={step.transposed ? 'text-zinc-400' : 'text-zinc-700'}>
-              {step.transposed ? ' → ' : ' › '}
-            </span>
-          )}
-          {index === colored && <ColorDot color={step.color} className="mr-1.5 -mt-px" />}
+          {index > 0 &&
+            (step.transposed ? (
+              <span className="text-ink-3"> transposing to </span>
+            ) : (
+              <Icon name="right" size="w-3 h-3" className="inline-block mx-1 -mt-px text-ink-3" />
+            ))}
+          {dot && index === colored && <ColorDot color={step.color} className="mr-1.5 -mt-px" />}
           {step.name}
         </span>
       ))}
@@ -54,7 +43,7 @@ export default function OpeningRoute({
 }
 
 /**
- * The glyph said in words, since a `→` is only obvious once you know.
+ * The whole route in words.
  *
  * A route whose *first* step is the transposition has no saved line in front of it to
  * have come from — nothing you have written down was played — so it says that instead
@@ -78,7 +67,7 @@ function title(steps: RouteStep[], transposed: RouteStep[]): string {
       }
 
       const from = steps[at - 1]
-      const name = into.join(' › ')
+      const name = into.join(', ')
       return from
         ? `Transposed into ${name} from ${from.name}`
         : `Reached ${name} by a move order you have not saved`

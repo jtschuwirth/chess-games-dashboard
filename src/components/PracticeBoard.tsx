@@ -33,9 +33,6 @@ import {
 import { formatEval } from '@/lib/review'
 import type { Color, PracticeGame } from '@/types/chess'
 
-const QUIET =
-  'px-3 h-11 sm:h-9 text-sm rounded-lg border border-zinc-700 text-zinc-200 hover:border-zinc-500 transition-colors disabled:opacity-40 disabled:cursor-default'
-
 const OUTCOME = { win: 'You won', draw: 'Draw', loss: 'You lost' }
 
 /** Under ten seconds a clock shows tenths, which is when they start to matter. */
@@ -215,17 +212,17 @@ export default function PracticeBoard({
         <span className="flex items-center gap-2 text-sm font-medium">
           <ColorDot color={who} size="w-2.5 h-2.5" />
           {who === color ? 'You' : name}
-          {who !== color && moving && <span className="text-xs font-normal text-zinc-500">thinking…</span>}
+          {who !== color && moving && <span className="text-sm font-normal text-ink-3">thinking…</span>}
         </span>
         {left !== null && (
           <span
             role="timer"
-            className={`px-2.5 py-1 rounded-md font-mono text-lg leading-none tabular-nums ${
+            className={`px-2.5 py-1 rounded-control text-lg leading-none tabular-nums ${
               left < 20 && moving
-                ? 'bg-red-500/15 text-red-300'
+                ? 'bg-fill-loss-soft text-loss'
                 : moving
-                  ? 'bg-zinc-100 text-zinc-900'
-                  : 'bg-zinc-900 text-zinc-400'
+                  ? 'bg-action text-action-ink'
+                  : 'bg-surface text-ink-2'
             }`}
           >
             {clockText(left)}
@@ -244,20 +241,26 @@ export default function PracticeBoard({
         if (underway) event.preventDefault()
       }}
       onClose={onLeave}
-      className="m-0 w-screen h-dvh max-w-none max-h-none bg-zinc-950 p-0 text-zinc-100 overflow-y-auto"
+      className="m-0 w-screen h-dvh max-w-none max-h-none bg-page p-0 text-ink overflow-y-auto"
     >
       <div className="flex flex-col gap-2 px-2 py-3 mx-auto w-full sm:max-w-[max(18rem,min(40rem,calc(100dvh-15rem)))]">
-        <div className="flex items-center gap-3 text-xs text-zinc-500 px-1">
+        <div className="flex items-center gap-3 text-sm text-ink-3 px-1">
           {underway ? (
             // leaving mid-game keeps nothing: only a finished game is a try
-            <ConfirmDelete label="← Back" ask="Leave? This game is not kept" onConfirm={onLeave} />
+            <ConfirmDelete
+              label="Back"
+              ask="Leave this game?"
+              warning="A game you leave is not kept as a try."
+              confirm="Leave"
+              onConfirm={onLeave}
+            />
           ) : (
-            <button type="button" onClick={onLeave} className="text-zinc-400 hover:text-zinc-100 transition-colors">
-              ← Back
-            </button>
+            <Button kind="quiet" icon="back" onClick={onLeave}>
+              Back
+            </Button>
           )}
           <span>
-            From move {moveNumberAt(from.fen, 0)} · {control ? formatTimeControl(control) : 'no clock'}
+            From move {moveNumberAt(from.fen, 0)}, {control ? formatTimeControl(control) : 'no clock'}
           </span>
         </div>
 
@@ -279,12 +282,12 @@ export default function PracticeBoard({
         {side(color)}
 
         {game.over ? (
-          <div className="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-900 p-4">
+          <div className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4">
             <p className="text-sm">
               <span className={`text-base font-semibold ${TRY_RESULT[game.over.result].ink}`}>
                 {OUTCOME[game.over.result]}
               </span>{' '}
-              <span className="text-zinc-400">
+              <span className="text-ink-2">
                 {game.over.ending === 'time' ? 'on time' : `by ${game.over.ending}`}
               </span>
             </p>
@@ -293,28 +296,26 @@ export default function PracticeBoard({
                 Play again
               </Button>
               {game.over.result === 'win' && !stockfish && level < MAIA_MAX && (
-                <button type="button" className={QUIET} onClick={() => again(level + MAIA_STEP)}>
+                <Button kind="default" size="md" onClick={() => again(level + MAIA_STEP)}>
                   Try Maia {level + MAIA_STEP}
-                </button>
+                </Button>
               )}
-              <button type="button" className={QUIET} onClick={onLeave}>
+              <Button kind="default" size="md" onClick={onLeave}>
                 Back
-              </button>
+              </Button>
             </div>
             {tries.length > 0 && <TryList tries={tries} />}
           </div>
         ) : (
           <>
           {called && startBand && (
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-              <p className="text-amber-200">
+            <div className="flex flex-wrap items-center gap-3 rounded-card border border-mistake/40 bg-fill-mistake p-3 text-sm">
+              <p className="text-mistake">
                 {called.kind === 'draw' ? 'This is a draw now' : 'This is lost now'}{' '}
-                <span className="font-mono text-amber-300/80">({formatEval(called.cp, color)})</span>
-                <span className="text-amber-200/70"> — you started {STANDING_LABEL[startBand]}.</span>
+                <span className="text-mistake">({formatEval(called.cp, color)})</span>
+                <span>. You started {STANDING_LABEL[startBand]}.</span>
               </p>
-              <button
-                type="button"
-                className={QUIET}
+              <Button kind="default" size="md"
                 onClick={() => {
                   const at = Date.now()
                   setNow(at)
@@ -322,7 +323,7 @@ export default function PracticeBoard({
                 }}
               >
                 {called.kind === 'draw' ? 'Claim draw' : 'Resign'}
-              </button>
+              </Button>
             </div>
           )}
           <div className="flex items-center gap-3">
@@ -340,9 +341,7 @@ export default function PracticeBoard({
                 Claim win
               </Button>
             )}
-            <button
-              type="button"
-              className={QUIET}
+            <Button kind="default" size="md"
               disabled={takeBackPlies(game) === 0}
               onClick={() => {
                 const at = Date.now()
@@ -351,29 +350,29 @@ export default function PracticeBoard({
               }}
             >
               Take back
-            </button>
+            </Button>
             {underway ? (
               <ConfirmDelete
                 label="Resign"
-                ask="Really resign?"
+                ask="Resign this game?"
+                confirm="Resign"
                 onConfirm={() => {
                   const at = Date.now()
                   setNow(at)
                   setGame(current => resign(current, at))
                 }}
-                className="text-sm [&_button]:h-11 [&_button]:px-2"
               />
             ) : (
-              <button type="button" className={QUIET} onClick={onLeave}>
+              <Button kind="default" size="md" onClick={onLeave}>
                 Leave
-              </button>
+              </Button>
             )}
           </div>
           </>
         )}
 
         {error && (
-          <p className="text-xs text-red-400 flex items-center gap-2">
+          <p className="text-sm text-loss flex items-center gap-2">
             {error}
             <button
               type="button"
@@ -390,7 +389,7 @@ export default function PracticeBoard({
         )}
 
         {game.sans.length > 0 && (
-          <p className="text-xs font-mono text-zinc-500 px-1">{formatLine(startPly, game.sans)}</p>
+          <p className="text-sm text-ink-3 px-1">{formatLine(startPly, game.sans)}</p>
         )}
       </div>
     </dialog>

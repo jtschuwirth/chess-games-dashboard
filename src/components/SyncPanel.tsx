@@ -1,13 +1,16 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import Chip from '@/components/Chip'
-import { Segmented } from '@/components/FilterPanel'
-import { Spinner } from '@/components/PageShell'
-import Panel from '@/components/Section'
+import { LoadError, Spinner, errorText } from '@/components/PageShell'
+import { SettingRow } from '@/components/Section'
+import Segmented from '@/components/ui/Segmented'
+import { Notice } from '@/components/ui/States'
+import { LINK } from '@/components/ui'
 import { formatMoment } from '@/lib/days'
-import { saveGames, saveProfile } from '@/lib/firestore'
+import { getGames, getOpenings, getProfile, saveGames, saveProfile } from '@/lib/firestore'
+import { gamesSynced } from '@/lib/synced'
 import { ProviderError } from '@/lib/providers/shared'
 import { MAX_GAMES, fetchGames, type SyncMode } from '@/lib/sync'
 import { endWait, formatWait, secondsLeft, startWait, useSecondsLeft } from '@/lib/wait'
@@ -26,26 +29,64 @@ function toggle<T>(values: T[], value: T): T[] {
 }
 
 /**
- * Bringing games in, where you notice they are missing.
- *
- * It lived on the profile page, which meant leaving the dashboard, syncing, and coming
- * back — for the one thing you do most often. It starts folded because it is a control
- * you reach for rather than something to read, and the line it folds down to is the one
- * question you actually have: when did this last run.
+ * Bringing games in: the rows of a card, drawn in the sidebar's dialog and on Settings.
+ * It reads the account and the stored games itself, because where a sync from before its
+ * reach was recorded left off is read off the games.
  */
-export default function SyncPanel({
+export default function SyncPanel({ userId, onSynced }: { userId: string; onSynced?: () => void }) {
+  const [account, setAccount] = useState<{ profile: UserProfile; games: GameRecord[] } | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const load = useCallback(
+    () =>
+      Promise.all([getProfile(userId), getGames(userId)])
+        .then(([profile, games]) => {
+          setAccount({ profile, games })
+          setFailed(null)
+        })
+        .catch(caught => setFailed(errorText(caught, 'Could not read your account.'))),
+    [userId],
+  )
+  useEffect(() => {
+    load()
+  }, [load])
+
+  if (failed) {
+    return (
+      <div className="p-5">
+        <LoadError message={failed} onRetry={load} />
+      </div>
+    )
+  }
+  if (!account) {
+    return (
+      <div className="p-8 flex justify-center">
+        <Spinner size="w-6 h-6" />
+      </div>
+    )
+  }
+  return (
+    <SyncForm
+      userId={userId}
+      {...account}
+      onSynced={() => {
+        gamesSynced()
+        load()
+        onSynced?.()
+      }}
+    />
+  )
+}
+
+function SyncForm({
   userId,
   profile,
   games,
-  startFolded,
   onSynced,
 }: {
   userId: string
   profile: UserProfile
-  /** What is stored, which is where a sync from before its reach was recorded left off. */
   games: GameRecord[]
-  startFolded?: boolean
-  onSynced: (added: GameRecord[]) => void
+  onSynced: () => void
 }) {
   const usernames: Record<ProviderSource, string | null> = {
     chesscom: profile.chesscomUsername,
@@ -59,6 +100,8 @@ export default function SyncPanel({
   const [messages, setMessages] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const wait = useSecondsLeft('sync')
+  const [reading, setReading] = useState(false)
+  const rest = useSecondsLeft('refresh')
 
   const active = sources.filter(source => usernames[source])
   const canSync = active.length > 0 && timeClasses.length > 0 && !running && wait === 0
@@ -74,7 +117,6 @@ export default function SyncPanel({
 
     const notes: string[] = []
     const problems: string[] = []
-    const added: GameRecord[] = []
     let misspelt = 0
 
     // one site at a time, each saved before the next is asked, so one failing keeps the other
@@ -93,7 +135,6 @@ export default function SyncPanel({
         // after the games, or a failed save would be skipped over next time
         await saveProfile(userId, { lastSyncAt: Date.now(), syncReach: found.reach })
 
-        added.push(...saved.added)
         notes.push(`${name}: ${saved.added.length} new game(s).`, ...found.warnings)
         if (found.more) notes.push(`${name}: there are more. Sync again to carry on.`)
       } catch (caught) {
@@ -109,91 +150,97 @@ export default function SyncPanel({
     setMessages(notes)
     setError(problems.length > 0 ? problems.join(' ') : null)
     setRunning(false)
-    if (notes.length > 0) onSynced(added)
+    if (notes.length > 0) onSynced()
   }
 
   return (
-    <Panel
-      id="sync"
-      title="Sync games"
-      startFolded={startFolded}
-      meta={profile.lastSyncAt ? `last run ${formatMoment(profile.lastSyncAt)}` : 'never run'}
-    >
-      <div className="flex flex-col gap-2">
-        <span className="text-xs uppercase tracking-wide text-zinc-500">Accounts</span>
-        <div className="flex gap-2 flex-wrap">
-          {SOURCES.map(source => (
-            <Chip
-              key={source}
-              active={sources.includes(source)}
-              disabled={!usernames[source]}
-              onClick={() => setSources(prev => toggle(prev, source))}
-              title={usernames[source] ? `${usernames[source]}` : 'Add a username first'}
-            >
-              {SOURCE_LABEL[source]}
-              {usernames[source] ? ` · ${usernames[source]}` : ' · not linked'}
-            </Chip>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <span className="text-xs uppercase tracking-wide text-zinc-500">Time formats</span>
-        <div className="flex gap-2 flex-wrap">
-          {TIME_CLASSES.map(timeClass => (
-            <Chip
-              key={timeClass}
-              active={timeClasses.includes(timeClass)}
-              onClick={() => setTimeClasses(prev => toggle(prev, timeClass))}
-            >
-              {timeClass}
-            </Chip>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2 max-w-sm">
-        <span className="text-xs uppercase tracking-wide text-zinc-500">Which games</span>
+    <div>
+      <SettingRow label="Accounts">
+        {SOURCES.map(source => (
+          <Chip
+            key={source}
+            active={sources.includes(source) && Boolean(usernames[source])}
+            disabled={!usernames[source]}
+            onClick={() => setSources(prev => toggle(prev, source))}
+            title={usernames[source] ?? 'Add a username first'}
+          >
+            {SOURCE_LABEL[source]}
+          </Chip>
+        ))}
+      </SettingRow>
+      <SettingRow label="Which games" hint="New games since the last sync, or further back">
         <Segmented<SyncMode>
           label="Which games"
           value={mode}
           onChange={setMode}
           options={[
-            { value: 'new', label: 'New games', title: `From where the last sync stopped, up to ${MAX_GAMES} a site` },
-            { value: 'older', label: 'Older games', title: `Further back than you have, ${MAX_GAMES} a site at a time` },
+            { value: 'new', label: 'New games', title: 'From where the last sync stopped' },
+            { value: 'older', label: 'Older games', title: 'Further back than you have' },
           ]}
         />
-      </div>
-
-      <div className="flex items-center gap-3">
-        <Button
-          onClick={handleSync}
-          disabled={!canSync}
-          size="md"
-        >
+      </SettingRow>
+      <SettingRow label="Time controls" hint={`Up to ${MAX_GAMES} games a site at a time`}>
+        {TIME_CLASSES.map(timeClass => (
+          <Chip
+            key={timeClass}
+            active={timeClasses.includes(timeClass)}
+            onClick={() => setTimeClasses(prev => toggle(prev, timeClass))}
+          >
+            <span className="first-letter:uppercase">{timeClass}</span>
+          </Chip>
+        ))}
+      </SettingRow>
+      <SettingRow>
+        <Button kind="default" icon="sync" onClick={handleSync} disabled={!canSync}>
           {running ? 'Syncing…' : wait > 0 ? `Sync again in ${formatWait(wait)}` : 'Sync games'}
         </Button>
-        {running && <Spinner size="w-4 h-4" />}
-        {!running && active.length === 0 && (
-          <span className="text-xs text-zinc-500">
-            <Link href="/profile" className="underline text-zinc-300">
-              Link an account
-            </Link>{' '}
-            first.
-          </span>
-        )}
-      </div>
-
-      {error && <p className="text-sm text-red-400">{error}</p>}
-
-      {messages.length > 0 && (
-        <ul className="text-xs text-zinc-400 flex flex-col gap-1">
-          {messages.map((message, i) => (
-            <li key={i}>· {message}</li>
-          ))}
-        </ul>
+        <span className="text-sm text-ink-3">
+          {active.length === 0 && !running ? (
+            <>
+              <Link href="/settings" className={LINK}>
+                Link an account
+              </Link>{' '}
+              first.
+            </>
+          ) : profile.lastSyncAt ? (
+            `Last synced ${formatMoment(profile.lastSyncAt)}`
+          ) : (
+            'Not synced yet'
+          )}
+        </span>
+      </SettingRow>
+      <SettingRow label="Changed on another device" hint="Read what another device has written since this one last looked">
+        <Button
+          kind="default"
+          disabled={reading || rest > 0}
+          onClick={async () => {
+            startWait('refresh', WAIT)
+            setReading(true)
+            try {
+              await Promise.all([getGames(userId, { fresh: true }), getOpenings(userId, { fresh: true })])
+              onSynced()
+            } catch (caught) {
+              setError(errorText(caught, 'Could not read your games.'))
+            } finally {
+              setReading(false)
+            }
+          }}
+        >
+          {reading ? 'Reading…' : rest > 0 ? `Read again in ${formatWait(rest)}` : 'Read again'}
+        </Button>
+      </SettingRow>
+      {(error || messages.length > 0) && (
+        <div className="px-4 nav:px-5 pb-5 flex flex-col gap-2">
+          {error && <Notice tone="bad">{error}</Notice>}
+          {messages.length > 0 && (
+            <Notice tone="good">
+              {messages.map((message, i) => (
+                <div key={i}>{message}</div>
+              ))}
+            </Notice>
+          )}
+        </div>
       )}
-
-    </Panel>
+    </div>
   )
 }

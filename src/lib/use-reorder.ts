@@ -231,4 +231,4 @@ function scrollParent(element: HTMLElement): HTMLElement {
 }
 
 /** How an entry looks while it is held. */
-export const LIFTED = 'relative z-30 shadow-2xl shadow-black/60 ring-1 ring-zinc-500 rounded-lg bg-zinc-900'
+export const LIFTED = 'relative z-30 shadow-2xl shadow-black/60 ring-1 ring-ink-3 rounded-control bg-surface'

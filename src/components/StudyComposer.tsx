@@ -2,12 +2,24 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import BackLink from '@/components/BackLink'
-import Chip from '@/components/Chip'
-import { FilterGrid, FilterRow } from '@/components/FilterPanel'
-import { LoadError, Spinner, errorText } from '@/components/PageShell'
-import TagPractice from '@/components/TagPractice'
+import Button from '@/components/Button'
+import ColorDot from '@/components/ColorDot'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import DraftBanner from '@/components/DraftBanner'
+import { Caption, Field } from '@/components/Label'
+import Modal from '@/components/Modal'
+import { LoadError, errorText } from '@/components/PageShell'
+import Panel from '@/components/Section'
 import StudySectionCard, { type SectionData } from '@/components/StudySectionCard'
+import TagPills from '@/components/TagPills'
+import TagPractice from '@/components/TagPractice'
+import VocabularyChips from '@/components/VocabularyChips'
+import { INPUT, LINK, TEXTAREA } from '@/components/ui'
+import PageHeader from '@/components/ui/PageHeader'
+import Segmented from '@/components/ui/Segmented'
+import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
+import Tag from '@/components/ui/Tag'
+import { useCrumb } from '@/lib/use-crumb'
 import { DEFAULT_FILTERS } from '@/lib/dashboard-filters'
 import { clearDraft, draftSuperseded, readDraft, writeDraft } from '@/lib/draft'
 import {
@@ -28,7 +40,6 @@ import { positionKeyMap, scopeGames } from '@/lib/scope'
 import { computeSplit } from '@/lib/stats'
 import {
   SECTION_KINDS,
-  SECTION_KIND_BADGE,
   SECTION_KIND_LABEL,
   emptySection,
   newSectionTemplate,
@@ -36,8 +47,20 @@ import {
 } from '@/lib/study-sections'
 import { moveIdTo } from '@/lib/reorder'
 import { LIFTED, useReorder } from '@/lib/use-reorder'
-import { orderedStudyTags, studyTagName, studyTagPill, type StudyTag } from '@/lib/study-tags'
-import { studyRecordBody, studyRecordChanged, toggleTag } from '@/lib/studies'
+import { orderedStudyTags, studyTagName, type StudyTag } from '@/lib/study-tags'
+import {
+  FIXED_PANELS,
+  STUDY_KINDS,
+  STUDY_KIND_HINT,
+  STUDY_KIND_LABEL,
+  fixedSections,
+  studiesLeadingTo,
+  studyRecordBody,
+  studyRecordChanged,
+  withFixedSection,
+} from '@/lib/studies'
+import { answersTwice } from '@/lib/changed-reads'
+import { COLOR_LABEL } from '@/types/chess'
 import type {
   ExerciseGuide,
   GameRecord,
@@ -50,11 +73,6 @@ import type {
   StudySectionKind,
   StudySectionTemplate,
 } from '@/types/chess'
-import { INPUT } from '@/components/ui'
-import Button from '@/components/Button'
-import ConfirmDelete from '@/components/ConfirmDelete'
-import DraftBanner from '@/components/DraftBanner'
-
 
 /** A shape that is not a study is not worth restoring, and must not throw later. */
 function isStudy(body: unknown): boolean {
@@ -63,19 +81,15 @@ function isStudy(body: unknown): boolean {
 }
 
 /**
- * A study you composed: a name, what it is for, its tags, and the sections you gave it.
+ * One study: read as a document, and written behind Edit.
  *
- * The page is the study's own, which is the whole of this: the fixed page drew ten panels
- * on every study whether or not it had anything for them, and improving one of them meant
- * changing the page for all of them. Here the sections come off `studySections` — your
- * own documents, renamed and reworded on one screen and read at the point of display — so
- * a section improved there is improved on every study carrying it, and a study carries
- * only what it is about.
+ * What it holds is its sections, which are yours and shared between studies. A study from
+ * before those is drawn by the same page, its panels read as sections and written back to
+ * the fields they were always kept in.
  *
- * Everything else is the fixed page's own bargain, kept: the document renders as soon as
- * the handful of documents it points at are read, the thousand games fill in behind it,
- * a draft on this device outranks the server until the server moves past it, and nothing
- * reaches Firestore until Save.
+ * It renders as soon as the few documents it points at are read, the games fill in behind
+ * it, a draft on this device outranks the server until the server moves past it, and
+ * nothing reaches Firestore until Save.
  */
 export default function StudyComposer({
   userId,
@@ -85,11 +99,12 @@ export default function StudyComposer({
 }: {
   userId: string
   studyId: string
-  /** Every study, read once by the page so this and the legacy body share one read. */
+  /** Every study, for the ones a section links to. */
   studies: StudyRecord[]
   /** Read the studies again — what Discard and a delete need. */
   onReload: () => void
 }) {
+  const crumb = useCrumb({ href: '/studies', label: 'Studies' })
   /** What is on screen, edited or not. */
   const [study, setStudy] = useState<NewStudyRecord | null>(null)
   /** The study as Firestore last confirmed it, which is what "unsaved" is measured against. */
@@ -122,14 +137,20 @@ export default function StudyComposer({
     if (!found) return
     let live = true
 
+    const templatesRead = answersTwice<StudySectionTemplate[]>(fresh => live && setTemplates(fresh))
+    const patternsRead = answersTwice<PatternRecord[]>(fresh => live && setPatterns(fresh))
+    const openingsRead = answersTwice<OpeningLine[]>(fresh => live && setOpenings(fresh))
+    const modelsRead = answersTwice<ModelGame[]>(fresh => live && setModels(fresh))
+    const vocabularyRead = answersTwice<StudyTag[]>(fresh => live && setVocabulary(fresh))
+    const guidesRead = answersTwice<ExerciseGuide[]>(fresh => live && setGuides(fresh))
     Promise.all([
       // the device's copy first, the server's behind it — see `readLive`
-      getSectionTemplates(userId, { onFresh: fresh => live && setTemplates(fresh) }),
-      getPatterns(userId, { onFresh: fresh => live && setPatterns(fresh) }),
-      getOpenings(userId, { onFresh: fresh => live && setOpenings(fresh) }),
-      getModelGames(userId, { onFresh: fresh => live && setModels(fresh) }),
-      getStudyTags(userId, { onFresh: fresh => live && setVocabulary(fresh) }),
-      getGuides(userId, { onFresh: fresh => live && setGuides(fresh) }),
+      getSectionTemplates(userId, templatesRead),
+      getPatterns(userId, patternsRead),
+      getOpenings(userId, openingsRead),
+      getModelGames(userId, modelsRead),
+      getStudyTags(userId, vocabularyRead),
+      getGuides(userId, guidesRead),
     ])
       .then(([loadedTemplates, loadedPatterns, loadedOpenings, loadedModels, loadedTags, loadedGuides]) => {
         if (!live) return
@@ -159,12 +180,12 @@ export default function StudyComposer({
         }
         setStored(body)
 
-        setTemplates(loadedTemplates)
-        setPatterns(loadedPatterns)
-        setOpenings(loadedOpenings)
-        setModels(loadedModels)
-        setVocabulary(loadedTags)
-        setGuides(loadedGuides)
+        templatesRead.first(loadedTemplates)
+        patternsRead.first(loadedPatterns)
+        openingsRead.first(loadedOpenings)
+        modelsRead.first(loadedModels)
+        vocabularyRead.first(loadedTags)
+        guidesRead.first(loadedGuides)
         setLoadError(null)
       })
       .catch(caught => {
@@ -196,11 +217,24 @@ export default function StudyComposer({
   /** One section changed, found by id rather than by the index a render captured. */
   const editSection = useCallback(
     (id: string, update: (current: StudySection) => StudySection) =>
-      edit(current => ({
-        ...current,
-        sections: current.sections.map(section => (section.id === id ? update(section) : section)),
-      })),
+      edit(current => {
+        if (current.format === 'sections') {
+          return {
+            ...current,
+            sections: current.sections.map(section => (section.id === id ? update(section) : section)),
+          }
+        }
+        const section = fixedSections(current).find(entry => entry.id === id)
+        return section ? withFixedSection(current, update(section)) : current
+      }),
     [edit],
+  )
+
+  /** Whether this is a study from before sections, whose panels are read as if they were. */
+  const fixed = study !== null && study.format !== 'sections'
+  const sections = useMemo(
+    () => (!study ? [] : study.format === 'sections' ? study.sections : fixedSections(study)),
+    [study],
   )
 
   const unsaved = study !== null && stored !== null && studyRecordChanged(study, stored)
@@ -227,8 +261,8 @@ export default function StudyComposer({
    * sections naming one line still mean one line.
    */
   const openingIds = useMemo(
-    () => [...new Set((study?.sections ?? []).flatMap(section => section.openingIds ?? []))],
-    [study],
+    () => [...new Set(sections.flatMap(section => section.openingIds ?? []))],
+    [sections],
   )
 
   /*
@@ -299,6 +333,7 @@ export default function StudyComposer({
       userId,
       here,
       studyId,
+      fixed,
       studies,
       patterns,
       openings,
@@ -308,7 +343,6 @@ export default function StudyComposer({
       slice,
       split,
       routes,
-      tree,
       openingIds,
       vocabulary,
       patternVocabulary,
@@ -317,6 +351,7 @@ export default function StudyComposer({
       userId,
       here,
       studyId,
+      fixed,
       studies,
       patterns,
       openings,
@@ -326,7 +361,6 @@ export default function StudyComposer({
       slice,
       split,
       routes,
-      tree,
       openingIds,
       vocabulary,
       patternVocabulary,
@@ -334,25 +368,8 @@ export default function StudyComposer({
   )
 
   const templateById = useMemo(
-    () => new Map((templates ?? []).map(template => [template.id, template])),
-    [templates],
-  )
-
-  /**
-   * What the picker offers: the vocabulary, then anything this study carries that is not
-   * in it.
-   *
-   * The second half is not a loophole, it is what keeps the screen honest while the list
-   * is half written — a word typed on this study before the maintainer existed is real,
-   * and a picker that could not draw it would be a tag you could neither read nor take
-   * off. Adopting it is a press on the maintainer.
-   */
-  const known = useMemo(
-    () => [
-      ...vocabulary.map(tag => tag.id),
-      ...(study?.tags ?? []).filter(tag => !vocabulary.some(entry => entry.id === tag)),
-    ],
-    [vocabulary, study],
+    () => new Map((fixed ? FIXED_PANELS : (templates ?? [])).map(template => [template.id, template])),
+    [fixed, templates],
   )
 
   async function commit() {
@@ -369,14 +386,16 @@ export default function StudyComposer({
       // so the studies this page points at — and the tags it offers — are what is stored
       onReload()
     } catch (caught) {
-      setError(errorText(caught, 'Could not save this study — your changes are still here.'))
+      setError(errorText(caught, 'Could not save this study. Your changes are still here.'))
     } finally {
       setSaving(false)
     }
   }
 
-  const addSection = (template: StudySectionTemplate) =>
+  const addSection = (template: StudySectionTemplate) => {
     edit(current => ({ ...current, sections: [...current.sections, emptySection(template)] }))
+    setAdding(false)
+  }
 
   /** A kind none of your sections is yet: set up with its own wording, then added like any other. */
   async function addKind(kind: StudySectionKind) {
@@ -416,298 +435,256 @@ export default function StudyComposer({
 
   if (loadError) return <LoadError message={loadError} onRetry={() => setReload(n => n + 1)} />
 
-  if (!study) {
-    return (
-      <div className="py-16 flex justify-center">
-        <Spinner size="w-6 h-6" />
-      </div>
-    )
-  }
+  if (!study || templates === null) return <Skeleton rows={8} />
+
+  const card = (section: StudySection, split = false) => (
+    <StudySectionCard
+      key={section.id}
+      section={section}
+      template={templateById.get(section.templateId) ?? null}
+      editing={editing}
+      split={split}
+      data={data}
+      onChange={update => editSection(section.id, update)}
+      onEdit={() => setEditing(true)}
+      onRemove={
+        fixed
+          ? undefined
+          : () => edit(current => ({ ...current, sections: current.sections.filter(entry => entry.id !== section.id) }))
+      }
+      handle={fixed ? undefined : sectionOrder.handle(section.id)}
+    />
+  )
+
+  // the fixed panels were on every study whether or not it had anything for them, so an
+  // empty one is only drawn while writing; a section you added says what belongs in it
+  const reading = fixed
+    ? sections.filter(
+        section => sectionCount(section) > 0 || (section.id === 'results' && openingIds.length > 0) ||
+          (section.id === 'leads' && studiesLeadingTo(studies, studyId).length > 0),
+      )
+    : sections
+  const boards = reading.filter(section => templateById.get(section.templateId)?.kind === 'boards')
+  // one board sits beside what is written about it; several each take their own row
+  const beside = boards.length === 1 && reading.length > 1 ? boards[0] : null
 
   return (
-    <div className="flex flex-col gap-4">
-      <BackLink fallback={{ href: '/studies', label: 'All studies' }} />
-
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div
-          className={`min-w-0 flex flex-col gap-1.5 ${editing ? 'flex-1 basis-[24rem] max-w-2xl' : ''}`}
-        >
-          {editing ? (
-            <input
-              value={study.name}
-              onChange={event => edit(current => ({ ...current, name: event.target.value }))}
-              className={`${INPUT} text-lg w-full`}
-            />
+    <>
+      <PageHeader
+        crumb={crumb}
+        title={study.name || 'Untitled study'}
+        sub={study.description}
+        tags={
+          fixed ? (
+            <>
+              <ColorDot color={study.color} size="w-2.5 h-2.5" />
+              <Tag>{STUDY_KIND_LABEL[study.kind]}</Tag>
+            </>
           ) : (
-            <h2 className="text-xl font-semibold text-zinc-100">{study.name}</h2>
-          )}
-
-          {editing ? (
-            <textarea
-              value={study.description}
-              onChange={event => edit(current => ({ ...current, description: event.target.value }))}
-              rows={3}
-              placeholder="What this study is for, in one line"
-              className={`${INPUT} resize-y w-full`}
-            />
-          ) : (
-            study.description.length > 0 && (
-              <p className="text-sm text-zinc-400 max-w-2xl">{study.description}</p>
-            )
-          )}
-        </div>
-
-        <div className="flex items-center gap-x-3 gap-y-2 flex-wrap justify-end">
-          {editing && (
-            <ConfirmDelete onConfirm={remove} />
-          )}
-
-          <button
-            onClick={() => setEditing(current => !current)}
-            title={editing ? 'Stop editing and read it back' : 'Write on this study'}
-            className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
-              editing
-                ? 'bg-zinc-800 text-zinc-100 border-zinc-600'
-                : 'bg-transparent text-zinc-400 border-zinc-800 hover:text-zinc-100 hover:border-zinc-600'
-            }`}
-          >
-            {editing ? 'Done editing' : 'Edit'}
-          </button>
-
-          {unsaved && (
-            <button
-              onClick={discard}
-              title="Throw away everything since the last save and reload the stored study"
-              className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
-            >
-              Discard
-            </button>
-          )}
-
-          <Button
-            onClick={commit}
-            disabled={!unsaved || saving}
-            title={
-              unsaved
-                ? 'Write every change since the last save, in one go'
-                : 'Everything here is saved'
-            }
-          >
-            {saving ? 'Saving…' : unsaved ? 'Save changes' : 'Saved'}
-          </Button>
-        </div>
-      </div>
-
-      {/*
-        The tags: what this study is about. A list you maintain rather than a box you
-        type into — a tag is what the finder narrows by, and a vocabulary you extend by
-        typing is one where `isolani` and `isolated pawn` are two rows describing one
-        thing. The words are offered; adding one is a deliberate act, on the maintainer.
-      */}
-      {editing ? (
-        <FilterGrid>
-          <FilterRow label="Tags" title="What this study is about, from the words you maintain.">
-            {known.length === 0 ? (
-              <span className="text-xs text-zinc-600">
-                No tags yet —{' '}
-                <Link href="/tags?tab=studies" className="text-zinc-400 hover:text-zinc-100 underline">
-                  write the vocabulary
-                </Link>
-              </span>
-            ) : (
-              <>
-                {known.map(tag => (
-                  <Chip
-                    key={tag}
-                    active={study.tags.includes(tag)}
-                    onClick={() => edit(current => toggleTag(current, tag))}
-                    title={
-                      // a word carried from before the vocabulary existed says so rather
-                      // than looking like a tag you could pick on the next study
-                      vocabulary.some(entry => entry.id === tag)
-                        ? undefined
-                        : 'Not in your vocabulary — adopt it on the tags page'
-                    }
-                  >
-                    {studyTagName(tag, vocabulary)}
-                  </Chip>
-                ))}
-                <Link
-                  href="/tags?tab=studies"
-                  className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
-                >
-                  edit the tags
-                </Link>
-              </>
-            )}
-          </FilterRow>
-        </FilterGrid>
-      ) : (
-        study.tags.length > 0 && (
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {orderedStudyTags(study.tags, vocabulary).map(tag => (
+            orderedStudyTags(study.tags, vocabulary).map(tag => (
               <Link
                 key={tag}
                 href={`/studies?tag=${encodeURIComponent(tag)}`}
                 title={`Every study tagged ${studyTagName(tag, vocabulary)}`}
-                className={`text-[11px] px-2 py-0.5 rounded-full border hover:brightness-125 transition ${studyTagPill(tag, vocabulary)}`}
               >
-                {studyTagName(tag, vocabulary)}
+                <TagPills tags={[tag]} vocabulary={vocabulary} />
               </Link>
-            ))}
+            ))
+          )
+        }
+        actions={
+          <>
+            {unsaved && (
+              <Button kind="quiet" onClick={discard} title="Drop everything since the last save and read the study again">
+                Discard changes
+              </Button>
+            )}
+            <Button kind="default" icon={editing ? 'check' : 'edit'} onClick={() => setEditing(current => !current)}>
+              {editing ? 'Done editing' : 'Edit'}
+            </Button>
+            {(editing || unsaved) && (
+              <Button onClick={commit} disabled={!unsaved} busy={saving}>
+                {unsaved ? 'Save changes' : 'Saved'}
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {restored !== null && unsaved && <DraftBanner at={restored} what="study" discard />}
+      {error && <Notice tone="bad">{error}</Notice>}
+
+      {editing ? (
+        <>
+          <Panel title="About this study">
+            <Field label="Name">
+              <input
+                value={study.name}
+                onChange={event => edit(current => ({ ...current, name: event.target.value }))}
+                className={INPUT}
+              />
+            </Field>
+            <Field label="What it is for">
+              <textarea
+                value={study.description}
+                onChange={event => edit(current => ({ ...current, description: event.target.value }))}
+                rows={2}
+                className={TEXTAREA}
+              />
+            </Field>
+            {fixed ? (
+              <div className="flex gap-x-6 gap-y-4 flex-wrap">
+                <div className="flex flex-col gap-1.5">
+                  <Caption>Kind</Caption>
+                  <Segmented
+                    label="Kind"
+                    value={study.kind}
+                    options={STUDY_KINDS.map(kind => ({ value: kind, label: STUDY_KIND_LABEL[kind], title: STUDY_KIND_HINT[kind] }))}
+                    onChange={kind => edit(current => ({ ...current, kind }))}
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Caption>Side</Caption>
+                  <Segmented
+                    label="Side"
+                    value={study.color}
+                    options={(['any', 'white', 'black'] as const).map(color => ({ value: color, label: COLOR_LABEL[color] }))}
+                    onChange={color => edit(current => ({ ...current, color }))}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <Caption>Tags</Caption>
+                <VocabularyChips
+                  tags={study.tags}
+                  vocabulary={vocabulary}
+                  kind="studies"
+                  onChange={tags => edit(current => ({ ...current, tags }))}
+                />
+              </div>
+            )}
+          </Panel>
+
+          {fixed
+            ? sections.map(section => card(section))
+            : sectionOrder
+                .arrange(sections, section => section.id)
+                .map(section => (
+                  <div
+                    key={section.id}
+                    {...sectionOrder.item(section.id)}
+                    className={sectionOrder.dragging === section.id ? LIFTED : ''}
+                  >
+                    {card(section)}
+                  </div>
+                ))}
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {!fixed && (
+              <Button kind="default" icon="plus" onClick={() => setAdding(true)}>
+                Add a section
+              </Button>
+            )}
+            <ConfirmDelete
+              label="Delete study"
+              ask={`Delete ${study.name || 'this study'}?`}
+              warning="What is written in it goes too. The patterns, games and lines it links to stay."
+              className="ml-auto"
+              onConfirm={remove}
+            />
           </div>
-        )
+        </>
+      ) : reading.length === 0 ? (
+        <EmptyState
+          title="Nothing written yet"
+          action={<Button onClick={() => setEditing(true)}>Start writing</Button>}
+        >
+          {fixed ? 'Its sections are waiting to be filled in.' : 'Add the sections this study needs.'}
+        </EmptyState>
+      ) : (
+        <div className={beside ? 'grid nav:grid-cols-2 gap-8 items-start' : 'flex flex-col gap-8'}>
+          {beside ? (
+            <>
+              <div className="min-w-0 flex flex-col gap-8">
+                {reading.filter(section => section !== beside).map(section => card(section))}
+              </div>
+              <div className="min-w-0 nav:sticky nav:top-6">{card(beside)}</div>
+            </>
+          ) : (
+            reading.map(section => card(section, true))
+          )}
+        </div>
       )}
 
       {!editing && <TagPractice userId={userId} field="studyIds" id={studyId} />}
 
-      {restored !== null && <DraftBanner at={restored} what="study" discard />}
-
-      {error && <p className="text-xs text-red-400">{error}</p>}
-
-      {templates === null ? (
-        <div className="py-16 flex justify-center">
-          <Spinner size="w-6 h-6" />
+      <Modal open={adding} onClose={() => setAdding(false)} title="Add a section" width="34rem">
+        <div className="divide-y divide-line">
+          {templates.map(template => {
+            const used = sections.filter(section => section.templateId === template.id).length
+            return (
+              <SectionChoice
+                key={template.id}
+                title={template.title}
+                kind={SECTION_KIND_LABEL[template.kind]}
+                hint={template.hint}
+                // the same one can be added twice, so this says so rather than stopping you
+                aside={used > 0 ? `${used} here already` : undefined}
+                onPick={() => addSection(template)}
+              />
+            )
+          })}
+          {SECTION_KINDS.filter(spec => !templates.some(one => one.kind === spec.kind)).map(spec => (
+            <SectionChoice
+              key={spec.kind}
+              title={spec.title}
+              kind={spec.label}
+              hint={spec.prompt}
+              disabled={saving}
+              onPick={() => addKind(spec.kind)}
+            />
+          ))}
         </div>
-      ) : (
-        <>
-          {sectionOrder
-            .arrange(study.sections, section => section.id)
-            .map(section => (
-              <div
-                key={section.id}
-                {...sectionOrder.item(section.id)}
-                className={sectionOrder.dragging === section.id ? LIFTED : ''}
-              >
-                <StudySectionCard
-                  section={section}
-                  template={templateById.get(section.templateId) ?? null}
-                  editing={editing}
-                  data={data}
-                  onChange={update => editSection(section.id, update)}
-                  onRemove={() =>
-                    edit(current => ({
-                      ...current,
-                      sections: current.sections.filter(entry => entry.id !== section.id),
-                    }))
-                  }
-                  handle={sectionOrder.handle(section.id)}
-                />
-              </div>
-            ))}
+        <p className="px-5 py-4 border-t border-line text-sm text-ink-3">
+          <Link href="/studies/templates" className={LINK}>
+            Change what your sections are called and ask for
+          </Link>
+        </p>
+      </Modal>
+    </>
+  )
+}
 
-          {study.sections.length === 0 && !editing && (
-            <p className="py-10 text-center text-sm text-zinc-500">
-              Nothing in this study yet. Press Edit and add the sections it needs.
-            </p>
-          )}
-
-          {editing && (
-            /*
-              Adding a section is picking one of yours, not inventing one here: a section
-              is a document shared by every study using it, so the place it is created is
-              the templates screen and the place it is used is this list.
-            */
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-3 flex-wrap">
-                <button
-                  onClick={() => setAdding(current => !current)}
-                  className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
-                >
-                  {adding ? '− Done adding' : '+ Add a section'}
-                </button>
-                <Link
-                  href="/studies/templates"
-                  className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-                >
-                  Section templates →
-                </Link>
-              </div>
-
-              {adding &&
-                (templates.length === 0 ? (
-                  <p className="text-sm text-zinc-600">
-                    No sections set up yet. The{' '}
-                    <Link href="/studies/templates" className="text-zinc-300 underline">
-                      templates screen
-                    </Link>{' '}
-                    is where one is made — or where the starter set is added in one press.
-                  </p>
-                ) : (
-                  <div className="flex flex-col divide-y divide-zinc-800 border border-zinc-800 rounded-xl overflow-hidden">
-                    {templates.map(template => {
-                      const used = study.sections.filter(
-                        section => section.templateId === template.id,
-                      ).length
-
-                      return (
-                        <button
-                          key={template.id}
-                          onClick={() => addSection(template)}
-                          className="flex items-center gap-3 px-4 py-3 bg-zinc-950 hover:bg-zinc-900 text-left transition-colors"
-                        >
-                          <span
-                            className={`shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${
-                              SECTION_KIND_BADGE[template.kind]
-                            }`}
-                          >
-                            {SECTION_KIND_LABEL[template.kind]}
-                          </span>
-                          <span className="min-w-0 flex-1 flex flex-col">
-                            <span className="text-sm text-zinc-200 truncate">{template.title}</span>
-                            {template.hint.length > 0 && (
-                              <span className="text-xs text-zinc-600 truncate">
-                                {template.hint}
-                              </span>
-                            )}
-                          </span>
-                          {/*
-                            A section can be added twice — two prose sections is the whole
-                            point of a section being a template — so this says how many are
-                            on the study rather than disabling the row.
-                          */}
-                          {used > 0 && (
-                            <span className="shrink-0 text-xs text-zinc-600">
-                              {used} on this study
-                            </span>
-                          )}
-                        </button>
-                      )
-                    })}
-                    {SECTION_KINDS.filter(spec => !templates.some(one => one.kind === spec.kind)).map(spec => (
-                      <button
-                        key={spec.kind}
-                        onClick={() => addKind(spec.kind)}
-                        disabled={saving}
-                        className="flex items-center gap-3 px-4 py-3 bg-zinc-950 hover:bg-zinc-900 text-left transition-colors disabled:opacity-40"
-                      >
-                        <span
-                          className={`shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${
-                            SECTION_KIND_BADGE[spec.kind]
-                          }`}
-                        >
-                          {spec.label}
-                        </span>
-                        <span className="min-w-0 flex-1 flex flex-col">
-                          <span className="text-sm text-zinc-200 truncate">{spec.title}</span>
-                          <span className="text-xs text-zinc-600 truncate">{spec.prompt}</span>
-                        </span>
-                        <span className="shrink-0 text-xs text-zinc-600">new to your sections</span>
-                      </button>
-                    ))}
-                  </div>
-                ))}
-            </div>
-          )}
-
-          {study.sections.length > 0 && (
-            <p className="text-xs text-zinc-600">
-              {study.sections.length} section{study.sections.length === 1 ? '' : 's'} ·{' '}
-              {study.sections.filter(section => sectionCount(section) > 0).length} with something in
-            </p>
-          )}
-        </>
-      )}
-    </div>
+/** One kind of section in the list of what can be added. */
+function SectionChoice({
+  title,
+  kind,
+  hint,
+  aside,
+  disabled,
+  onPick,
+}: {
+  title: string
+  kind: string
+  hint: string
+  aside?: string
+  disabled?: boolean
+  onPick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      disabled={disabled}
+      className="w-full px-5 py-3 flex flex-col text-left hover:bg-raised transition-colors disabled:opacity-45"
+    >
+      <span className="flex items-center gap-2 flex-wrap">
+        <span className="font-medium text-ink">{title}</span>
+        <Tag>{kind}</Tag>
+        {aside && <span className="text-sm text-ink-3">{aside}</span>}
+      </span>
+      {hint && <span className="text-sm text-ink-3">{hint}</span>}
+    </button>
   )
 }

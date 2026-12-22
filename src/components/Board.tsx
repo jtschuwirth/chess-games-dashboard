@@ -8,14 +8,14 @@ import { SHAPE_COLOR, shapeColor, toggleShape, type Shape } from '@/lib/shapes'
 import type { Color } from '@/types/chess'
 
 /**
- * Board colours, kept off the zinc palette on purpose: a chess board has to read as
+ * Board colours, kept off the page palette on purpose: a chess board has to read as
  * a chess board, and the familiar cream and green is far easier to follow than two
  * shades of grey. The highlight is the usual yellow wash over the move just played.
  */
-const LIGHT = 'bg-[#ebecd0]'
-const DARK = 'bg-[#7b9a5e]'
-const LIGHT_TEXT = 'text-[#7b9a5e]'
-const DARK_TEXT = 'text-[#ebecd0]'
+const LIGHT = 'bg-board-light'
+const DARK = 'bg-board-dark'
+const LIGHT_TEXT = 'text-board-dark'
+const DARK_TEXT = 'text-board-light'
 
 /** The pieces a pawn may become, in the order anyone actually wants them. */
 const PROMOTIONS = ['q', 'r', 'b', 'n'] as const
@@ -503,7 +503,7 @@ export default function Board({
             browsers resolve that against an indefinite width and the panel stretched
             the whole width of the board.
           */}
-          <div className="flex gap-1 p-1.5 w-[56%] rounded-lg bg-zinc-900 ring-1 ring-zinc-700 shadow-xl">
+          <div className="flex gap-1 p-1.5 w-[56%] rounded-control bg-surface ring-1 ring-line-strong shadow-[0_18px_50px_#0009]">
             {PROMOTIONS.map(piece => (
               <button
                 key={piece}
@@ -516,7 +516,7 @@ export default function Board({
                 }}
                 title={PIECE_NAME[piece]}
                 aria-label={`Promote to ${PIECE_NAME[piece]}`}
-                className="flex-1 aspect-square rounded bg-zinc-800 hover:bg-zinc-700 transition-colors p-0.5"
+                className="flex-1 aspect-square rounded-tag bg-raised hover:bg-line transition-colors p-0.5"
               >
                 <svg viewBox="0 0 45 45" className="w-full h-full" aria-hidden="true">
                   <use href={`#${spriteId(piece, turn)}`} />

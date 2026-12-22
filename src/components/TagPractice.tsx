@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { LINK } from '@/components/ui'
 import { getTagGroups } from '@/lib/firestore'
 import { tagsLinkedTo, type TagGroup, type TagLinkField } from '@/lib/tags'
 
@@ -37,34 +38,28 @@ export default function TagPractice({
 
   if (tags.length === 0) {
     return (
-      <Link href="/tags" className="self-start text-xs text-zinc-600 hover:text-zinc-300 transition-colors">
-        + Link a tag, to practise this from your mistakes
-      </Link>
+      <p className="text-sm text-ink-3">
+        <Link href="/settings?tab=tags" className={LINK}>
+          Link a tag
+        </Link>{' '}
+        to practise this from your mistakes.
+      </p>
     )
   }
 
-  const button =
-    'px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 hover:text-white transition-colors'
   return (
-    <div className="flex items-center gap-2 flex-wrap">
-      <span className="text-xs text-zinc-500">Practise</span>
+    <ul className="flex flex-col gap-1.5 text-sm text-ink-2">
       {tags.map(tag => (
-        <div
-          key={tag.id}
-          className="inline-flex items-center rounded-lg border border-zinc-700 divide-x divide-zinc-700 overflow-hidden"
-        >
-          <span className="px-2.5 text-xs text-zinc-400">{tag.name}</span>
-          <Link href={`/learn?${new URLSearchParams({ tags: tag.id })}`} className={button}>
-            My mistakes
+        <li key={tag.id} className="flex items-center gap-x-3 gap-y-1 flex-wrap">
+          <span>Practise {tag.name} from</span>
+          <Link href={`/learn?${new URLSearchParams({ tags: tag.id })}`} className={LINK}>
+            my mistakes
           </Link>
-          <Link
-            href={`/learn?${new URLSearchParams({ drill: 'exercises', about: tag.id })}`}
-            className={button}
-          >
-            Exercises
+          <Link href={`/learn?${new URLSearchParams({ drill: 'exercises', about: tag.id })}`} className={LINK}>
+            exercises
           </Link>
-        </div>
+        </li>
       ))}
-    </div>
+    </ul>
   )
 }

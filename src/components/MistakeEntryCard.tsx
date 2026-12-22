@@ -1,5 +1,8 @@
 'use client'
 
+import Button from '@/components/Button'
+import Chip from '@/components/Chip'
+import RemovableTag from '@/components/ui/RemovableTag'
 import { useState } from 'react'
 import EntryQuestions from '@/components/EntryQuestions'
 import MoveLinks from '@/components/MoveLinks'
@@ -198,61 +201,61 @@ export default function MistakeEntryCard({
   return (
     <div
       data-review-ply={draft.ply}
-      className="border border-zinc-800 rounded-lg p-4 flex flex-col gap-3 bg-zinc-950/40"
+      className="@container flex flex-col gap-4 min-w-0"
     >
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="flex items-center gap-2 flex-wrap">
         {onToggleFold && (
-          <button
-            type="button"
+          <Button
+            kind="quiet"
+            size="sm"
+            icon={folded ? 'right' : 'down'}
             onClick={onToggleFold}
             title={folded ? 'Open this move' : 'Fold this move away'}
             aria-label={folded ? 'Open this move' : 'Fold this move away'}
             aria-expanded={!folded}
-            className="w-5 h-5 shrink-0 flex items-center justify-center rounded border border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-100 transition-colors leading-none"
-          >
-            {folded ? '+' : '−'}
-          </button>
+            className="-ml-1.5"
+          />
         )}
         {onShowPly ? (
           <button
             type="button"
             onClick={onShowPly}
-            className="font-mono text-sm text-zinc-100 hover:text-white underline decoration-zinc-700 hover:decoration-zinc-400 transition-colors"
+            className="font-semibold text-ink hover:underline"
             title="Show this position on the board"
           >
             {plyLabel(draft.ply, draft.san)}
           </button>
         ) : (
-          <span className="font-mono text-sm text-zinc-100">{plyLabel(draft.ply, draft.san)}</span>
+          <span className="font-semibold text-ink">{plyLabel(draft.ply, draft.san)}</span>
         )}
         {shownBefore !== null && (
           <span
-            className="text-xs text-zinc-500 font-mono"
+            className="text-sm"
             title={
               live
-                ? `Depth ${ENGINE_DEPTH}, from White's side — the same depth as everything below`
+                ? `Depth ${ENGINE_DEPTH}, from White's side, the same depth as everything below`
                 : "From White's side, the way a board shows it"
             }
           >
-            {formatEval(shownBefore, color)} → {formatEval(shownAfter, color)}
+            {formatEval(shownBefore, color)} <span className="text-ink-3">to</span> {formatEval(shownAfter, color)}
           </span>
         )}
         <StarToggle
           on={draft.starred}
           onToggle={() => onChange({ starred: !draft.starred })}
-          label="Star this move as an exercise"
-          title={draft.starred ? 'Starred — drill this one on its own' : 'Star this move as an exercise'}
+          label="Star for practice"
+          title={draft.starred ? 'Starred. Practice can deal these on their own' : 'Star for practice'}
         />
-        {actions && <span className="ml-auto flex items-center gap-3">{actions}</span>}
+        {actions && <span className="ml-auto flex items-center gap-2">{actions}</span>}
       </div>
 
       {folded ? (
         <>
-          <p className="text-xs text-zinc-500">
+          <p className="text-sm text-ink-3">
             {draft.unreasonable
               ? 'Hard to find'
               : draft.tags.length > 0
-                ? draft.tags.map(id => tagName(id, tagGroups)).join(' · ')
+                ? draft.tags.map(id => tagName(id, tagGroups)).join(', ')
                 : 'Nothing written down yet.'}
           </p>
           <TagLinks tags={draft.tags} groups={tagGroups} />
@@ -278,7 +281,7 @@ export default function MistakeEntryCard({
             onChange={better => onChange({ better })}
             linePlaceholder="Nd5 Bxe7 Qxe7"
             whyPlaceholder="Holds f6 and keeps the h-file shut, so the queen has nothing to come to."
-            addLabel="+ another move"
+            addLabel="Add another line"
           />
           {afterLines}
 
@@ -307,7 +310,7 @@ export default function MistakeEntryCard({
             tag counts, while still recording that it went on.
           */}
           {!draft.unreasonable && (
-            <div className="flex flex-col gap-1.5 border-t border-zinc-800 pt-3">
+            <div className="flex flex-col gap-1.5">
               <Label
                 hint={
                   candidates.length === 0 && draft.repeats.length === 0
@@ -319,20 +322,18 @@ export default function MistakeEntryCard({
               </Label>
               <div className="flex gap-1.5 flex-wrap">
                 {draft.repeats.map(repeat => (
-                  <button
+                  <RemovableTag
                     key={repeat.ply}
-                    type="button"
-                    onClick={() => onChange({ repeats: draft.repeats.filter(entry => entry.ply !== repeat.ply) })}
                     title="This one is its own mistake after all"
-                    className="px-2.5 py-0.5 text-xs rounded-full border border-sky-500/40 bg-sky-500/10 text-sky-300 hover:border-sky-400 transition-colors font-mono"
+                    onRemove={() => onChange({ repeats: draft.repeats.filter(entry => entry.ply !== repeat.ply) })}
                   >
-                    {plyLabel(repeat.ply, repeat.san)} ×
-                  </button>
+                    {plyLabel(repeat.ply, repeat.san)}
+                  </RemovableTag>
                 ))}
                 {candidates.map(move => (
-                  <button
+                  <Chip
                     key={move.ply}
-                    type="button"
+                    active={false}
                     onClick={() =>
                       onChange({
                         repeats: [
@@ -341,29 +342,27 @@ export default function MistakeEntryCard({
                         ].sort((a, b) => a.ply - b.ply),
                       })
                     }
-                    title="The same mistake as this entry — covered by it, not written up again"
-                    className="px-2.5 py-0.5 text-xs rounded-full border border-zinc-800 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300 transition-colors font-mono"
+                    title="The same mistake as this entry, so it is not written up again"
                   >
-                    + {plyLabel(move.ply, move.san)}
-                    <span className={markColor(move.tag)}> {move.tag}</span>
-                  </button>
+                    {plyLabel(move.ply, move.san)}
+                    <span className={markColor(move.tag)}>{move.tag}</span>
+                  </Chip>
                 ))}
               </div>
             </div>
           )}
 
-          <label className="flex items-start gap-2 text-xs text-zinc-300 cursor-pointer border-t border-zinc-800 pt-3">
+          <label className="flex items-start gap-2.5 text-sm text-ink cursor-pointer">
             <input
               type="checkbox"
               checked={draft.unreasonable}
               onChange={event => onChange({ unreasonable: event.target.checked })}
-              className="mt-0.5 accent-zinc-400"
+              className="mt-[3px] w-4 h-4 accent-you"
             />
             <span>
-              Hard to find — no clear way I could have seen it
-              <span className="block text-zinc-600">
-                Still recorded, but left out of the tag counts: there is no pattern to train
-                from a move you had no way of finding.
+              Hard to find: I had no clear way to see it
+              <span className="block text-ink-3">
+                It stays recorded and is left out of the tag counts.
               </span>
             </span>
           </label>

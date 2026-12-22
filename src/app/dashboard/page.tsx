@@ -1,318 +1,553 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { BUTTON_OUTLINE } from '@/components/ui'
 import { useSearchParams } from 'next/navigation'
-import { useAnalysisQueue } from '@/components/AnalyseButton'
-import GameRow from '@/components/GameRow'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
-import ClockPanel from '@/components/ClockPanel'
-import EloPanel, { type EloRow, type PoolChoice } from '@/components/EloPanel'
+import Button from '@/components/Button'
+import Chip from '@/components/Chip'
+import ColorDot from '@/components/ColorDot'
+import FilterBar from '@/components/FilterBar'
+import GameTable from '@/components/GameTable'
+import OpeningTable, { type OpeningRow } from '@/components/OpeningTable'
+import PageShell, { LoadError } from '@/components/PageShell'
+import PhasesView from '@/components/PhasesView'
 import RatingPanel from '@/components/RatingPanel'
 import Panel from '@/components/Section'
-import FilterPanel from '@/components/FilterPanel'
-import StatBlockCard from '@/components/StatBlockCard'
-import ShapePanel from '@/components/ShapePanel'
-import SyncPanel from '@/components/SyncPanel'
-import ThinkPanel from '@/components/ThinkPanel'
-import VariationTable, { type VariationRow } from '@/components/VariationTable'
-import { onAnalysed, stopAll } from '@/lib/analysis-queue'
-import { getGames, getOpenings, getProfile, getRatingHistory } from '@/lib/firestore'
-import { useVocabulary } from '@/lib/use-vocabulary'
-import { studyTagName } from '@/lib/study-tags'
+import { LINK } from '@/components/ui'
+import { Delta, DivergingBar, Meter, ResultBar } from '@/components/ui/Figures'
+import PageHeader from '@/components/ui/PageHeader'
+import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
+import Tabs from '@/components/ui/Tabs'
+import { controlsByClass, gamePhases, phaseRange } from '@/lib/clocks'
+import { ALL_OPENINGS, UNCLASSIFIED_OPENING } from '@/lib/dashboard-filters'
+import { getRatingHistory } from '@/lib/firestore'
 import { sinceTimestamp } from '@/lib/game-filters'
-import type { RatingHistory } from '@/lib/rating-history'
-import {
-  branchAbove,
-  branchesFrom,
-  buildOpeningTree,
-  openingTagNodes,
-  findPath,
-  flattenTree,
-  formatMoves,
-  gameMatchesNode,
-  lineNameFrom,
-  openingLabel,
-  openingRoute,
-  routeSteps,
-  sideOf,
-  subtreeOpenings,
-  groupBySubvariation,
-  MIN_ROW_GAMES,
-  type RouteStep,
-} from '@/lib/opening'
-import { arrivalCounts, positionKeyMap, scopeGames } from '@/lib/scope'
+import { countBy, mistakeRows } from '@/lib/mistakes'
 import { withFrom } from '@/lib/nav'
 import {
-  ALL_OPENINGS,
-  UNCLASSIFIED_OPENING,
-  patchFilters,
-  readFilters,
-  writeFilters,
-  type Filters,
-} from '@/lib/dashboard-filters'
-import { averageDecidingMove, cycleDecider, decidedByPhase } from '@/lib/shape'
-import { computeClockStats, computePhases, controlsByClass, timeControlsIn } from '@/lib/clocks'
-import {
-  eloTally,
-  formatDelta,
-  ratingChanges,
-  ratingPool,
-} from '@/lib/rating-change'
-import { computeSplit, computeStats } from '@/lib/stats'
-import {
-  COLOR_LABEL,
-  SOURCE_LABEL,
-  type GameRecord,
-  type OpeningLine,
-  type UserProfile,
-} from '@/types/chess'
+  MIN_ROW_GAMES,
+  branchAbove,
+  branchesFrom,
+  findPath,
+  formatMoves,
+  gameMatchesNode,
+  groupBySubvariation,
+  lineNameFrom,
+  openingRoute,
+  openingTagNodes,
+  sideOf,
+  subtreeOpenings,
+  type OpeningNode,
+} from '@/lib/opening'
+import { eloTally, ratingPool, type EloTally } from '@/lib/rating-change'
+import type { RatingHistory } from '@/lib/rating-history'
+import { averageDecidingMove } from '@/lib/shape'
+import { computeSplit, computeStats, type StatBlock } from '@/lib/stats'
+import { studyTagName } from '@/lib/study-tags'
+import { openSync } from '@/lib/synced'
+import { useSlice } from '@/lib/use-slice'
+import { VERDICT_LABEL, verdictTally } from '@/lib/verdict'
+import { SOURCE_LABEL, type GameRecord, type OpeningColor } from '@/types/chess'
 
-/** Built once: the names are a table, not a reading of the games. */
-const PAGE_SIZE = 50
+const VIEWS = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'openings', label: 'By opening' },
+  { value: 'phases', label: 'Phases and clock' },
+] as const
+type View = (typeof VIEWS)[number]['value']
+
+type Slice = ReturnType<typeof useSlice>
+
+/** One line's games, and what they did to your rating. */
+interface EloRow {
+  key: string
+  name: string
+  /** The whole chain, for when the last name is not enough. */
+  full: string
+  color?: OpeningColor
+  stats: StatBlock
+  tally: EloTally
+  onSelect?: () => void
+}
 
 function DashboardBody({ userId }: { userId: string }) {
-  const [games, setGames] = useState<GameRecord[] | null>(null)
-  const [openings, setOpenings] = useState<OpeningLine[]>([])
-  const [history, setHistory] = useState<RatingHistory>({})
-  const [profile, setProfile] = useState<UserProfile | null>(null)
-  const searchParams = useSearchParams()
-  const [filters, setFilters] = useState<Filters>(() => readFilters(searchParams))
-  const [limit, setLimit] = useState(PAGE_SIZE)
-  const [refreshing, setRefreshing] = useState(false)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const asked = useSearchParams().get('view')
+  const [view, setView] = useState<View>(VIEWS.find(entry => entry.value === asked)?.value ?? 'overview')
+  const slice = useSlice(userId, view === 'overview' ? {} : { view })
+  const { games, scoped, filters, patch, error, reload, bar, search } = slice
 
-  const { opening, endedIn, decidedIn, shape } = filters
-
-  /** Mirror the filters into the address bar so a reload — or a shared link — restores the view. */
-  useEffect(() => {
-    window.history.replaceState(null, '', window.location.pathname + writeFilters(filters))
-  }, [filters])
-
-  const patch = useCallback((changes: Partial<Filters>) => {
-    setFilters(prev => patchFilters(prev, changes))
-    setLimit(PAGE_SIZE)
-  }, [])
-
-  /** State only moves in the callbacks: setting it synchronously here would cascade. */
-  const openingTags = useVocabulary(userId, 'openings')
-
-  const load = useCallback(
-    (options?: { fresh: true }) =>
-      Promise.all([
-        getGames(userId, options),
-        getOpenings(userId, options),
-        getRatingHistory(userId, options),
-        // the sync panel lives here now, and it needs to know which accounts are linked
-        getProfile(userId, options),
-      ])
-        .then(([loadedGames, loadedOpenings, loadedHistory, loadedProfile]) => {
-          setGames(loadedGames)
-          setOpenings(loadedOpenings)
-          setHistory(loadedHistory)
-          setProfile(loadedProfile)
-          setLoadError(null)
-        })
-        .catch(caught => {
-          setLoadError(errorText(caught, 'Could not load your games from Firestore.'))
-        }),
-    [userId],
+  return (
+    <>
+      <PageHeader
+        title="Dashboard"
+        actions={
+          scoped.length > 0 && (
+            <Button kind="default" icon="target" href={`/learn${search}`}>
+              Practise these mistakes
+            </Button>
+          )
+        }
+      />
+      {error ? (
+        <LoadError message={error} onRetry={reload} />
+      ) : games === null ? (
+        <Skeleton rows={6} />
+      ) : games.length === 0 ? (
+        <NoGames />
+      ) : (
+        <>
+          <FilterBar {...bar} />
+          <Tabs label="Dashboard views" tabs={[...VIEWS]} value={view} onChange={setView} />
+          {scoped.length === 0 ? (
+            <Panel>
+              <EmptyState title="No games match these filters">Widen them, or reset them from the bar above.</EmptyState>
+            </Panel>
+          ) : view === 'overview' ? (
+            <Overview userId={userId} slice={slice} onOpenings={() => setView('openings')} />
+          ) : view === 'openings' ? (
+            <ByOpening slice={slice} />
+          ) : (
+            <PhasesView games={scoped} filters={filters} patch={patch} />
+          )}
+        </>
+      )}
+    </>
   )
+}
 
-  useEffect(() => {
-    load()
-  }, [load])
-
-  /**
-   * Games the queue finishes land in the list without a reload.
-   *
-   * The queue hands over the analysis and the game id rather than a whole record,
-   * because the record it was holding is minutes old by then — long enough for a review
-   * to have been written on it. Merging onto the current one is this page's job, the
-   * same as every other edit here.
-   */
-  useEffect(
-    () =>
-      onAnalysed(({ gameId, analysis, annotatedPgn }) =>
-        setGames(prev =>
-          (prev ?? []).map(game =>
-            game.id === gameId ? { ...game, analysis, annotatedPgn } : game,
-          ),
-        ),
-      ),
-    [],
+function NoGames() {
+  return (
+    <Panel>
+      <EmptyState
+        title="No games yet"
+        action={
+          <>
+            <Button icon="sync" onClick={openSync}>
+              Sync games
+            </Button>
+            <Button kind="default" href="/settings?tab=import">
+              Import a game
+            </Button>
+          </>
+        }
+      >
+        Bring your games in from Chess.com or Lichess, or paste one you played over the board.
+      </EmptyState>
+    </Panel>
   )
+}
 
-  const queue = useAnalysisQueue()
-  /** Everything the queue still has to do, the game in progress included. */
-  const queueSize = (queue.active ? 1 : 0) + queue.waiting.length
-
-  /** Reads come from the local cache; this bills a server read to pick up other devices. */
-  async function refresh() {
-    setRefreshing(true)
-    try {
-      await load({ fresh: true })
-    } finally {
-      setRefreshing(false)
+/**
+ * Each game at the most specific line under the selection that still holds five of them,
+ * so a line you play every week is named on its own and a one-off folds into its parent.
+ */
+function useEloRows({ scoped, tree, path, positionKeys, changes, patch }: Slice): EloRow[] {
+  return useMemo(() => {
+    const byId = new Map(scoped.map(game => [game.id, game]))
+    const { rows, leftover, few } = groupBySubvariation(
+      tree,
+      path,
+      scoped.map(game => ({ id: game.id, arrivals: openingRoute(tree, game, positionKeys.get(game.id) ?? new Map()) })),
+    )
+    const row = (key: string, name: string, ids: string[], rest: Partial<EloRow> = {}): EloRow => {
+      const games = ids.map(id => byId.get(id)).filter(game => game !== undefined)
+      return { key, name, full: name, stats: computeStats(games), tally: eloTally(games, changes), ...rest }
     }
-  }
+    const colorOf = (chain: OpeningNode[]) => chain.find(node => node.opening.color !== 'any')?.opening.color
 
-  /** Every position each game passed through, so switching variations is instant. */
-  const positionKeys = useMemo(() => positionKeyMap(games ?? []), [games])
-
-  /** Only offer controls the user has actually played. */
-  const availableControls = useMemo(() => timeControlsIn(games ?? []), [games])
-
-  const tree = useMemo(() => buildOpeningTree(openings), [openings])
-  const allNodes = useMemo(() => flattenTree(tree), [tree])
-  const unclassifiedView = opening === UNCLASSIFIED_OPENING
-  const path = useMemo(
-    () =>
-      opening === ALL_OPENINGS || opening === UNCLASSIFIED_OPENING
-        ? []
-        : findPath(tree, opening),
-    [tree, opening],
-  )
-  const current = path.length > 0 ? path[path.length - 1] : null
-  /** A tag picked in the Opening row: the lines carrying it, each a row of the breakdown. */
-  const tagged = useMemo(() => {
-    // with no line picked, the breakdown is one row per line carrying a picked tag
-    if (filters.openingTags.length === 0 || opening !== ALL_OPENINGS) return null
-    return {
-      label: filters.openingTags.map(id => studyTagName(id, openingTags)).join(', '),
-      nodes: openingTagNodes(tree, filters.openingTags),
+    const result = rows.map(({ chain, gameIds }) => {
+      const { opening } = chain[chain.length - 1]
+      return row(opening.id, opening.name, gameIds, {
+        full: chain.map(node => node.opening.name).join(' › '),
+        color: colorOf(chain),
+        onSelect: () => patch({ opening: opening.id, arrival: null }),
+      })
+    })
+    const current = path.at(-1)
+    if (current) {
+      // what stopped at the picked line, and what is under it too seldom to stand on its own
+      const own = [...leftover, ...few]
+      if (own.length > 0) result.push(row('own', current.opening.name, own, { color: colorOf(path) }))
+    } else {
+      if (leftover.length > 0) {
+        result.push(
+          row('none', 'Not in a saved opening', leftover, {
+            onSelect: () => patch({ opening: UNCLASSIFIED_OPENING, arrival: null }),
+          }),
+        )
+      }
+      if (few.length > 0) result.push(row('few', `Lines under ${MIN_ROW_GAMES} games each`, few))
     }
-  }, [opening, filters.openingTags, openingTags, tree])
-  const parent = path.length > 1 ? path[path.length - 2] : null
+    return result.filter(entry => entry.tally.counted > 0).sort((a, b) => b.tally.net - a.tally.net)
+  }, [scoped, tree, path, positionKeys, changes, patch])
+}
 
-  /**
-   * Every game passing the filters and the selected variation. `scopeGames` is shared
-   * with the game view, so walking from a game back to this list cannot drift.
-   */
-  const scoped = useMemo(
-    () => scopeGames(games ?? [], tree, positionKeys, filters),
-    [games, tree, positionKeys, filters],
+/** The presses that get to one site and one class, when the slice spans several. */
+function PoolChoice({ slice: { scoped, patch, bar } }: { slice: Slice }) {
+  const sources = [...new Set(scoped.map(game => game.source))]
+  const present = new Set(scoped.map(game => game.timeClass))
+  const classes = controlsByClass(bar.availableControls).filter(group => present.has(group.timeClass))
+  return (
+    <Notice
+      action={
+        sources.length > 1
+          ? sources.map(source => (
+              <Chip key={source} active={false} onClick={() => patch({ source })}>
+                {SOURCE_LABEL[source]}
+              </Chip>
+            ))
+          : classes.map(group => (
+              <Chip
+                key={group.timeClass}
+                active={false}
+                onClick={() => patch({ timeControls: group.controls.map(control => control.key) })}
+              >
+                <span className="first-letter:uppercase">{group.timeClass}</span>
+              </Chip>
+            ))
+      }
+    >
+      Ratings only add up inside one site and one time control. Narrow to see what each opening won or lost.
+    </Notice>
   )
-  /** The Arrival chips' counts — null, and the row hidden, until a line is picked. */
-  const arrivals = useMemo(
-    () => arrivalCounts(games ?? [], tree, positionKeys, filters),
-    [games, tree, positionKeys, filters],
+}
+
+/** What the rating sum left out, and what would fix it. */
+function MissingChanges({ slice: { scoped, changes } }: { slice: Slice }) {
+  const pool = ratingPool(scoped)
+  const { games, counted } = eloTally(scoped, changes)
+  if (!pool || games === counted) return null
+  const missing = `${games - counted} game${games - counted === 1 ? '' : 's'}`
+  return (
+    <Notice>
+      {pool.source === 'lichess'
+        ? `${missing} synced before rating changes were kept, so they are left out of the rating figures.`
+        : pool.source === 'upload'
+          ? `${missing} with no rating change entered. Set it on the game.`
+          : `${missing} with no earlier game to measure from, so left out of the rating figures.`}
+    </Notice>
   )
+}
 
-
-  /** The game view, carrying the filters so its Back link restores this exact slice. */
-  const search = useMemo(() => writeFilters(filters), [filters])
-
-  const hrefFor = useCallback(
-    (game: GameRecord) => withFrom(`/games/${game.id}${search}`, '/dashboard'),
-    [search],
-  )
-
-  /** Every game's rating change, over all the games: a derived one needs its predecessor. */
-  const changes = useMemo(() => ratingChanges(games ?? []), [games])
-  /** The one site and class the slice covers, which is when its rating adds up. */
+function Overview({ userId, slice, onOpenings }: { userId: string; slice: Slice; onOpenings: () => void }) {
+  const { scoped, filters, search, changes, routeOf } = slice
+  const { overall, white, black } = useMemo(() => computeSplit(scoped), [scoped])
   const pool = useMemo(() => ratingPool(scoped), [scoped])
-  const eloTotal = useMemo(
-    () => (pool ? eloTally(scoped, changes) : null),
-    [pool, scoped, changes],
+  const elo = useEloRows(slice)
+  // the lines worth knowing about are at the two ends
+  const shown = elo.length > 6 ? [...elo.slice(0, 3), ...elo.slice(-3)] : elo
+  const widest = Math.max(1, ...shown.map(row => Math.abs(row.tally.net)))
+
+  const [history, setHistory] = useState<RatingHistory>({})
+  useEffect(() => {
+    // the chart says nothing is recorded where this fails, and the rest of the page stands
+    getRatingHistory(userId).then(setHistory, () => {})
+  }, [userId, slice.games])
+
+  return (
+    <>
+      <div className="grid gap-4 min-[1100px]:grid-cols-2">
+        <Panel title="Results" flush>
+          <div className="px-4 nav:px-5 pb-4 -mt-px bg-surface">
+            <div className="flex items-baseline gap-2.5 mb-3.5">
+              <span className="text-2xl font-semibold text-ink">{overall.score}%</span>
+              <span className="text-sm text-ink-3">
+                score over {overall.total} game{overall.total === 1 ? '' : 's'}
+              </span>
+            </div>
+            <ResultBar large wins={overall.wins} draws={overall.draws} losses={overall.losses} />
+            <div className="flex gap-5 mt-3 text-sm">
+              <span>
+                <span className="font-semibold text-win">{overall.wins}</span> won
+              </span>
+              <span>
+                <span className="font-semibold text-ink">{overall.draws}</span> drawn
+              </span>
+              <span>
+                <span className="font-semibold text-loss">{overall.losses}</span> lost
+              </span>
+            </div>
+          </div>
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Side</th>
+                <th className="r">Games</th>
+                <th className="r">Won</th>
+                <th className="r">Drawn</th>
+                <th className="r">Lost</th>
+                <th className="hide-m w-[17%]" aria-label="Results" />
+                <th className="r">Score</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(
+                [
+                  ['white', 'White', white],
+                  ['black', 'Black', black],
+                ] as const
+              ).map(([color, label, stats]) => (
+                <tr key={color}>
+                  <th scope="row">
+                    <ColorDot color={color} size="w-[11px] h-[11px]" className="mr-2 -mt-px" />
+                    <span className="max-nav:hidden">As </span>
+                    {label}
+                  </th>
+                  <td className="r">{stats.total}</td>
+                  <td className="r text-win">{stats.wins}</td>
+                  <td className="r">{stats.draws}</td>
+                  <td className="r text-loss">{stats.losses}</td>
+                  <td className="hide-m">
+                    <ResultBar wins={stats.wins} draws={stats.draws} losses={stats.losses} />
+                  </td>
+                  <td className="r font-semibold text-ink">{stats.total > 0 && `${stats.score}%`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+        <RatingPanel
+          history={history}
+          from={sinceTimestamp(filters.since)}
+          source={filters.source}
+          timeClass={pool?.timeClass}
+        />
+      </div>
+
+      <div className="grid gap-4 min-[1100px]:grid-cols-2">
+        <Panel
+          flush
+          title="Rating won and lost by opening"
+          actions={
+            <button type="button" onClick={onOpenings} className={LINK}>
+              All openings
+            </button>
+          }
+        >
+          {!pool ? (
+            <div className="p-5">
+              <PoolChoice slice={slice} />
+            </div>
+          ) : shown.length === 0 ? (
+            <p className="p-5 text-sm text-ink-3">None of these games carries a rating change.</p>
+          ) : (
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th className="w-[44%]">Opening</th>
+                  <th className="r">Games</th>
+                  <th className="r">Net</th>
+                  <th className="w-[28%]" aria-label="Net rating" />
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map(row => (
+                  <tr key={row.key}>
+                    <th scope="row" title={row.full}>
+                      {row.color && <ColorDot color={row.color} size="w-[11px] h-[11px]" className="mr-2 -mt-px" />}
+                      {row.onSelect ? (
+                        <button type="button" onClick={row.onSelect} className="text-left hover:underline">
+                          {row.name}
+                        </button>
+                      ) : (
+                        row.name
+                      )}
+                    </th>
+                    <td className="r">{row.tally.counted}</td>
+                    <td className="r">
+                      <Delta value={Math.round(row.tally.net * 100) / 100} />
+                    </td>
+                    <td>
+                      <DivergingBar share={row.tally.net / widest} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+        <MistakeSummary games={scoped} search={search} />
+      </div>
+
+      <Panel
+        flush
+        title="Recent games"
+        actions={
+          <Link href={`/games${search}`} className={LINK}>
+            All {scoped.length} games
+          </Link>
+        }
+      >
+        <GameTable
+          userId={userId}
+          games={scoped.slice(0, 5)}
+          routeOf={routeOf}
+          changes={changes}
+          hrefFor={game => withFrom(`/games/${game.id}${search}`, '/dashboard')}
+        />
+      </Panel>
+    </>
   )
+}
 
-  const split = useMemo(() => computeSplit(scoped), [scoped])
-  const clock = useMemo(() => computeClockStats(scoped), [scoped])
-  const phases = useMemo(() => computePhases(scoped), [scoped])
-  const decided = useMemo(() => decidedByPhase(scoped), [scoped])
+function MistakeSummary({ games, search }: { games: GameRecord[]; search: string }) {
+  const rows = useMemo(() => mistakeRows(games), [games])
+  const kinds = useMemo(() => verdictTally(games).byVerdict.slice(0, 5), [games])
+  const analysed = games.some(game => game.analysis)
 
-  /** How each visible game got where it got, computed only for the rendered slice. */
-  const routesByGame = useMemo(() => {
-    const map = new Map<string, RouteStep[]>()
-    for (const game of scoped.slice(0, limit)) {
-      const steps = routeSteps(openingRoute(tree, game, positionKeys.get(game.id) ?? new Map()))
-      if (steps.length > 0) map.set(game.id, steps)
-    }
-    return map
-  }, [scoped, limit, tree, positionKeys])
+  const worst = [...countBy(rows, row => row.phase ?? '')].sort((a, b) => b[1] - a[1])[0]
+  const phase = worst && worst[1] * 2 > rows.length ? gamePhases().find(entry => entry.label === worst[0]) : null
 
-  const { then } = filters
-  /** Where the slice's games went from the position picked, saved or not. */
+  return (
+    <Panel
+      title={
+        rows.length > 0 ? `Where your ${rows.length} mistake${rows.length === 1 ? ' comes' : 's come'} from` : 'Your mistakes'
+      }
+      actions={
+        <Link href={`/mistakes${search}`} className={LINK}>
+          All mistakes
+        </Link>
+      }
+    >
+      {rows.length === 0 ? (
+        <p className="text-sm text-ink-3">
+          {analysed ? 'Nothing marked in these games.' : 'None of these games are analysed yet. Analyse one from the list below.'}
+        </p>
+      ) : (
+        <>
+          {phase && (
+            <Notice>
+              {worst[1]} of them come from{' '}
+              <span className="font-semibold text-ink">{phaseRange(phase, true).toLowerCase()}</span>, more than all other
+              phases together.
+            </Notice>
+          )}
+          {kinds.length === 0 ? (
+            <p className="text-sm text-ink-3">None of them have been read for their kind yet.</p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {kinds.map(row => (
+                <div key={row.kind}>
+                  <div className="flex justify-between text-sm mb-[5px] text-ink">
+                    <span className="first-letter:uppercase">{VERDICT_LABEL[row.kind]}</span>
+                    <span className="font-semibold">{row.count}</span>
+                  </div>
+                  <Meter share={row.count / kinds[0].count} tone="mistake" />
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </Panel>
+  )
+}
+
+function Highlight({ label, row, figure, note }: { label: string; row: EloRow; figure: React.ReactNode; note: React.ReactNode }) {
+  return (
+    <section className="bg-surface border border-line rounded-card p-5 min-w-0">
+      <div className="text-sm text-ink-3">{label}</div>
+      <div className="my-0.5 text-lg font-semibold text-ink break-words" title={row.full}>
+        {row.name} {figure}
+      </div>
+      <div className="text-sm">{note}</div>
+    </section>
+  )
+}
+
+const side = (color?: OpeningColor) => (color === 'white' ? ' as White' : color === 'black' ? ' as Black' : '')
+
+function ByOpening({ slice }: { slice: Slice }) {
+  const { scoped, tree, path, positionKeys, changes, patch, filters, openingTags } = slice
+  const { opening, then } = filters
+  const pool = useMemo(() => ratingPool(scoped), [scoped])
+  const elo = useEloRows(slice).filter(row => row.key !== 'few' && row.key !== 'none')
+  const current = path.at(-1) ?? null
+  const parent = path.at(-2) ?? null
+  const unclassified = opening === UNCLASSIFIED_OPENING
+
+  /** With no line picked, a picked tag makes one row per line carrying it. */
+  const tagged = useMemo(
+    () =>
+      filters.openingTags.length > 0 && opening === ALL_OPENINGS ? openingTagNodes(tree, filters.openingTags) : null,
+    [filters.openingTags, opening, tree],
+  )
+  /** Where the games went from the position picked, saved or not. */
   const branches = useMemo(
     () =>
-      current || unclassifiedView
+      current || unclassified
         ? branchesFrom(tree, current, then, scoped, game => positionKeys.get(game.id) ?? new Map())
         : null,
-    [tree, current, unclassifiedView, then, scoped, positionKeys],
+    [tree, current, unclassified, then, scoped, positionKeys],
   )
 
-  /**
-   * One row per saved sub-variation, then the saved lines games transposed into, then one
-   * per move that left them all, theirs or yours. Pressing a move keeps the opening and
-   * adds the move, so the games can be walked to the end without saving a line.
-   */
-  const breakdown = useMemo(() => {
-    const row = (games: GameRecord[]) => ({
+  const rows = useMemo(() => {
+    const figures = (games: GameRecord[]) => ({
       stats: computeStats(games),
       decidedAt: averageDecidingMove(games),
+      tally: eloTally(games, changes),
     })
+    const matching = (games: GameRecord[], node: OpeningNode) =>
+      games.filter(game => gameMatchesNode(game, positionKeys.get(game.id) ?? new Map(), node))
 
-    const children = tagged
-      ? tagged.nodes
-      : unclassifiedView || then.length > 0
-        ? []
-        : current
-          ? current.children
-          : tree
-    const claimed = new Set<string>()
-    const rows: VariationRow[] = children.map(node => {
-      const matching = scoped.filter(game =>
-        gameMatchesNode(game, positionKeys.get(game.id) ?? new Map(), node),
-      )
-      for (const game of matching) claimed.add(game.id)
-
+    function lineRow(node: OpeningNode, games: GameRecord[], above: OpeningNode | null): OpeningRow {
+      const from = above?.opening.moves.length ?? 0
+      const under = node.children
+        .map(child => ({ child, games: matching(games, child) }))
+        .filter(entry => entry.games.length > 0)
+        .sort((a, b) => b.games.length - a.games.length)
       return {
         key: node.opening.id,
-        // a tag's lines sit in different places, so each is named by its whole path
-        name: tagged
-          ? findPath(tree, node.opening.id).map(entry => entry.opening.name).join(' › ')
-          : openingLabel(node.opening),
-        note: formatMoves(node.opening.moves),
-        ...row(matching),
+        name: node.opening.name,
+        color: above && above.opening.color === node.opening.color ? undefined : node.opening.color,
+        note: formatMoves(node.opening.moves.slice(from), from),
+        ...figures(games),
+        children: under.length > 0 ? () => under.map(entry => lineRow(entry.child, entry.games, node)) : undefined,
         onSelect: () => patch({ opening: node.opening.id }),
       }
-    })
-    rows.sort((a, b) => b.stats.total - a.stats.total)
+    }
+
+    const nodes = tagged ?? (unclassified || then.length > 0 ? [] : current ? current.children : tree)
+    const claimed = new Set<string>()
+    const result: OpeningRow[] = []
+    for (const node of nodes) {
+      const games = matching(scoped, node)
+      if (games.length === 0) continue
+      for (const game of games) claimed.add(game.id)
+      const row = lineRow(node, games, tagged ? null : current)
+      // a tag's lines sit in different places, so each is named by its whole path
+      if (tagged) row.name = findPath(tree, node.opening.id).map(entry => entry.opening.name).join(' › ')
+      result.push(row)
+    }
+    result.sort((a, b) => b.stats.total - a.stats.total)
 
     if (!branches) {
       const rest = scoped.filter(game => !claimed.has(game.id))
       if (rest.length > 0) {
-        rows.push({
+        result.push({
           key: 'unclassified',
           name: 'Not in a saved opening',
-          ...row(rest),
+          ...figures(rest),
           onSelect: () => patch({ opening: UNCLASSIFIED_OPENING }),
         })
       }
-      return rows
+      return result
     }
 
     const under = new Set(current ? subtreeOpenings(current).map(line => line.id) : [])
     const ply = (current?.opening.ply ?? 0) + then.length
-
     for (const { node, games } of branches.lines) {
-      rows.push({
+      result.push({
         key: `to:${node.opening.id}`,
         name: lineNameFrom(tree, path, node),
         note: formatMoves(node.opening.moves),
-        ...row(games),
+        ...figures(games),
         onSelect: () =>
-          patch({
-            opening: node.opening.id,
-            arrival: under.has(node.opening.id) ? null : 'transposed',
-          }),
+          patch({ opening: node.opening.id, arrival: under.has(node.opening.id) ? null : 'transposed' }),
       })
     }
-
     for (const { moves, instead, games, unsaved, onward } of branches.moves) {
-      rows.push({
+      result.push({
         key: `move:${moves.join(' ')}`,
         // games that went on into a saved line are in its row above, so this is what is left
         name: onward > 0 ? `Other lines with ${formatMoves(moves, ply)}` : formatMoves(moves, ply),
@@ -323,364 +558,91 @@ function DashboardBody({ userId }: { userId: string }) {
             onward > 0 && `${onward} more went on into a saved line above`,
           ]
             .filter(Boolean)
-            .join(' · ') || undefined,
-        ...row(games),
+            .join('. ') || undefined,
+        ...figures(games),
         onSelect: () => patch({ then: [...then, ...moves] }),
       })
     }
-
     if (branches.ended.length > 0) {
-      rows.push({ key: 'ended', name: 'Ended before another branch', ...row(branches.ended) })
+      result.push({ key: 'ended', name: 'Ended before another branch', ...figures(branches.ended) })
     }
-
-    return rows
-  }, [scoped, current, tree, positionKeys, patch, unclassifiedView, then, branches, path, tagged])
-
-  /**
-   * Each game at the most specific line under the selection that still holds five of
-   * them — deep where you play a line often, folded into its parent where you do not —
-   * placed by the line it ended in rather than the move order it took.
-   */
-  const eloRows = useMemo<EloRow[]>(() => {
-    if (!pool) return []
-
-    const byId = new Map(scoped.map(game => [game.id, game]))
-    const { rows, leftover, few } = groupBySubvariation(
-      tree,
-      path,
-      scoped.map(game => ({
-        id: game.id,
-        arrivals: openingRoute(tree, game, positionKeys.get(game.id) ?? new Map()),
-      })),
-    )
-    const gamesOf = (ids: string[]) => ids.map(id => byId.get(id)).filter(game => game !== undefined)
-
-    const result: EloRow[] = rows.map(row => {
-      const node = row.chain[row.chain.length - 1]
-      return {
-        key: node.opening.id,
-        lead: row.chain.slice(0, path.length).map(entry => entry.opening.name),
-        names: row.chain.slice(path.length).map(entry => entry.opening.name),
-        color: row.chain.find(entry => entry.opening.color !== 'any')?.opening.color,
-        transposed: row.transposed,
-        moves: formatMoves(node.opening.moves),
-        tally: eloTally(gamesOf(row.gameIds), changes),
-        onSelect: () => patch({ opening: node.opening.id, arrival: null }),
-      }
-    })
-
-    const color = path.find(entry => entry.opening.color !== 'any')?.opening.color
-    if (current) {
-      // what stopped at the picked line, and what is under it too seldom to stand: the line itself
-      const own = [...leftover, ...few]
-      if (own.length > 0) {
-        result.push({
-          key: 'none',
-          lead: path.slice(0, -1).map(entry => entry.opening.name),
-          names: [current.opening.name],
-          color,
-          transposed: 0,
-          moves: formatMoves(current.opening.moves),
-          tally: eloTally(gamesOf(own), changes),
-        })
-      }
-    } else {
-      if (leftover.length > 0) {
-        result.push({
-          key: 'none',
-          lead: [],
-          names: ['Not in a saved opening'],
-          transposed: 0,
-          tally: eloTally(gamesOf(leftover), changes),
-          onSelect: () => patch({ opening: UNCLASSIFIED_OPENING, arrival: null }),
-        })
-      }
-      if (few.length > 0) {
-        result.push({
-          key: 'few',
-          lead: [],
-          names: [`Lines under ${MIN_ROW_GAMES} games each`],
-          transposed: 0,
-          tally: eloTally(gamesOf(few), changes),
-        })
-      }
-    }
-
-    return result.sort((a, b) => a.tally.net - b.tally.net || b.tally.counted - a.tally.counted)
-  }, [pool, scoped, tree, positionKeys, changes, patch, path, current])
-
-  /** What the sum could not count, said once, with what would fix it. */
-  const eloNote = useMemo(() => {
-    if (!pool || !eloTotal) return null
-    const missing = eloTotal.games - eloTotal.counted
-    if (missing === 0) return null
-    const games = `${missing} game${missing === 1 ? '' : 's'}`
-    if (pool.source === 'lichess') return `${games} synced before the change was kept — sync Lichess again to count them`
-    if (pool.source === 'upload') return `${games} with no rating change entered — set it on the game`
-    return `${games} with no earlier game in the pool to measure from`
-  }, [pool, eloTotal])
-
-  /** The presses that get to one pool, when the slice spans several. */
-  const poolChoices = useMemo(() => {
-    const sources = [...new Set(scoped.map(game => game.source))]
-    const sites: PoolChoice[] = sources.map(source => ({
-      key: source,
-      label: SOURCE_LABEL[source],
-      onPick: () => patch({ source }),
-    }))
-    const present = new Set(scoped.map(game => game.timeClass))
-    const classes: PoolChoice[] = controlsByClass(availableControls)
-      .filter(group => present.has(group.timeClass))
-      .map(group => ({
-        key: group.timeClass,
-        label: group.timeClass,
-        onPick: () => patch({ timeControls: group.controls.map(control => control.key) }),
-      }))
-    return { sites, classes }
-  }, [scoped, availableControls, patch])
-
-  if (loadError) {
-    return (
-      <LoadError
-        message={loadError}
-        onRetry={() => {
-          setLoadError(null)
-          load()
-        }}
-      />
-    )
-  }
-
-  if (games === null) {
-    return (
-      <div className="py-16 flex justify-center">
-        <Spinner size="w-6 h-6" />
-      </div>
-    )
-  }
-
-  /**
-   * Sync sits at the top of the dashboard, folded, because this is the page you are on
-   * when you notice games are missing. It opens itself when there are none at all — then
-   * it is the only thing on the page worth doing.
-   */
-  const sync = profile && (
-    <SyncPanel
-      userId={userId}
-      profile={profile}
-      games={games}
-      startFolded={games.length > 0}
-      onSynced={() => load()}
-    />
-  )
-
-  if (games.length === 0) {
-    return (
-      <>
-        {sync}
-        <p className="py-12 text-center text-zinc-500">No games stored yet.</p>
-      </>
-    )
-  }
+    return result
+  }, [scoped, tree, path, current, positionKeys, changes, patch, unclassified, then, branches, tagged])
 
   const ply = current?.opening.ply ?? 0
-  const picked = current ? openingLabel(current.opening) : 'Not in a saved opening'
+  const picked = current?.opening.name ?? 'Not in a saved opening'
   const above = branchAbove(current, then, sideOf(scoped))
   const up =
     then.length > 0
-      ? {
-          label: above.length > 0 ? formatMoves(above, ply) : picked,
-          onSelect: () => patch({ then: above }),
-        }
+      ? { label: above.length > 0 ? formatMoves(above, ply) : picked, onSelect: () => patch({ then: above }) }
       : branches
         ? {
-            label: parent ? openingLabel(parent.opening) : 'All games',
-            onSelect: () => patch({ opening: parent ? parent.opening.id : ALL_OPENINGS }),
+            label: parent?.opening.name ?? 'all openings',
+            onSelect: () => patch({ opening: parent?.opening.id ?? ALL_OPENINGS }),
           }
         : undefined
+  const title =
+    then.length > 0
+      ? `${picked}, ${formatMoves(then, ply)}`
+      : tagged
+        ? `Tagged ${filters.openingTags.map(id => studyTagName(id, openingTags)).join(', ')}`
+        : current
+          ? `Out of ${picked}`
+          : unclassified
+            ? picked
+            : 'Openings you reached'
+
+  const best = elo[0]?.tally.net > 0 ? elo[0] : null
+  const worst = (elo.at(-1)?.tally.net ?? 0) < 0 ? elo.at(-1) : null
+  const perfect = elo.filter(row => row.stats.score === 100).sort((a, b) => b.stats.total - a.stats.total)[0]
+  const summary = (row: EloRow) => `${row.stats.total} games${side(row.color)}, ${row.stats.score}% score`
 
   return (
     <>
-      {sync}
-
-      <FilterPanel
-        filters={filters}
-        setFilters={setFilters}
-        patch={patch}
-        games={games ?? []}
-        scoped={scoped}
-        allNodes={allNodes}
-        openings={openings}
-        openingTags={openingTags}
-        availableControls={availableControls}
-        path={path}
-        refresh={refresh}
-        refreshing={refreshing}
-        arrivals={arrivals}
-      />
-
-      <Panel
-        id="results"
-        title="Results"
-        meta={
-          eloTotal && eloTotal.counted > 0 ? (
-            <span className="tabular-nums">
-              {split.overall.score}% ·{' '}
-              <span
-                className={
-                  eloTotal.net > 0
-                    ? 'text-emerald-400'
-                    : eloTotal.net < 0
-                      ? 'text-red-400'
-                      : 'text-zinc-400'
-                }
-              >
-                {formatDelta(eloTotal.net)} Elo
-              </span>
-            </span>
-          ) : (
-            `${split.overall.score}%`
-          )
-        }
-        actions={
-          /*
-            The slice travels with the link: "what went wrong in these games" is the same
-            question asked of the same set. It was a full-width card of its own between the
-            filters and the figures, which is a lot of page for one link.
-          */
-          <span className="flex items-center gap-2">
-            <Link href={`/mistakes${search}`} className={BUTTON_OUTLINE}>
-              What went wrong
-            </Link>
-            {/* Learn opens on these filters and waits for Apply, so the moves rows can be added first */}
-            <Link href={`/learn${search}`} className={BUTTON_OUTLINE}>
-              Practise in Learn
-            </Link>
-          </span>
-        }
-      >
-        <div className="grid gap-3 md:grid-cols-3">
-          <StatBlockCard label="Overall" stats={split.overall} />
-          <StatBlockCard label={COLOR_LABEL.white} stats={split.white} />
-          <StatBlockCard label={COLOR_LABEL.black} stats={split.black} />
-        </div>
-      </Panel>
-
-      <EloPanel
-        pool={pool ? `${SOURCE_LABEL[pool.source]} ${pool.timeClass}` : null}
-        total={eloTotal}
-        rows={eloRows}
-        note={eloNote}
-        sites={poolChoices.sites}
-        classes={poolChoices.classes}
-      />
-
-      {(breakdown.length > 0 || up) && (
-        <VariationTable
-          title={
-            then.length > 0
-              ? `${picked} · ${formatMoves(then, ply)}`
-              : tagged
-                ? `Tag: ${tagged.label}`
-                : current
-                ? `Out of ${picked}`
-                : unclassifiedView
-                  ? picked
-                  : 'By opening'
-          }
-          caption={breakdown.length === 0 ? 'No games here under these filters.' : undefined}
-          rows={breakdown}
-          up={up}
-        />
-      )}
-
-
-      <RatingPanel
-        history={history}
-        from={sinceTimestamp(filters.since)}
-        source={filters.source}
-      />
-
-      <ClockPanel stats={clock} totalGames={scoped.length} />
-
-      <ShapePanel
-        games={scoped}
-        active={shape}
-        onPick={value => patch({ shape: value })}
-      />
-
-      <ThinkPanel
-        phases={phases}
-        decided={decided}
-        totalGames={scoped.length}
-        endedIn={endedIn}
-        decidedIn={decidedIn}
-        onPickEnded={label => patch({ endedIn: endedIn === label ? null : label })}
-        onPickDecided={label => patch({ decidedIn: cycleDecider(decidedIn, label) })}
-      />
-
-      <Panel
-        id="games"
-        title="Games"
-        meta={`${scoped.length}`}
-        actions={
-          queueSize > 0 ? (
-            <span className="flex items-center gap-2 text-xs text-zinc-500">
-              <Spinner size="w-3 h-3" />
-              analysing {queueSize} game{queueSize === 1 ? '' : 's'}
-              <button
-                onClick={stopAll}
-                title="Empty the queue and stop the game being analysed"
-                className="text-zinc-400 hover:text-zinc-100 transition-colors"
-              >
-                Stop all
-              </button>
-            </span>
-          ) : undefined
-        }
-      >
-        {scoped.length === 0 ? (
-          <div className="py-12 text-center text-zinc-500">No games match these filters.</div>
-        ) : (
-          <>
-            <div className="flex flex-col divide-y divide-zinc-800 border border-zinc-800 rounded-xl overflow-hidden">
-              {scoped.slice(0, limit).map(game => (
-                <GameRow
-                  key={game.id}
-                  userId={userId}
-                  game={game}
-                  route={routesByGame.get(game.id) ?? []}
-                  change={changes.get(game.id)}
-                  href={hrefFor(game)}
+      {!pool ? (
+        <PoolChoice slice={slice} />
+      ) : (
+        <>
+          {(best || worst || perfect) && (
+            <div className="grid gap-4 nav:grid-cols-3">
+              {best && (
+                <Highlight label="Best for your rating" row={best} figure={<Delta value={Math.round(best.tally.net)} />} note={summary(best)} />
+              )}
+              {worst && (
+                <Highlight label="Worst for your rating" row={worst} figure={<Delta value={Math.round(worst.tally.net)} />} note={summary(worst)} />
+              )}
+              {perfect && (
+                <Highlight
+                  label="Perfect so far"
+                  row={perfect}
+                  figure={
+                    <span className="text-win">
+                      {perfect.stats.wins} of {perfect.stats.total}
+                    </span>
+                  }
+                  note={
+                    <>
+                      {perfect.color === 'any' || !perfect.color ? '' : `All${side(perfect.color)}, `}
+                      <Delta value={Math.round(perfect.tally.net)} /> rating
+                    </>
+                  }
                 />
-              ))}
+              )}
             </div>
-            {scoped.length > limit && (
-              <button
-                onClick={() => setLimit(prev => prev + PAGE_SIZE)}
-                className="self-center text-sm text-zinc-400 hover:text-zinc-200 transition-colors"
-              >
-                Show more ({scoped.length - limit} left)
-              </button>
-            )}
-          </>
-        )}
-      </Panel>
+          )}
+          <MissingChanges slice={slice} />
+        </>
+      )}
+      <OpeningTable title={title} rows={rows} up={up} rated={pool !== null} />
     </>
   )
 }
 
 export default function DashboardPage() {
   return (
-    <PageShell title="Dashboard" wide>
+    <PageShell title="Dashboard" header={false}>
       {user => (
-        <Suspense
-          fallback={
-            <div className="py-16 flex justify-center">
-              <Spinner size="w-6 h-6" />
-            </div>
-          }
-        >
+        <Suspense fallback={<Skeleton rows={6} />}>
           <DashboardBody userId={user.uid} />
         </Suspense>
       )}

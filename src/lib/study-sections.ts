@@ -188,23 +188,6 @@ export const SECTION_KIND_LABEL: Record<StudySectionKind, string> = Object.fromE
 ) as Record<StudySectionKind, string>
 
 /**
- * A kind's colour, drawn from families the analysis has not already spent: red is a
- * blunder, amber a mistake, violet the engine, sky a review, emerald a move that held.
- */
-export const SECTION_KIND_BADGE: Record<StudySectionKind, string> = {
-  prose: 'bg-zinc-500/15 text-zinc-300 border-zinc-500/30',
-  text: 'bg-zinc-500/15 text-zinc-300 border-zinc-500/30',
-  boards: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
-  openings: 'bg-teal-500/15 text-teal-300 border-teal-500/30',
-  results: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  patterns: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30',
-  studies: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
-  exercises: 'bg-lime-500/15 text-lime-300 border-lime-500/30',
-  models: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
-  links: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-}
-
-/**
  * A kind off a stored document or a query string, or null.
  *
  * Checked against the list rather than cast, the rule every stored shape here follows: a

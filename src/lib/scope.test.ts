@@ -179,7 +179,7 @@ describe('the moves after a line', () => {
   })
 
   it('numbers moves from where they were played', () => {
-    expect(formatMoves(['Nc6', 'Nf3'], 7)).toBe('4… Nc6 5. Nf3')
+    expect(formatMoves(['Nc6', 'Nf3'], 7)).toBe('4...Nc6 5.Nf3')
   })
 })
 

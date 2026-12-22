@@ -5,18 +5,14 @@
  * move and a whole sheet of exercises. The hue would otherwise be the thing to drift,
  * and a mark meaning two shades of the same thing is a mark you have to stop and read.
  *
- * Drawn rather than set as ★, the board's own lesson about glyphs: a character renders
- * differently per font and can render as nothing at all, and the filled and hollow
- * states reading apart is the entire control. Amber, which is what a mistake is written
- * in everywhere here — this marks the mistake you want back, not a status the engine or
- * a review produced.
+ * Drawn rather than set as a character, so filled and hollow read apart in every font.
  */
 export default function StarToggle({
   on,
   onToggle,
   label,
   title,
-  size = 'w-4 h-4',
+  size = 'w-[18px] h-[18px]',
 }: {
   on: boolean
   onToggle: () => void
@@ -26,7 +22,7 @@ export default function StarToggle({
   title?: string
   size?: string
 }) {
-  const said = title ?? (on ? `Starred — ${label}` : label)
+  const said = title ?? (on ? `Starred. ${label}` : label)
 
   return (
     <button
@@ -35,8 +31,8 @@ export default function StarToggle({
       title={said}
       aria-label={said}
       aria-pressed={on}
-      className={`shrink-0 flex items-center justify-center transition-colors ${
-        on ? 'text-amber-400 hover:text-amber-300' : 'text-zinc-600 hover:text-zinc-300'
+      className={`shrink-0 inline-flex items-center justify-center w-[34px] h-[34px] max-nav:w-10 max-nav:h-10 rounded-control hover:bg-raised transition-colors ${
+        on ? 'text-action' : 'text-ink-3 hover:text-ink'
       }`}
     >
       <svg viewBox="0 0 24 24" className={size} aria-hidden="true">

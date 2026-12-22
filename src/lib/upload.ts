@@ -196,7 +196,7 @@ export function parseUpload(
   const label = `Game ${index + 1}`
 
   if (moves.length === 0) {
-    return { game: null, warning: `${label}: no moves could be read — skipped.` }
+    return { game: null, warning: `${label}: no moves could be read, so it was skipped.` }
   }
 
   const headers = pgnHeaders(pgn)
@@ -244,7 +244,7 @@ export function parseUpload(
     game,
     warning:
       resolved === null
-        ? `${label}: no finished result in the PGN — stored as a draw, which only affects how it reads.`
+        ? `${label}: no finished result in the PGN. Stored as a draw, which only affects how it reads.`
         : null,
   }
 }
@@ -283,7 +283,7 @@ export function parseUploads(text: string, options: UploadOptions): UploadResult
   })
 
   if (games.length === 0 && warnings.length === 0) {
-    warnings.push('Nothing to read — paste a PGN first.')
+    warnings.push('Nothing to read. Paste a PGN first.')
   }
 
   return { games, warnings }

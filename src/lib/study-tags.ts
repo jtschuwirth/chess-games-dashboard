@@ -1,4 +1,4 @@
-import { TAG_COLORS, TAG_PILL, TAG_SWATCH, type Tag, type TagColor } from './tags'
+import { TAG_COLORS, TAG_SWATCH, type Tag, type TagColor } from './tags'
 
 /**
  * The tag vocabulary a study is filed under, which belongs to the account rather than to
@@ -38,13 +38,7 @@ export interface Tagged {
 export type StudyTag = Tag
 export type StudyTagColor = TagColor
 export const STUDY_TAG_COLORS = TAG_COLORS
-export const STUDY_TAG_PILL = TAG_PILL
 export const STUDY_TAG_SWATCH = TAG_SWATCH
-
-/** The pill classes for a stored tag, grey for one the vocabulary has never heard of. */
-export function studyTagPill(id: string, tags: StudyTag[]): string {
-  return TAG_PILL[tags.find(tag => tag.id === id)?.color ?? 'zinc']
-}
 
 /**
  * Tags in the shape they are stored and compared in: trimmed, deduplicated, lower-cased

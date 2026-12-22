@@ -1,16 +1,20 @@
 'use client'
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
-import { PlanRatings } from '@/components/PlanRatings'
+import PageShell, { LoadError, errorText } from '@/components/PageShell'
+import { PlanRatings, PlanRatingStat } from '@/components/PlanRatings'
 import PlanBrief from '@/components/PlanBrief'
 import PlanScores from '@/components/PlanScores'
 import type { DaySave } from '@/components/PlanDayCard'
 import PlanTemplateCard from '@/components/PlanTemplateCard'
 import PlanWeekCard from '@/components/PlanWeekCard'
-import BackLink from '@/components/BackLink'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import Panel from '@/components/Section'
+import { Progress, Stat, StatRow } from '@/components/ui/Figures'
+import PageHeader from '@/components/ui/PageHeader'
+import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
+import Tag from '@/components/ui/Tag'
 import { deletePlan, getGames, getOpenings, getPlans, getRatingHistory, updatePlan } from '@/lib/firestore'
 import GameRow from '@/components/GameRow'
 import { withFrom } from '@/lib/nav'
@@ -29,14 +33,17 @@ import {
   planRange,
   planWithDay,
   planWithTemplate,
+  scoreTotals,
   templateChanged,
   templateFrom,
   todayPosition,
   weekLabel,
   weekProgress,
+  weekRange,
   type TaskAt,
 } from '@/lib/plan'
-import { formatDay } from '@/lib/days'
+import { formatRange } from '@/lib/days'
+import { useCrumb } from '@/lib/use-crumb'
 import { closingRatings, mergeHistory, type RatingHistory } from '@/lib/rating-history'
 import { ghostTarget, useTaskDrag } from '@/lib/use-task-drag'
 import type { GameRecord, NewStudyPlan, OpeningLine, StudyPlan } from '@/types/chess'
@@ -52,8 +59,8 @@ function weekToOpen(plan: StudyPlan): number {
   const today = todayPosition(plan)
   if (today) return today.week
 
-  const unfinished = plan.weeks.findIndex(week => {
-    const { done, total } = weekProgress(week)
+  const unfinished = plan.weeks.findIndex((_, index) => {
+    const { done, total } = weekProgress(plan, index)
     return total === 0 || done < total
   })
   return unfinished === -1 ? Math.max(0, plan.weeks.length - 1) : unfinished
@@ -81,6 +88,9 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
   const [saving, setSaving] = useState<string | null>(null)
   /** The day just written, for the word beside its button. */
   const [savedDay, setSavedDay] = useState<string | null>(null)
+  /** The week shown at the top when today is outside the plan. */
+  const [pinned, setPinned] = useState(0)
+  const [templating, setTemplating] = useState(false)
   /** When a draft restored from this device was last edited, or null if there was none. */
   const [restored, setRestored] = useState<number | null>(null)
 
@@ -147,6 +157,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
           setRestored(null)
         }
 
+        if (found) setPinned(weekToOpen(found))
         setStored(body)
         setMissing(found === null)
         setGames(loadedGames)
@@ -231,7 +242,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
       setStored(body)
       setSavedDay(null)
     } catch (caught) {
-      setError(errorText(caught, 'Could not save this plan — your changes are still here.'))
+      setError(errorText(caught, 'Could not save this plan. Your changes are still here.'))
     } finally {
       setSaving(null)
     }
@@ -260,7 +271,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
       setStored(body)
       setSavedDay(`${week}:${day}`)
     } catch (caught) {
-      setError(errorText(caught, 'Could not save that day — your changes are still here.'))
+      setError(errorText(caught, 'Could not save that day. Your changes are still here.'))
     } finally {
       setSaving(null)
     }
@@ -285,7 +296,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
       setStored(body)
       setSavedDay('template')
     } catch (caught) {
-      setError(errorText(caught, 'Could not save the template — your changes are still here.'))
+      setError(errorText(caught, 'Could not save the template. Your changes are still here.'))
     } finally {
       setSaving(null)
     }
@@ -337,111 +348,162 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
     }
   }
 
+  const crumb = useCrumb({ href: '/plans', label: 'Plans' })
+
   if (error && plan === null && !missing) {
     return <LoadError message={error} onRetry={() => setReload(n => n + 1)} />
   }
 
   if (missing) {
     return (
-      <div className="py-16 flex flex-col items-center gap-3">
-        <p className="text-sm text-zinc-500">That plan is not there any more.</p>
-        <Link href="/plans" className="text-sm text-zinc-300 underline">
-          Back to plans
-        </Link>
-      </div>
+      <EmptyState title="This plan is gone" action={<Button href="/plans">All plans</Button>}>
+        It was deleted, or the link is wrong.
+      </EmptyState>
     )
   }
 
-  if (!plan) {
-    return (
-      <div className="py-16 flex justify-center">
-        <Spinner size="w-6 h-6" />
-      </div>
-    )
-  }
+  if (!plan) return <Skeleton rows={8} />
 
   const { done, total } = planProgress(plan)
   const today = todayPosition(plan)
-  const openWeek = weekToOpen(plan)
+  // held rather than derived, or finishing the week would swap the card under your hand
+  const shown = today?.week ?? Math.min(pinned, plan.weeks.length - 1)
+  const scores = scoreTotals(plan)
+
+  const week = (index: number, isPinned: boolean) => (
+    <PlanWeekCard
+      key={index}
+      pinned={isPinned}
+      plan={plan}
+      index={index}
+      games={games}
+      gameRow={gameRow}
+      today={today}
+      history={history}
+      drag={drag}
+      save={daySave}
+      onChange={update =>
+        save(current => ({
+          ...current,
+          weeks: current.weeks.map((entry, i) => (i === index ? update(entry) : entry)),
+        }))
+      }
+      onRemove={() =>
+        save(current => ({ ...current, weeks: current.weeks.filter((_, i) => i !== index) }))
+      }
+    />
+  )
 
   return (
-    <div className="flex flex-col gap-4">
-      <BackLink fallback={{ href: '/plans', label: 'All plans' }} />
-
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="min-w-0">
-          <h2 className="text-xl font-semibold text-zinc-100">{plan.name}</h2>
-          <p className="text-xs text-zinc-500">
-            {planRange(plan)} · {plan.weeks.length} week{plan.weeks.length === 1 ? '' : 's'}
-            {today
-              ? ` · ${weekLabel(plan.weeks[today.week], today.week)}, day ${today.day + 1} is today`
-              : ''}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-x-3 gap-y-2 flex-wrap justify-end">
-          <div className="w-32 h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-emerald-500/70 rounded-full"
-              style={{ width: total === 0 ? '0%' : `${(done / total) * 100}%` }}
-            />
-          </div>
-          <span className="text-xs font-mono text-zinc-500 tabular-nums">
-            {done}/{total}
-          </span>
-
-          {unsaved && (
-            <button
-              onClick={discard}
-              title="Throw away everything since the last save and reload the stored plan"
-              className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
-            >
-              Discard
-            </button>
-          )}
-
-          {/* always here rather than appearing with the first edit, so it is a thing you
-              know is there and reach for, and its label is the state of the plan */}
-          <Button
-            onClick={commit}
-            disabled={!unsaved || saving !== null}
-            title={
-              unsaved
-                ? 'Write every change since the last save, in one go'
-                : 'Everything here is saved'
-            }
-          >
-            {saving === 'plan' ? 'Saving…' : unsaved ? 'Save changes' : 'Saved'}
-          </Button>
-
-          <button
-            onClick={remove}
-            className="text-xs text-zinc-600 hover:text-red-400 transition-colors"
-          >
-            Delete
-          </button>
-        </div>
-      </div>
-
-      {restored !== null && unsaved && <DraftBanner at={restored} what="plan" discard />}
-
-      {error && <p className="text-xs text-red-400">{error}</p>}
-
-      <PlanBrief plan={plan} onChange={save} />
-
-      <PlanRatings
-        plan={plan}
-        history={history}
-        onPools={pools => save(current => ({ ...current, pools }))}
+    <>
+      <PageHeader
+        crumb={crumb}
+        title={plan.name}
+        sub={`${planRange(plan)}, ${plan.weeks.length} ${plan.weeks.length === 1 ? 'week' : 'weeks'}`}
+        actions={
+          <>
+            {unsaved && (
+              <Button
+                kind="quiet"
+                onClick={discard}
+                title="Drop everything since the last save and read the plan again"
+              >
+                Discard changes
+              </Button>
+            )}
+            <Button kind="default" onClick={() => setTemplating(true)}>
+              Edit template week
+            </Button>
+            <Button onClick={commit} disabled={!unsaved || (saving !== null && saving !== 'plan')} busy={saving === 'plan'}>
+              {unsaved ? 'Save changes' : 'Saved'}
+            </Button>
+          </>
+        }
       />
 
-      <PlanScores plan={plan} />
+      {restored !== null && unsaved && <DraftBanner at={restored} what="plan" discard />}
+      {error && <Notice tone="bad">{error}</Notice>}
 
-      {/*
-        Above the weeks because it is what they are made of — the thing you set up once,
-        before there is anything to tick.
-      */}
+      <StatRow>
+        <Stat value={`${done} of ${total}`} label="tasks done" />
+        {today && (
+          <Stat value={`${weekLabel(plan.weeks[today.week], today.week)}, day ${today.day + 1}`} label="today" />
+        )}
+        <PlanRatingStat plan={plan} history={history} />
+        {scores.length > 0 && (
+          <Stat
+            value={`${scores.reduce((sum, score) => sum + score.got, 0)} of ${scores.reduce((sum, score) => sum + score.of, 0)}`}
+            label={scores.length === 1 && scores[0].text ? `points on ${scores[0].text}` : 'points scored'}
+          />
+        )}
+      </StatRow>
+
+      {plan.weeks[shown] && week(shown, true)}
+
+      <Panel
+        title="All weeks"
+        flush
+        actions={
+          plan.weeks.length < MAX_PLAN_WEEKS && (
+            <Button
+              kind="default"
+              size="sm"
+              icon="plus"
+              onClick={() =>
+                save(current => ({
+                  ...current,
+                  // a new week asks for whatever the last one asks for
+                  weeks: [...current.weeks, buildWeek(templateFrom(current))],
+                }))
+              }
+            >
+              Add a week
+            </Button>
+          )
+        }
+      >
+        <div className="divide-y divide-line">
+          {plan.weeks.map((entry, index) => (
+            <Fragment key={index}>
+              {plan.sprintWeeks && index % plan.sprintWeeks === 0 && (
+                <SprintHeading plan={plan} sprint={index / plan.sprintWeeks} />
+              )}
+              {index === shown ? (
+                <div className="flex items-center gap-3 px-4 nav:px-5 py-3">
+                  <span className="w-4 shrink-0" />
+                  <span className="flex-1 min-w-0 flex items-center gap-x-3 gap-y-1 flex-wrap">
+                    <span className="font-medium text-ink">{weekLabel(entry, index)}</span>
+                    <span className="text-sm text-ink-3">{weekRange(plan, index)}</span>
+                    <Tag tone="you">Open above</Tag>
+                  </span>
+                  <Progress {...weekProgress(plan, index)} />
+                </div>
+              ) : (
+                week(index, false)
+              )}
+            </Fragment>
+          ))}
+        </div>
+      </Panel>
+
+      <div className="grid nav:grid-cols-2 gap-5 items-start">
+        <PlanBrief plan={plan} onChange={save} />
+        <PlanRatings plan={plan} history={history} onPools={pools => save(current => ({ ...current, pools }))} />
+        <PlanScores plan={plan} />
+      </div>
+
+      <ConfirmDelete
+        label="Delete plan"
+        ask={`Delete ${plan.name}?`}
+        warning="Every week, note and score in it goes too. This cannot be undone."
+        className="self-start"
+        onConfirm={remove}
+      />
+
       <PlanTemplateCard
+        open={templating}
+        onClose={() => setTemplating(false)}
+        error={error}
         plan={plan}
         unsaved={stored !== null && templateChanged(plan, stored)}
         saving={saving === 'template'}
@@ -450,69 +512,17 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
         onChange={save}
       />
 
-      <div className="flex flex-col gap-2">
-        {plan.weeks.map((week, index) => (
-          <Fragment key={index}>
-          {plan.sprintWeeks && index % plan.sprintWeeks === 0 && (
-            <SprintHeading plan={plan} sprint={index / plan.sprintWeeks} />
-          )}
-          <PlanWeekCard
-            key={index}
-            plan={plan}
-            index={index}
-            games={games}
-            gameRow={gameRow}
-            today={today}
-            history={history}
-            startOpen={index === openWeek}
-            drag={drag}
-            save={daySave}
-            onChange={update =>
-              save(current => ({
-                ...current,
-                weeks: current.weeks.map((entry, i) => (i === index ? update(entry) : entry)),
-              }))
-            }
-            onRemove={() =>
-              save(current => ({
-                ...current,
-                weeks: current.weeks.filter((_, i) => i !== index),
-              }))
-            }
-          />
-          </Fragment>
-        ))}
-      </div>
-
-      {plan.weeks.length < MAX_PLAN_WEEKS && (
-        <button
-          onClick={() =>
-            save(current => ({
-              ...current,
-              // a new week asks for whatever the last one asks for
-              weeks: [...current.weeks, buildWeek(templateFrom(current))],
-            }))
-          }
-          className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-        >
-          + Add a week
-        </button>
-      )}
-
-      {/*
-        What is in hand, following the pointer. Fixed to the viewport and `pointer-events-none`,
-        the second of which is load-bearing: the drop target is whatever is under the
-        pointer, and a label that could be hit would be the only thing ever under it.
-      */}
+      {/* what is in hand, following the pointer: `pointer-events-none` because the drop
+          target is whatever is under the pointer */}
       {drag.carrying && (
         <div
           {...ghostTarget()}
-          className="fixed top-0 left-0 z-50 pointer-events-none max-w-56 truncate rounded-lg border border-sky-500/50 bg-zinc-900/95 px-2.5 py-1 text-xs text-zinc-100 shadow-lg shadow-zinc-950/60"
+          className="fixed top-0 left-0 z-50 pointer-events-none max-w-56 truncate rounded-control border border-you bg-surface px-2.5 py-1 text-sm text-ink shadow-[0_18px_50px_#0009]"
         >
-          {drag.carrying.label.trim() || 'something to do'}
+          {drag.carrying.label.trim() || 'Something to do'}
         </div>
       )}
-    </div>
+    </>
   )
 }
 
@@ -520,8 +530,12 @@ export default function PlanPage() {
   const params = useParams<{ id: string }>()
 
   return (
-    <PageShell title="Study plan" tab="Plan" wide>
-      {user => <PlanBody key={params.id} userId={user.uid} planId={params.id} />}
+    <PageShell title="Study plan" tab="Plan" header={false}>
+      {user => (
+        <Suspense fallback={<Skeleton rows={8} />}>
+          <PlanBody key={params.id} userId={user.uid} planId={params.id} />
+        </Suspense>
+      )}
     </PageShell>
   )
 }
@@ -533,17 +547,17 @@ function SprintHeading({ plan, sprint }: { plan: StudyPlan; sprint: number }) {
   const last = Math.min(plan.weeks.length, first + size) - 1
   const { done, total } = plan.weeks
     .slice(first, last + 1)
-    .map(weekProgress)
+    .map((_, at) => weekProgress(plan, first + at))
     .reduce((sum, week) => ({ done: sum.done + week.done, total: sum.total + week.total }), { done: 0, total: 0 })
 
   return (
-    <div className={`flex items-baseline gap-3 px-1 ${sprint > 0 ? 'mt-4' : ''}`}>
-      <h3 className="text-sm font-semibold text-zinc-200">Sprint {sprint + 1}</h3>
-      <span className="text-xs text-zinc-500">
-        {formatDay(dayDate(plan, first, 0))} – {formatDay(dayDate(plan, last, 6))}
+    <div className="flex items-center gap-3 px-4 nav:px-5 py-2.5 bg-inset">
+      <h3 className="text-sm font-semibold text-ink">Sprint {sprint + 1}</h3>
+      <span className="text-sm text-ink-3">
+        {formatRange(dayDate(plan, first, 0), dayDate(plan, last, Math.max(0, plan.weeks[last].days.length - 1)))}
       </span>
-      <span className="ml-auto text-xs font-mono text-zinc-600 tabular-nums">
-        {done}/{total}
+      <span className="ml-auto text-sm text-ink-3">
+        {done} of {total}
       </span>
     </div>
   )

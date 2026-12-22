@@ -1,0 +1,133 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { errorText } from '@/components/PageShell'
+import { onAnalysed } from '@/lib/analysis-queue'
+import { timeControlsIn } from '@/lib/clocks'
+import {
+  ALL_OPENINGS,
+  UNCLASSIFIED_OPENING,
+  patchFilters,
+  readFilters,
+  writeFilters,
+  type Filters,
+} from '@/lib/dashboard-filters'
+import { getGames, getOpenings } from '@/lib/firestore'
+import { buildOpeningTree, findPath, flattenTree, openingRoute, routeSteps } from '@/lib/opening'
+import { ratingChanges } from '@/lib/rating-change'
+import { arrivalCounts, positionKeyMap, scopeGames } from '@/lib/scope'
+import { useSyncCount } from '@/lib/synced'
+import { useVocabulary } from '@/lib/use-vocabulary'
+import type { GameRecord, OpeningLine } from '@/types/chess'
+
+/**
+ * The slice of your games a page is about: the filters, kept in the address, and the games
+ * they leave. The dashboard, the games list and the mistakes page read the same query
+ * string through this, so a link between them carries the slice.
+ */
+export function useSlice(userId: string, extra: Record<string, string> = {}) {
+  const searchParams = useSearchParams()
+  const [filters, setFilters] = useState<Filters>(() => readFilters(searchParams))
+  const [games, setGames] = useState<GameRecord[] | null>(null)
+  const [openings, setOpenings] = useState<OpeningLine[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const openingTags = useVocabulary(userId, 'openings')
+  const synced = useSyncCount()
+
+  const patch = useCallback(
+    (changes: Partial<Filters>) => setFilters(previous => patchFilters(previous, changes)),
+    [],
+  )
+
+  const load = useCallback(
+    () =>
+      Promise.all([getGames(userId), getOpenings(userId)])
+        .then(([loadedGames, loadedOpenings]) => {
+          setGames(loadedGames)
+          setOpenings(loadedOpenings)
+          setError(null)
+        })
+        .catch(caught => setError(errorText(caught, 'Could not load your games from Firestore.'))),
+    [userId],
+  )
+  useEffect(() => {
+    load()
+  }, [load, synced])
+
+  // a game the queue finishes lands in the list without a reload
+  useEffect(
+    () =>
+      onAnalysed(({ gameId, analysis, annotatedPgn }) =>
+        setGames(
+          previous =>
+            previous?.map(game => (game.id === gameId ? { ...game, analysis, annotatedPgn } : game)) ?? null,
+        ),
+      ),
+    [],
+  )
+
+  const search = useMemo(() => writeFilters(filters), [filters])
+  /** The filters and whatever the page keeps beside them. */
+  const extras = new URLSearchParams(extra).toString()
+  const query = [search.replace(/^\?/, ''), extras].filter(Boolean).join('&')
+  useEffect(() => {
+    window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : ''))
+  }, [query])
+
+  const tree = useMemo(() => buildOpeningTree(openings), [openings])
+  const allNodes = useMemo(() => flattenTree(tree), [tree])
+  const positionKeys = useMemo(() => positionKeyMap(games ?? []), [games])
+  const availableControls = useMemo(() => timeControlsIn(games ?? []), [games])
+  const { opening } = filters
+  const path = useMemo(
+    () => (opening === ALL_OPENINGS || opening === UNCLASSIFIED_OPENING ? [] : findPath(tree, opening)),
+    [tree, opening],
+  )
+  const scoped = useMemo(
+    () => scopeGames(games ?? [], tree, positionKeys, filters),
+    [games, tree, positionKeys, filters],
+  )
+  const arrivals = useMemo(
+    () => arrivalCounts(games ?? [], tree, positionKeys, filters),
+    [games, tree, positionKeys, filters],
+  )
+  /** Over all the games: a derived change needs the game before it, often outside the slice. */
+  const changes = useMemo(() => ratingChanges(games ?? []), [games])
+  const routeOf = useCallback(
+    (game: GameRecord) => routeSteps(openingRoute(tree, game, positionKeys.get(game.id) ?? new Map())),
+    [tree, positionKeys],
+  )
+
+  return {
+    games,
+    setGames,
+    openings,
+    error,
+    reload: load,
+    filters,
+    patch,
+    search,
+    query,
+    tree,
+    path,
+    positionKeys,
+    scoped,
+    changes,
+    routeOf,
+    openingTags,
+    /** What the filter bar is drawn from. */
+    bar: {
+      filters,
+      setFilters,
+      patch,
+      games: games ?? [],
+      scoped,
+      allNodes,
+      openings,
+      openingTags,
+      availableControls,
+      arrivals,
+    },
+  }
+}

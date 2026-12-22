@@ -59,3 +59,20 @@ export function endingOf(game: GameRecord): Ending {
 export function isFlagged(game: GameRecord): boolean {
   return endingOf(game) === 'flagged'
 }
+
+const ENDING_WORD: Record<Ending, string | null> = {
+  checkmate: 'checkmate',
+  resignation: 'resigned',
+  flagged: 'on time',
+  abandoned: 'abandoned',
+  agreement: 'draw agreed',
+  stalemate: 'stalemate',
+  repetition: 'repetition',
+  insufficient: 'insufficient material',
+  other: null,
+}
+
+/** How the game ended, in a word, or null where the site did not say. */
+export function endingWord(game: GameRecord): string | null {
+  return ENDING_WORD[endingOf(game)]
+}

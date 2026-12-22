@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Button from '@/components/Button'
 import Modal from '@/components/Modal'
 import { DIALOG_CHOICE } from '@/components/ui'
 import { lineTokens } from '@/lib/board'
@@ -63,28 +64,28 @@ function Choices({
   return (
     <div className="flex flex-col gap-4 p-5">
       <div className="flex flex-col gap-1.5">
-        <h2 className="text-[15px] font-semibold">Add this line to the review</h2>
-        {target && <p className="text-[13px] text-zinc-400">{target}</p>}
-        <div className="flex flex-wrap gap-x-1 gap-y-1 font-mono text-sm">
+        <h2 className="text-md font-semibold text-ink">Add this line to the review</h2>
+        {target && <p className="text-sm text-ink-2">{target}</p>}
+        <div className="flex flex-wrap gap-x-1 gap-y-1 text-sm">
           {lineTokens(ply, line).map((token, at) => (
             <button
               key={at}
               type="button"
               onClick={() => setLength(at + 1)}
               title="End the line here"
-              className={`px-1 py-1 sm:py-0 rounded hover:bg-zinc-800 transition-colors ${
-                at < length ? 'text-zinc-100' : 'text-zinc-600 line-through'
+              className={`px-1 py-1 sm:py-0 rounded hover:bg-raised transition-colors ${
+                at < length ? 'text-ink' : 'text-ink-3 line-through'
               }`}
             >
               {token.prefix} {token.san}
             </button>
           ))}
         </div>
-        {line.length > 1 && !blocked && <p className="text-xs text-zinc-500">Press a move to end the line there.</p>}
+        {line.length > 1 && !blocked && <p className="text-sm text-ink-3">Press a move to end the line there.</p>}
       </div>
 
       {blocked ? (
-        <p className="text-[13px] text-zinc-400">{blocked}</p>
+        <p className="text-sm text-ink-2">{blocked}</p>
       ) : (
         <div className="flex flex-col gap-2">
           <button type="button" onClick={() => add(false)} className={DIALOG_CHOICE}>
@@ -96,13 +97,9 @@ function Choices({
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={onClose}
-        className="self-end text-[13px] text-zinc-400 hover:text-zinc-100 transition-colors"
-      >
+      <Button kind="quiet" onClick={onClose} className="self-end">
         Cancel
-      </button>
+      </Button>
     </div>
   )
 }

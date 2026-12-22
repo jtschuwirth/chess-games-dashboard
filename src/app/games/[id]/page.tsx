@@ -1,13 +1,32 @@
 'use client'
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
 import { AnalysedBoard, AnalysisSettingsButton } from '@/components/BoardAnalysis'
-import StepIcon from '@/components/StepIcon'
+import Button from '@/components/Button'
+import ColorDot from '@/components/ColorDot'
+import CurrentMovePanel from '@/components/CurrentMovePanel'
+import EvalGraph from '@/components/EvalGraph'
+import Modal from '@/components/Modal'
 import MoveList from '@/components/MoveList'
+import OpeningRoute from '@/components/OpeningRoute'
+import PageShell, { LoadError, errorText } from '@/components/PageShell'
+import PlayFromHere from '@/components/PlayFromHere'
+import ReviewEditor from '@/components/ReviewEditor'
+import Panel from '@/components/Section'
+import UploadDetails from '@/components/UploadDetails'
+import { Delta } from '@/components/ui/Figures'
+import PageHeader from '@/components/ui/PageHeader'
+import { EmptyState, Skeleton } from '@/components/ui/States'
+import Tag from '@/components/ui/Tag'
+import { isStale, opponentMoves } from '@/lib/analysis'
+import { onAnalysed } from '@/lib/analysis-queue'
+import { replayGame } from '@/lib/board'
 import { branchLine, branchSources, gameTree, type BranchSource } from '@/lib/game-tree'
+import { formatDate } from '@/lib/days'
+import { isUnnamed } from '@/lib/upload'
 import {
+  addLine,
   emptyTree,
   fenAt,
   mainPath,
@@ -21,58 +40,34 @@ import {
   type MoveTree,
   type Path,
 } from '@/lib/movetree'
-import EnginePanel from '@/components/EnginePanel'
-import EvalGraph from '@/components/EvalGraph'
-import PlayFromHere from '@/components/PlayFromHere'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
-import ReviewEditor from '@/components/ReviewEditor'
-import OpeningRoute from '@/components/OpeningRoute'
-import StatusTag from '@/components/StatusTag'
-import BackLink from '@/components/BackLink'
-import { BUTTON_OUTLINE } from '@/components/ui'
-import ColorDot from '@/components/ColorDot'
-import UploadDetails from '@/components/UploadDetails'
-import { readFrom, withFrom } from '@/lib/nav'
-import { replayGame } from '@/lib/board'
+import { backTarget, readFrom, withFrom } from '@/lib/nav'
 import {
   alignClocks,
   formatClock,
-  formatDuration,
   formatTimeControl,
   longestThinks,
   thinkPerPly,
   type LongThink,
 } from '@/lib/clocks'
-import { opponentMoves } from '@/lib/analysis'
-import { onAnalysed } from '@/lib/analysis-queue'
 import { readFilters, writeFilters } from '@/lib/dashboard-filters'
 import { getGame, getGames, getOpenings, getPatterns, getTagGroups, savePracticeGame, saveVariations } from '@/lib/firestore'
-import { formatDelta, ratingChanges } from '@/lib/rating-change'
+import { ratingChanges } from '@/lib/rating-change'
 import { buildOpeningTree, openingRoute, routeSteps } from '@/lib/opening'
 import { patternTags } from '@/lib/pattern'
 import { positionKeyMap, scopeGames } from '@/lib/scope'
 import {
-  formatEval,
   hasReview,
   isFault,
-  markColor,
   reviewedPlies,
 } from '@/lib/review'
 import { DEFAULT_TAG_GROUPS, type TagGroup } from '@/lib/tags'
-import { endingOf } from '@/lib/termination'
+import { endingWord } from '@/lib/termination'
 import { withTry } from '@/lib/practice'
-import { COLOR_LABEL, SOURCE_LABEL } from '@/types/chess'
+import { SOURCE_LABEL } from '@/types/chess'
 import type { Color, GameRecord, GameResult, GameReview, OpeningLine, PatternRecord } from '@/types/chess'
 
-const RESULT_COLOR: Record<GameResult, string> = {
-  win: 'text-emerald-400',
-  loss: 'text-red-400',
-  draw: 'text-zinc-400',
-}
+const RESULT_TITLE: Record<GameResult, string> = { win: 'Win against', loss: 'Loss to', draw: 'Draw with' }
 
-const RESULT_LABEL: Record<GameResult, string> = { win: 'Win', loss: 'Loss', draw: 'Draw' }
-
-/** How long something took, as opposed to what a clock reads. */
 interface Neighbours {
   previous: GameRecord | null
   next: GameRecord | null
@@ -83,77 +78,17 @@ interface Neighbours {
   total: number
 }
 
-/** One control in the row under the board; they share the board's width. */
-function NavButton({
-  onClick,
-  disabled,
-  title,
-  wide = false,
-  children,
-}: {
-  onClick: () => void
-  disabled?: boolean
-  title: string
-  /** The stepping buttons carry the row; first, last and flip stay narrow. */
-  wide?: boolean
-  children: React.ReactNode
-}) {
+/** One side of the board: who, their rating, and their clock at the position shown. */
+function Player({ color, name, rating, clock }: { color: Color; name: string; rating: number | null; clock: number | null }) {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      aria-label={title}
-      className={`${
-        wide ? 'flex-[1.6]' : 'flex-1'
-      } h-11 sm:h-8 rounded-md border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 transition-colors disabled:opacity-30 disabled:hover:bg-zinc-900 text-sm leading-none`}
-    >
-      {children}
-    </button>
-  )
-}
-
-function Fact({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="flex flex-col">
-      <span className="text-xs uppercase tracking-wide text-zinc-500">{label}</span>
-      <span className="text-sm text-zinc-200">{value}</span>
+    <div className="flex items-center gap-2.5 h-[30px] text-base">
+      <ColorDot color={color} size="w-2.5 h-2.5" />
+      <span className="font-semibold text-ink truncate">{name}</span>
+      {rating !== null && <span className="text-ink-3">{rating}</span>}
+      {clock !== null && (
+        <span className="ml-auto px-2 py-0.5 rounded-tag bg-inset font-semibold text-ink">{formatClock(clock)}</span>
+      )}
     </div>
-  )
-}
-
-/**
- * What the game did to your rating: the site's figure, or one worked out from the game
- * before it. An upload's is typed in, in `UploadDetails`.
- */
-function RatingFact({ game, games }: { game: GameRecord; games: GameRecord[] }) {
-  const change = useMemo(() => ratingChanges(games).get(game.id), [games, game.id])
-
-  const tone = !change
-    ? 'text-zinc-500'
-    : change.delta > 0
-      ? 'text-emerald-400'
-      : change.delta < 0
-        ? 'text-red-400'
-        : 'text-zinc-300'
-
-  return (
-    <Fact
-      label="Rating"
-      value={
-        <span
-          className={`tabular-nums ${tone}`}
-          title={
-            change?.origin === 'derived'
-              ? 'Worked out from the rating after the game before it, in the same pool'
-              : undefined
-          }
-        >
-          {game.userRating ?? '—'}
-          {change && ` (${formatDelta(change.delta)})`}
-        </span>
-      }
-    />
   )
 }
 
@@ -423,16 +358,15 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
   }, [moveTree, path])
 
   /**
-   * How a move is coloured: the game plain, a line your review proposes in its blue,
-   * a line you played out in violet. Three origins, and telling them apart is the
-   * whole reason one tree can hold all of them without reading as a muddle.
+   * Which line a move is on: blue for one your review or a note proposes, plain for one you
+   * played out on the board.
    */
   const styleOf = useCallback(
     (node: { id: string }) => {
       const from = sources.get(node.id)
-      if (from === 'review') return { text: 'text-sky-400', label: 'From your review' }
-      if (from === 'note') return { text: 'text-sky-400', label: 'From a note on this move' }
-      if (from === 'yours') return { text: 'text-violet-300', label: 'A line you played out' }
+      if (from === 'review') return { text: 'text-you', label: 'From your review' }
+      if (from === 'note') return { text: 'text-you', label: 'From a note on this move' }
+      if (from === 'yours') return { text: 'text-ink', label: 'A line you played out' }
       return null
     },
     [sources],
@@ -540,219 +474,193 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
     setGames(prev => (prev ?? []).map(entry => (entry.id === updated.id ? updated : entry)))
   }
 
+  const change = useMemo(() => ratingChanges(games ?? []).get(gameId), [games, gameId])
+  const [editing, setEditing] = useState(false)
+  const crumb = backTarget(searchParams.get('from'), { href: `/games${search}`, label: 'Games' }, search)
+
   if (loadError) {
     return (
-      <LoadError
-        message={loadError}
-        onRetry={() => {
-          setLoadError(null)
-          load()
-        }}
-      />
+      <>
+        <PageHeader title="Game" crumb={crumb} />
+        <LoadError
+          message={loadError}
+          onRetry={() => {
+            setLoadError(null)
+            load()
+          }}
+        />
+      </>
     )
   }
 
-  if (games === null || (!game && !missing)) {
-    return (
-      <div className="py-16 flex justify-center">
-        <Spinner size="w-6 h-6" />
-      </div>
-    )
-  }
+  if (games === null || (!game && !missing)) return <Skeleton rows={8} />
 
   if (!game) {
     return (
-      <div className="py-16 text-center text-zinc-500">
-        That game is not in your collection.{' '}
-        <Link href={`/dashboard${search}`} className="underline text-zinc-200">
-          Back to the dashboard
-        </Link>
-        .
-      </div>
+      <>
+        <PageHeader title="Game" crumb={crumb} />
+        <Panel>
+          <EmptyState title="That game is not here" action={<Button href="/games">See your games</Button>}>
+            It is not in your collection. It may have been deleted, or belong to another account.
+          </EmptyState>
+        </Panel>
+      </>
     )
   }
 
   const other: Color = game.color === 'white' ? 'black' : 'white'
   const orientation = flipped ? other : game.color
-  const current = cursor >= 0 ? replay.plies[cursor] : null
   /** The move on the board, whichever line it is on. */
   const standing = nodesAlong(moveTree, path).slice(-1)[0] ?? null
   const fen = fenAt(moveTree, path)
   const analysed = game.analysis
   const shownMove = analysed?.moves.find(move => move.ply === cursor)
-  const theirMove = theirs.get(cursor)
   /** What the position on the board was worth to you, where the first pass read it. */
-  const standingCp = onLine ? (shownMove?.cpAfter ?? theirMove?.cpAfter ?? null) : null
+  const standingCp = onLine ? (shownMove?.cpAfter ?? theirs.get(cursor)?.cpAfter ?? null) : null
+
+  /** A side's clock at the position shown: its reading after the last move it made. */
+  const clockOf = (color: Color) => {
+    if (!onLine) return null
+    for (let ply = cursor; ply >= 0; ply--) {
+      if (replay.plies[ply]?.color === color) return remainingByPly.get(ply) ?? null
+    }
+    return null
+  }
+  const player = (color: Color) => (
+    <Player
+      color={color}
+      name={color === game.color ? 'You' : game.opponent}
+      rating={color === game.color ? game.userRating : game.opponentRating}
+      clock={clockOf(color)}
+    />
+  )
+
+  const ending = endingWord(game)
+  const place = neighbours.position ? `Game ${neighbours.position} of ${neighbours.total} in this list` : undefined
+  const walk = (to: GameRecord | null, icon: 'back' | 'forward', label: string) => (
+    <Button
+      kind="default"
+      icon={icon}
+      aria-label={label}
+      title={[label, place].filter(Boolean).join('. ')}
+      {...(to ? { href: `/games/${to.id}${trail}` } : { disabled: true })}
+    />
+  )
+  const stepper = 'flex-1 px-0!'
 
   return (
     <>
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <BackLink fallback={{ href: `/dashboard${search}`, label: 'Dashboard' }} />
-
-        <div className="flex items-center gap-3 text-xs">
-          {neighbours.position && (
-            <span className="text-zinc-600">
-              {neighbours.position} of {neighbours.total} in this slice
-            </span>
-          )}
-          {neighbours.previous && (
-            <Link
-              href={`/games/${neighbours.previous.id}${trail}`}
-              className="text-zinc-400 hover:text-zinc-100 transition-colors"
-            >
-              ‹ Newer
-            </Link>
-          )}
-          {neighbours.next && (
-            <Link
-              href={`/games/${neighbours.next.id}${trail}`}
-              className="text-zinc-400 hover:text-zinc-100 transition-colors"
-            >
-              Older ›
-            </Link>
-          )}
-          {neighbours.nextUnreviewed && (
-            <Link
-              href={`/games/${neighbours.nextUnreviewed.id}${trail}`}
-              className="text-zinc-200 hover:text-white transition-colors"
-            >
-              Next unreviewed ›
-            </Link>
-          )}
-        </div>
-      </div>
-
-      <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-4">
-        <div className="flex items-start gap-3 flex-wrap">
-          <span className={`text-lg font-bold ${RESULT_COLOR[game.result]}`}>
-            {RESULT_LABEL[game.result]}
+      <PageHeader
+        crumb={crumb}
+        trail={
+          route.length > 0 ? <OpeningRoute steps={route} className="" /> : <span>{game.openingName ?? 'Unknown opening'}</span>
+        }
+        title={`${RESULT_TITLE[game.result]} ${isUnnamed(game.opponent) ? 'an unnamed opponent' : game.opponent}`}
+        tags={
+          <>
+            {hasReview(game) && <Tag tone="you">Reviewed</Tag>}
+            {analysed && isStale(game) && (
+              <Tag tone="warn" title={`Analysed at depth ${analysed.depth}`}>
+                Old analysis
+              </Tag>
+            )}
+          </>
+        }
+        sub={
+          <span className="text-sm">
+            {[
+              formatDate(game.playedAt),
+              game.round !== undefined && `round ${game.round}`,
+              game.timeControl ? `${formatTimeControl(game.timeControl)} ${game.timeClass}` : 'no clock',
+              SOURCE_LABEL[game.source],
+              ending,
+            ]
+              .filter(Boolean)
+              .join(', ')}
+            {change && (
+              <span
+                title={
+                  change.origin === 'derived'
+                    ? 'Worked out from the rating after the game before it, on the same site and speed'
+                    : undefined
+                }
+              >
+                . Rating {game.userRating} <Delta value={change.delta} />
+              </span>
+            )}
           </span>
-          {/* the dot the opening route draws, so the two cannot drift apart */}
-          <span className="inline-flex items-center gap-1.5 text-sm text-zinc-300">
-            <ColorDot color={game.color} size="w-2.5 h-2.5" />
-            {COLOR_LABEL[game.color]}
-          </span>
-          <span className="text-sm text-zinc-100">
-            vs {game.opponent}
-            {game.opponentRating !== null ? ` (${game.opponentRating})` : ''}
-          </span>
-          {/* the same component the game list uses, so the two views cannot drift */}
-          {hasReview(game) && <StatusTag tone="review">◆ reviewed</StatusTag>}
-          {analysed && (
-            <StatusTag
-              tone="engine"
-              mono
-              title={`The engine has been over this game at depth ${analysed.depth}`}
-            >
-              ⚙ d{analysed.depth}
-            </StatusTag>
-          )}
-          {(analysed || hasReview(game)) && (
-            <Link href={`/learn?game=${encodeURIComponent(game.id)}`} className={BUTTON_OUTLINE}>
-              Learn from this game
-            </Link>
-          )}
+        }
+        actions={
+          <>
+            {game.source === 'upload' && (
+              <Button kind="default" icon="edit" onClick={() => setEditing(true)}>
+                Edit details
+              </Button>
+            )}
+            {(analysed || hasReview(game)) && (
+              <Button kind="default" icon="target" href={`/learn?game=${encodeURIComponent(game.id)}`}>
+                Practise this game
+              </Button>
+            )}
+            {game.url && (
+              <Button kind="default" icon="external" href={game.url} external>
+                On {SOURCE_LABEL[game.source]}
+              </Button>
+            )}
+            {neighbours.nextUnreviewed && (
+              <Button kind="quiet" href={`/games/${neighbours.nextUnreviewed.id}${trail}`}>
+                Next to review
+              </Button>
+            )}
+            {walk(neighbours.previous, 'back', 'Newer game')}
+            {walk(neighbours.next, 'forward', 'Older game')}
+          </>
+        }
+      />
 
-          <a
-            href={game.url}
-            target="_blank"
-            rel="noreferrer"
-            className="ml-auto text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
-          >
-            On {SOURCE_LABEL[game.source]} ↗
-          </a>
-        </div>
-
-        {game.source === 'upload' ? (
-          <UploadDetails
-            userId={userId}
-            game={game}
-            games={games ?? []}
-            onSaved={patch =>
-              // the page's own copy, so the readouts below follow without a round trip
-              setGames(current =>
-                (current ?? []).map(entry => {
-                  if (entry.id !== gameId) return entry
-                  const { round, ratingChange, ...rest } = patch
-                  const next: GameRecord = { ...entry, ...rest }
-                  if (round === null) delete next.round
-                  else next.round = round
-                  if (ratingChange === null) delete next.ratingChange
-                  else next.ratingChange = ratingChange
-                  return next
-                }),
-              )
-            }
-          />
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <Fact label="Played" value={new Date(game.playedAt).toLocaleDateString()} />
-            <Fact
-              label="Control"
-              value={game.timeControl ? `${formatTimeControl(game.timeControl)} · ${game.timeClass}` : '—'}
+      {game.source === 'upload' && (
+        <Modal open={editing} onClose={() => setEditing(false)} title="Edit details" width="38rem">
+          {editing && (
+            <UploadDetails
+              userId={userId}
+              game={game}
+              games={games}
+              onClose={() => setEditing(false)}
+              onSaved={patch =>
+                // the page's own copy, so what is shown follows without a round trip
+                setGames(current =>
+                  (current ?? []).map(entry => {
+                    if (entry.id !== gameId) return entry
+                    const { round, ratingChange, ...rest } = patch
+                    const next: GameRecord = { ...entry, ...rest }
+                    if (round === null) delete next.round
+                    else next.round = round
+                    if (ratingChange === null) delete next.ratingChange
+                    else next.ratingChange = ratingChange
+                    return next
+                  }),
+                )
+              }
             />
-            <Fact label="Ended by" value={endingOf(game)} />
-            <RatingFact game={game} games={games ?? []} />
-          </div>
-        )}
-
-        <div className="text-xs">
-          {route.length > 0 ? (
-            <OpeningRoute steps={route} />
-          ) : (
-            <span className="text-zinc-600">
-              {game.openingName ?? 'Unknown opening'} — not in a saved line
-            </span>
           )}
-        </div>
+        </Modal>
+      )}
 
-      </section>
-
-      {/*
-        The game as a line, folded away. It carries the descriptor as its own heading,
-        which is where it belongs: a name for a shape is worth nothing beside the shape.
-      */}
-      <EvalGraph game={game} onPickPly={ply => setMoved(mainPath(moveTree, ply + 1))} />
-
-      {/* under the board on a phone, where it was two screens of readings before the game */}
-      <div className="max-md:order-1">
-        <EnginePanel userId={userId} game={game} onDone={applyAnalysed} />
-      </div>
-
-      {/*
-        Three cells, not two: the board, the controls under it, and the move list beside
-        both. The list sits in the board's row alone, so it is exactly as tall as the
-        board and scrolls inside — sharing a row with the controls made it overhang the
-        board's bottom edge by their height.
-
-        Source order is board, controls, list, which is what a single column should read
-        like; the explicit placement only applies from `md` up. `minmax(0,1fr)` matters
-        too: a content-sized track took its width from the readout under the board, which
-        resized the board itself from move to move.
-      */}
-      <section className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_20rem] md:grid-rows-[auto_auto] gap-4 md:gap-y-2">
-        <div className="w-full max-w-[28rem] md:max-w-none mx-auto md:col-start-1 md:row-start-1">
-          {/*
-            Playing a move here is how a variation gets made. `playAt` follows a move
-            already in the tree instead of adding it twice, so walking a line you have
-            entered is the same gesture as entering it, and only the first move that
-            differs makes a branch.
-          */}
+      <div className="grid gap-4 nav:gap-6 grid-cols-1 nav:grid-cols-2 items-start">
+        {/* a board is square, so on a short window its width is capped by the height left */}
+        <div className="min-w-0 w-full nav:max-w-[max(20rem,calc(100dvh-13rem))] flex flex-col gap-2">
+          {player(orientation === 'white' ? 'black' : 'white')}
           <AnalysedBoard
             fen={fen}
             orientation={orientation}
             highlight={standing ? [standing.from, standing.to] : []}
-            /*
-              The mark on the square the move landed on. `cursor` is -1 off the game's
-              own line, which is exactly right: a move you played out in a variation was
-              never analysed, so there is nothing to say about it — and only your own
-              moves are in `engineTags` at all, because only yours are analysed.
-            */
+            // `cursor` is -1 off the game, where a move was never analysed
             badge={
               standing && cursor >= 0 && engineTags.has(cursor)
                 ? { square: standing.to, mark: engineTags.get(cursor)! }
                 : null
             }
+            // `playAt` follows a move already in the tree, so only a new move makes a branch
             onPlay={move => {
               const played = playAt(moveTree, path, move)
               if (!played) return
@@ -760,104 +668,126 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
               if (played.added) setEdited({ gameId: game.id, tree: played.tree })
             }}
           />
+          {player(orientation)}
         </div>
 
-        <div className="flex flex-col gap-2 w-full max-w-[28rem] md:max-w-none mx-auto md:col-start-1 md:row-start-2">
-          <div className="flex items-center gap-1.5">
-            <NavButton
-              onClick={() => setMoved([])}
-              disabled={path.length === 0}
-              title="Start"
-            >
-              <StepIcon name="start" />
-            </NavButton>
-            <NavButton
-              onClick={() => step(-1)}
-              disabled={path.length === 0}
-              title="Previous move"
-              wide
-            >
-              <StepIcon name="back" />
-            </NavButton>
-
-            <span className="flex-[2.4] text-center text-xs font-mono text-zinc-300 tabular-nums truncate">
-              {!standing ? (
-                <span className="text-zinc-600">start</span>
-              ) : onLine && current ? (
-                <>
-                  {current.moveNumber}
-                  {current.color === 'white' ? '.' : '…'} {current.san}
-                  <span className="text-zinc-600">
-                    {' '}
-                    {cursor + 1}/{replay.plies.length}
-                  </span>
-                </>
-              ) : (
-                <span className="text-sky-300">
-                  {standing.san}
-                  <span className="text-zinc-600"> in a line</span>
-                </span>
+        <div className="flex flex-col gap-4 min-w-0">
+          <Panel flush>
+            {/* first on a phone, where it sits right under the board */}
+            <div className="flex flex-col">
+              <EvalGraph game={game} ply={cursor} onPickPly={ply => setMoved(mainPath(moveTree, ply + 1))} />
+              <MoveList
+                plies={replay.plies}
+                current={cursor}
+                onBranch={!onLine}
+                onPick={index => setMoved(mainPath(moveTree, index + 1))}
+                onOpen={setAsked}
+                onOpenLine={at => setAskedLine(branchLine(moveTree, at, replay.plies.length))}
+                tags={engineTags}
+                reviewed={reviewed}
+                secondsByPly={spentByPly}
+                thinks={thinks}
+                yourColor={game.color}
+                tree={moveTree}
+                path={path}
+                onPath={setMoved}
+                styleOf={styleOf}
+              />
+              {replay.truncated && (
+                <p className="px-4 py-2 text-sm text-mistake border-t border-line">
+                  The stored moves stopped making sense part of the way through.
+                </p>
               )}
-            </span>
+              {(!onLine || unsavedLines) && (
+                <div className="flex items-center gap-2 px-4 py-2 border-t border-line">
+                  {!onLine && (
+                    <Button
+                      kind="quiet"
+                      size="sm"
+                      onClick={() => setMoved(mainPath(moveTree, path.length))}
+                      title="Put the board back on the game at this point"
+                    >
+                      Back to the game
+                    </Button>
+                  )}
+                  {unsavedLines && (
+                    <Button
+                      kind="default"
+                      size="sm"
+                      className="ml-auto"
+                      busy={savingLines}
+                      onClick={saveLines}
+                      title="Keep the lines you have played out on this game"
+                    >
+                      Save lines
+                    </Button>
+                  )}
+                </div>
+              )}
+              <div className="flex items-center gap-1.5 px-4 nav:px-5 py-3.5 border-t border-line max-nav:order-first max-nav:border-t-0 max-nav:border-b max-nav:px-3 max-nav:py-2">
+                <Button
+                  kind="default"
+                  icon="start"
+                  className={stepper}
+                  onClick={() => setMoved([])}
+                  disabled={path.length === 0}
+                  aria-label="First move"
+                  title="First move"
+                />
+                <Button
+                  kind="default"
+                  icon="back"
+                  className={stepper}
+                  onClick={() => step(-1)}
+                  disabled={path.length === 0}
+                  aria-label="Previous move"
+                  title="Previous move"
+                />
+                <Button
+                  kind="default"
+                  icon="forward"
+                  className={stepper}
+                  onClick={() => step(1)}
+                  disabled={!forward}
+                  aria-label="Next move"
+                  title="Next move"
+                />
+                <Button
+                  kind="default"
+                  icon="end"
+                  className={stepper}
+                  onClick={() => setMoved(mainPath(moveTree, replay.plies.length))}
+                  disabled={onLine && cursor >= replay.plies.length - 1}
+                  aria-label="Last move"
+                  title="Last move"
+                />
+                <Button
+                  kind="default"
+                  icon="flip"
+                  className={stepper}
+                  onClick={() => setFlipped(value => !value)}
+                  aria-label="Flip the board"
+                  title="Flip the board"
+                />
+                <AnalysisSettingsButton />
+              </div>
+            </div>
+          </Panel>
 
-            <NavButton onClick={() => step(1)} disabled={!forward} title="Next move" wide>
-              <StepIcon name="forward" />
-            </NavButton>
-            <NavButton
-              onClick={() => setMoved(mainPath(moveTree, replay.plies.length))}
-              disabled={onLine && cursor >= replay.plies.length - 1}
-              title="End of the game"
-            >
-              <StepIcon name="end" />
-            </NavButton>
-            <NavButton onClick={() => setFlipped(value => !value)} title="Flip the board">
-              <StepIcon name="flip" />
-            </NavButton>
-            <AnalysisSettingsButton />
-          </div>
-
-          <div className="text-xs text-zinc-600 flex gap-3 flex-wrap items-center">
-            {onLine && shownMove && (
-              <span
-                className="font-mono text-zinc-400"
-                title="From White's side, the way a board shows it"
-              >
-                {formatEval(shownMove.cpBefore, game.color)} →{' '}
-                {formatEval(shownMove.cpAfter, game.color)}
-                {isFault(shownMove.tag) && (
-                  <span className={markColor(shownMove.tag)}> {shownMove.tag}</span>
-                )}
-              </span>
-            )}
-            {/*
-              Their move, read out of the same stored analysis. No mark beside it:
-              whether a move gave something away is a judgement about whoever played
-              it, and on their turn that is a statement about them.
-            */}
-            {onLine && !shownMove && theirMove && (
-              <span
-                className="font-mono text-zinc-400"
-                title="What their move did, from White's side — read off the evaluations either side of it"
-              >
-                {formatEval(theirMove.cpBefore, game.color)} →{' '}
-                {formatEval(theirMove.cpAfter, game.color)}
-              </span>
-            )}
-            {/*
-              Both readings belong to the move highlighted on the board, which has
-              already been played — and on an opponent's move it is their clock, not
-              yours. Unattributed numbers side by side read as being about the move
-              you are looking for next.
-            */}
-            {onLine && current && spentByPly.has(current.index) && (
-              <span>
-                {current.color === game.color ? 'You' : 'Your opponent'} took{' '}
-                {formatDuration(spentByPly.get(current.index) as number)} here
-                {remainingByPly.has(current.index) &&
-                  `, ${formatClock(remainingByPly.get(current.index) as number)} left`}
-              </span>
-            )}
-            <span className="ml-auto">
+          <CurrentMovePanel
+            userId={userId}
+            game={game}
+            ply={cursor}
+            line={!onLine && standing ? standing.san : null}
+            seconds={spentByPly.get(cursor)}
+            onDone={applyAnalysed}
+            onTry={san => {
+              const before = mainPath(moveTree, cursor)
+              const grown = addLine(moveTree, before, [san])
+              setMoved(grown.path, grown.tree)
+              setEdited({ gameId: game.id, tree: grown.tree })
+            }}
+            playFromHere={
               <PlayFromHere
                 practice={game.practice}
                 color={game.color}
@@ -869,84 +799,24 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
                   return savePracticeGame(userId, game.id, played)
                 }}
               />
-            </span>
-          </div>
-        </div>
-
-        {/*
-          The list is taken out of the flow from `md` up, inside a cell that has no
-          height of its own. `h-full` was not enough: the row is auto-sized, so a long
-          game made the list define the row and then fill it — 40 moves pushed it
-          hundreds of pixels past the bottom of the board. With the list absolute, the
-          board alone sets the row height and the moves scroll inside it.
-        */}
-        <div className="relative w-full max-w-[28rem] md:max-w-none mx-auto md:col-start-2 md:row-start-1">
-          <div className="flex flex-col md:absolute md:inset-0 border border-zinc-800 rounded-xl overflow-hidden max-h-[20rem] md:max-h-none bg-zinc-900">
-          <div className="px-3 py-2 border-b border-zinc-800 text-xs uppercase tracking-wide text-zinc-500 shrink-0 flex items-center justify-between gap-2">
-            <span>Moves</span>
-            <span className="flex items-center gap-2">
-              {!onLine && (
-                <button
-                  onClick={() => setMoved(mainPath(moveTree, path.length))}
-                  title="Put the board back on the game at this point"
-                  className="normal-case tracking-normal text-sky-400 hover:text-sky-200 transition-colors"
-                >
-                  leave the line
-                </button>
-              )}
-              {unsavedLines && (
-                <button
-                  onClick={saveLines}
-                  disabled={savingLines}
-                  title="Keep the variations you have played out on this game"
-                  className="normal-case tracking-normal text-zinc-200 hover:text-white transition-colors disabled:opacity-40"
-                >
-                  {savingLines ? 'saving…' : 'save lines'}
-                </button>
-              )}
-            </span>
-          </div>
-          <MoveList
-            plies={replay.plies}
-            current={cursor}
-            onBranch={!onLine}
-            onPick={index => setMoved(mainPath(moveTree, index + 1))}
-            onOpen={setAsked}
-            onOpenLine={at => setAskedLine(branchLine(moveTree, at, replay.plies.length))}
-            tags={engineTags}
-            reviewed={reviewed}
-            secondsByPly={spentByPly}
-            thinks={thinks}
-            yourColor={game.color}
-            tree={moveTree}
-            path={path}
-            onPath={setMoved}
-            styleOf={styleOf}
+            }
           />
-            {replay.truncated && (
-              <p className="px-3 py-2 text-xs text-amber-400 border-t border-zinc-800">
-                The stored move list stopped parsing part way through.
-              </p>
-            )}
-          </div>
         </div>
-      </section>
-
-      <div className="max-md:order-2 flex flex-col gap-4 sm:gap-6">
-        <ReviewEditor
-          userId={userId}
-          game={game}
-          plies={replay.plies}
-          tagGroups={vocabulary}
-          patternTags={patternTagList}
-          onShowPly={ply => setMoved(mainPath(moveTree, ply + 1))}
-          onSaved={applyReview}
-          asked={asked}
-          onAsked={setAsked}
-          askedLine={askedLine}
-          onAskedLine={setAskedLine}
-        />
       </div>
+
+      <ReviewEditor
+        userId={userId}
+        game={game}
+        plies={replay.plies}
+        tagGroups={vocabulary}
+        patternTags={patternTagList}
+        onShowPly={ply => setMoved(mainPath(moveTree, ply + 1))}
+        onSaved={applyReview}
+        asked={asked}
+        onAsked={setAsked}
+        askedLine={askedLine}
+        onAskedLine={setAskedLine}
+      />
     </>
   )
 }
@@ -955,15 +825,9 @@ export default function GamePage() {
   const params = useParams<{ id: string }>()
 
   return (
-    <PageShell title="Game review" tab="Game" wide>
+    <PageShell title="Game" header={false}>
       {user => (
-        <Suspense
-          fallback={
-            <div className="py-16 flex justify-center">
-              <Spinner size="w-6 h-6" />
-            </div>
-          }
-        >
+        <Suspense fallback={<Skeleton rows={8} />}>
           {/* keyed so moving to the next game resets the board and the review form */}
           <GameBody key={params.id} userId={user.uid} gameId={params.id} />
         </Suspense>

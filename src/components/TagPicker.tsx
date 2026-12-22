@@ -1,7 +1,10 @@
 'use client'
 
 import Link from 'next/link'
+import Button from '@/components/Button'
 import Chip from '@/components/Chip'
+import { LINK } from '@/components/ui'
+import RemovableTag from '@/components/ui/RemovableTag'
 import TagLinks from '@/components/TagLinks'
 import { tagName, type TagGroup } from '@/lib/tags'
 
@@ -52,17 +55,15 @@ export default function TagPicker({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex gap-1.5 flex-wrap">
-        {tags.length === 0 && <span className="text-xs text-zinc-600">Nothing tagged yet.</span>}
+        {tags.length === 0 && <span className="text-sm text-ink-3">Nothing tagged yet.</span>}
         {tags.map(id => (
-          <button
+          <RemovableTag
             key={id}
-            type="button"
-            onClick={() => onChange(tags.filter(entry => entry !== id))}
-            className="px-2.5 py-1 text-xs rounded-full bg-zinc-200 text-zinc-900 hover:bg-white transition-colors"
-            title="Remove this tag"
+            title={`Remove ${tagName(id, groups)}`}
+            onRemove={() => onChange(tags.filter(entry => entry !== id))}
           >
-            {tagName(id, groups)} ✕
-          </button>
+            {tagName(id, groups)}
+          </RemovableTag>
         ))}
       </div>
 
@@ -72,21 +73,17 @@ export default function TagPicker({
         A plain button rather than <details>: React nulls `currentTarget` on a toggle
         event, and reading it there crashed the page.
       */}
-      <button
-        type="button"
-        onClick={onToggleOpen}
-        className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors self-start"
-      >
-        {open ? '▾ Hide tags' : '▸ Pick tags'}
-      </button>
+      <Button kind="quiet" size="sm" icon={open ? 'down' : 'right'} onClick={onToggleOpen} aria-expanded={open} className="self-start -ml-2.5">
+        {open ? 'Hide tags' : 'Pick tags'}
+      </Button>
 
       {open && (
         <div className="grid sm:grid-cols-2 gap-3">
           {/* patterns are linked by id now; a pattern name already on the entry stays removable */}
           {patternTags.some(tag => tags.includes(tag)) && (
             <div className="flex flex-col gap-1.5 sm:col-span-2">
-              <span className="text-xs uppercase tracking-wide text-zinc-500">Patterns, as old tags</span>
-              <div className="flex gap-1 flex-wrap">
+              <span className="text-sm text-ink-3">Patterns, as old tags</span>
+              <div className="flex gap-1.5 flex-wrap">
                 {patternTags.filter(tag => tags.includes(tag)).map(tag => (
                   <Chip key={tag} active={tags.includes(tag)} onClick={() => toggle(tag)}>
                     {tag}
@@ -98,8 +95,8 @@ export default function TagPicker({
 
           {groups.filter(group => group.tags.length > 0).map(group => (
             <div key={group.id} className="flex flex-col gap-1.5">
-              <span className="text-xs uppercase tracking-wide text-zinc-500">{group.name}</span>
-              <div className="flex gap-1 flex-wrap">
+              <span className="text-sm text-ink-3">{group.name}</span>
+              <div className="flex gap-1.5 flex-wrap">
                 {group.tags.map(tag => (
                   <Chip key={tag.id} active={tags.includes(tag.id)} onClick={() => toggle(tag.id)}>
                     {tag.name}
@@ -117,10 +114,10 @@ export default function TagPicker({
           */}
           {tags.some(id => !patternTags.includes(id) && !groups.some(g => g.tags.some(t => t.id === id))) && (
             <div className="flex flex-col gap-1.5 sm:col-span-2">
-              <span className="text-xs uppercase tracking-wide text-zinc-500">
+              <span className="text-sm text-ink-3">
                 Not in your vocabulary
               </span>
-              <div className="flex gap-1 flex-wrap">
+              <div className="flex gap-1.5 flex-wrap">
                 {tags
                   .filter(
                     id => !patternTags.includes(id) && !groups.some(g => g.tags.some(t => t.id === id)),
@@ -131,9 +128,9 @@ export default function TagPicker({
                     </Chip>
                   ))}
               </div>
-              <span className="text-xs text-zinc-600">
+              <span className="text-sm text-ink-3">
                 Add it on the{' '}
-                <Link href="/tags" target="_blank" className="underline hover:text-zinc-300">
+                <Link href="/settings?tab=tags" target="_blank" className={LINK}>
                   Tags page
                 </Link>{' '}
                 to use it again, or click to take it off.

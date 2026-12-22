@@ -41,7 +41,7 @@ export default function ColorDot({
       aria-label={COLOR_LABEL[color]}
       role="img"
       className={`inline-block ${size} rounded-full shrink-0 align-middle ${
-        color === 'white' ? 'bg-zinc-100' : 'bg-zinc-950 ring-1 ring-zinc-500'
+        color === 'white' ? 'bg-action' : 'bg-inset ring-1 ring-ink-3'
       } ${className}`}
     />
   )

@@ -1,6 +1,10 @@
 'use client'
 
 import { useState } from 'react'
+import Button from '@/components/Button'
+import { Field } from '@/components/Label'
+import { INPUT, LINK } from '@/components/ui'
+import Icon from '@/components/ui/Icon'
 import { lichessEmbed, linkHost } from '@/lib/study'
 import type { StudyLink, StudyLinkSectionId } from '@/types/chess'
 
@@ -27,7 +31,7 @@ export default function StudyLinks({
   section,
   editing,
   hint,
-  placeholder = 'https://…',
+  placeholder = 'https://',
   embed = false,
   onChange,
 }: {
@@ -69,110 +73,85 @@ export default function StudyLinks({
     setTitle('')
   }
 
-  if (!editing && mine.length === 0) {
-    return <p className="text-sm text-zinc-600">{hint}</p>
-  }
+  if (!editing && mine.length === 0) return <p className="text-sm text-ink-3">{hint}</p>
+
+  const drop = (index: number) =>
+    editing && (
+      <Button
+        kind="quiet"
+        icon="trash"
+        onClick={() => onChange(links.filter((_, at) => at !== index))}
+        title="Remove this link"
+        aria-label="Remove this link"
+      />
+    )
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       {boards.map(({ link, index, src }) => (
-        <div key={`${link.url}-${index}`} className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2">
-            <a
-              href={link.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-sm text-zinc-200 hover:text-zinc-50 transition-colors truncate"
-            >
-              {link.title} <span className="text-[11px] text-zinc-600">lichess.org ↗</span>
+        <div key={`${link.url}-${index}`} className="flex flex-col gap-2">
+          <div className="flex items-center gap-2 justify-between">
+            <a href={link.url} target="_blank" rel="noopener noreferrer" className={`${LINK} min-w-0`}>
+              {link.title}
             </a>
-
-            {editing && (
-              <button
-                type="button"
-                onClick={() => onChange(links.filter((_, at) => at !== index))}
-                title="Remove this link"
-                aria-label="Remove this link"
-                className="ml-auto shrink-0 text-sm text-zinc-700 hover:text-red-400 transition-colors"
-              >
-                ×
-              </button>
-            )}
+            {drop(index)}
           </div>
-
-          {/*
-            Lazy, because a study can carry several of these and each one is a whole
-            lichess board booting up. The height is fixed rather than an aspect ratio:
-            the embed is a square board beside a column of text, so widening the panel
-            only widens the text, and a 3:2 box on a desktop would be half a screen tall.
-          */}
+          {/* lazy, since each one is a whole lichess board; a fixed height, because a wider
+              panel only widens the text beside its board */}
           <iframe
             src={src}
             title={link.title}
             loading="lazy"
-            className="w-full h-[26rem] sm:h-[24rem] rounded-lg border border-zinc-800 bg-zinc-950"
+            className="w-full h-[26rem] sm:h-[24rem] rounded-control border border-line bg-inset"
           />
         </div>
       ))}
 
       {cards.length > 0 && (
-        <div className="grid sm:grid-cols-2 gap-2">
+        <ul
+          className={
+            editing
+              ? 'divide-y divide-line'
+              : 'bg-surface border border-line rounded-card divide-y divide-line overflow-hidden'
+          }
+        >
           {cards.map(({ link, index }) => (
-            <div key={`${link.url}-${index}`} className="flex items-start gap-2">
-              <a
-                href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 min-w-0 flex flex-col gap-0.5 border border-zinc-800 rounded-lg px-3 py-2 bg-zinc-950/60 hover:bg-zinc-800 hover:border-zinc-700 transition-colors"
-              >
-                <span className="text-sm text-zinc-200 truncate">{link.title}</span>
-                <span className="text-[11px] text-zinc-600 truncate">{linkHost(link.url)} ↗</span>
+            <li key={`${link.url}-${index}`} className={`flex items-center gap-3 py-3 ${editing ? '' : 'px-4 nav:px-5'}`}>
+              <span className="text-ink-3">
+                <Icon name="external" />
+              </span>
+              <a href={link.url} target="_blank" rel="noopener noreferrer" className="group flex-1 min-w-0">
+                <span className="block font-medium text-ink group-hover:underline break-words">{link.title}</span>
+                <span className="block text-sm text-ink-3 truncate">{linkHost(link.url)}</span>
               </a>
-
-              {editing && (
-                <button
-                  type="button"
-                  onClick={() => onChange(links.filter((_, at) => at !== index))}
-                  title="Remove this link"
-                  aria-label="Remove this link"
-                  className="shrink-0 mt-2 text-sm text-zinc-700 hover:text-red-400 transition-colors"
-                >
-                  ×
-                </button>
-              )}
-            </div>
+              {drop(index)}
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
       {editing && (
-        <div className="flex flex-wrap gap-2 items-center">
-          <input
-            value={url}
-            onChange={event => setUrl(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Enter') add()
-            }}
-            placeholder={placeholder}
-            className="flex-1 min-w-[14rem] bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600"
-          />
-          <input
-            value={title}
-            onChange={event => setTitle(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Enter') add()
-            }}
-            placeholder="What it is"
-            className="flex-1 min-w-[10rem] bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600"
-          />
-          <button
-            type="button"
-            onClick={add}
-            disabled={url.trim().length === 0}
-            className="px-3 py-2 text-xs font-medium bg-zinc-800 text-zinc-100 rounded-lg hover:bg-zinc-700 transition-colors disabled:opacity-40"
-          >
-            Add
-          </button>
+        <div className="flex flex-wrap gap-3 items-end">
+          <Field label="Link" className="flex-1 basis-56">
+            <input
+              value={url}
+              onChange={event => setUrl(event.target.value)}
+              onKeyDown={event => event.key === 'Enter' && add()}
+              placeholder={placeholder}
+              className={INPUT}
+            />
+          </Field>
+          <Field label="What it is" className="flex-1 basis-40">
+            <input
+              value={title}
+              onChange={event => setTitle(event.target.value)}
+              onKeyDown={event => event.key === 'Enter' && add()}
+              className={INPUT}
+            />
+          </Field>
+          <Button kind="default" onClick={add} disabled={url.trim().length === 0}>
+            Add link
+          </Button>
         </div>
       )}
     </div>

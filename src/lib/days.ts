@@ -93,10 +93,29 @@ export function formatMoment(ms: number): string {
   return `${formatDay(ms)}, ${hours}:${minutes}`
 }
 
+const LONG_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const LONG_MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+]
+
+/** "Tuesday 22 December", for the one place that greets you with the date. */
+export function formatLongDay(ms: number): string {
+  const date = new Date(ms)
+  return `${LONG_WEEKDAYS[date.getDay()]} ${date.getDate()} ${LONG_MONTHS[date.getMonth()]}`
+}
+
 /** "28 Sep", for an axis where the weekday is noise. */
 export function formatShortDay(ms: number): string {
   const date = new Date(ms)
   return `${date.getDate()} ${MONTHS[date.getMonth()]}`
+}
+
+/** "16 Nov" this year, "16 Nov 2024" in any other: how a list says when. */
+export function formatDate(ms: number): string {
+  const date = new Date(ms)
+  const year = date.getFullYear()
+  return year === new Date().getFullYear() ? formatShortDay(ms) : `${formatShortDay(ms)} ${year}`
 }
 
 /**

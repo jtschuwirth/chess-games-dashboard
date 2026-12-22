@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blankTask, exerciseLabel, moveTask, scoreSummary, normalizePlan, planBody, planWithTemplate, scoreTotals, sprintOf, templateChanged, templateFor, withTaskScore } from './plan'
+import { blankTask, exerciseLabel, moveTask, scoreSummary, normalizePlan, planBody, planWithTemplate, scoreTotals, sprintOf, templateChanged, templateFor, weekProgress, withTaskScore } from './plan'
 import { closingRatings, poolsFollowed } from './rating-history'
 import type { GameRecord, PlanTask, StudyPlan } from '@/types/chess'
 
@@ -127,6 +127,13 @@ describe('kinds of week', () => {
     const stored = planBody({ ...plan, weekTemplates: undefined })
     expect(templateChanged(plan, stored)).toBe(true)
     expect(planWithTemplate(stored, plan).weekTemplates?.[0].id).toBe('review')
+  })
+
+  it('counts what the template asks of a day nobody has touched', () => {
+    const asked = (week: number) =>
+      plan.weeks[week].days.reduce((sum, _, day) => sum + templateFor(plan, day, week).reduce((n, t) => n + t.target, 0), 0)
+    expect(weekProgress(plan, 1)).toEqual({ done: 0, total: asked(1) })
+    expect(asked(1)).toBeGreaterThan(0)
   })
 
   it('drags a task out of a review week as the review week drew it', () => {

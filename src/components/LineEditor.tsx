@@ -19,8 +19,10 @@ import {
   parsePatternPgn,
 } from '@/lib/pattern'
 import type { PatternLine } from '@/types/chess'
-import { INPUT } from '@/components/ui'
-import { Caption as Label } from '@/components/Label'
+import { INPUT, TEXTAREA } from '@/components/ui'
+import Button from '@/components/Button'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import { Field } from '@/components/Label'
 
 
 
@@ -101,94 +103,23 @@ export default function LineEditor({
       // the thrown message is replaced rather than shown
       setError(
         !fenIsValid(startFen)
-          ? 'Invalid FEN — check the position and try again.'
+          ? 'Invalid FEN. Check the position and try again.'
           : 'Those moves do not play from this position.',
       )
       onChange({ ...line, startFen })
     }
   }
 
+  const opens =
+    line.startPly === 0
+      ? fromPosition
+        ? 'Opens on the position'
+        : 'Opens before the first move'
+      : `Opens on ${moveLabel(tree.startFen, line.startPly - 1, mainLine(tree)[line.startPly - 1] ?? '', true)}`
+
   return (
-    <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] gap-4 border border-zinc-800 rounded-xl p-3 bg-zinc-950/40">
-      <div className="flex flex-col gap-3 min-w-0">
-        <div className="flex items-center gap-2">
-          <input
-            value={line.title}
-            onChange={event => onChange({ ...line, title: event.target.value })}
-            placeholder={titlePlaceholder}
-            className={`${INPUT} flex-1 min-w-0`}
-          />
-          {onRemove && (
-            <button
-              type="button"
-              onClick={onRemove}
-              className="text-xs text-zinc-600 hover:text-red-400 transition-colors shrink-0"
-            >
-              Remove
-            </button>
-          )}
-        </div>
-
-        {fromPosition && (
-          <div className="flex flex-col gap-1.5">
-            <Label hint="the moves below are played from here">Position</Label>
-            <textarea
-              value={line.startFen ?? ''}
-              onChange={event => setFen(event.target.value)}
-              rows={2}
-              placeholder={START_FEN}
-              className={`${INPUT} font-mono resize-y`}
-            />
-          </div>
-        )}
-
-        <div className="flex flex-col gap-1.5">
-          <Label
-            hint={
-              fromPosition
-                ? 'the moves from the position above — a position on its own is a complete example'
-                : 'brackets are variations, braces are comments — both survive a round trip'
-            }
-          >
-            {fromPosition ? 'Moves' : 'PGN'}
-          </Label>
-          <textarea
-            value={line.pgn}
-            onChange={event => setPgn(event.target.value)}
-            rows={fromPosition ? 3 : 5}
-            placeholder={
-              fromPosition ? 'Qxh7+ Kxh7 Rh3#' : '1. d4 Nf6 2. c4 e6 3. g3 d5 4. Bg2 dxc4'
-            }
-            className={`${INPUT} font-mono resize-y`}
-          />
-          {error ? (
-            <span className="text-xs text-red-400">{error}</span>
-          ) : (
-            line.moves.length > 0 && (
-              <span className="text-xs text-zinc-600">{line.moves.length} half-moves read</span>
-            )
-          )}
-        </div>
-
-        {/* the board beside it is taller than the fields, and what is left is the note's */}
-        <div className="flex flex-col gap-1.5 flex-1">
-          <Label>Note</Label>
-          <textarea
-            value={line.note}
-            onChange={event => onChange({ ...line, note: event.target.value })}
-            rows={5}
-            placeholder={notePlaceholder}
-            className={`${INPUT} resize-y flex-1 leading-relaxed`}
-          />
-        </div>
-      </div>
-
-      <div className="w-full max-w-[26rem] mx-auto lg:mx-0 flex flex-col gap-3">
-        {/*
-          The same board the game view uses. Playing a move here extends the line, or
-          branches it where it differs — a line usually has an "if they play this
-          instead" in it, and before the tree there was nowhere to put one.
-        */}
+    <div className="grid nav:grid-cols-2 gap-5 items-start">
+      <div className="min-w-0 flex flex-col gap-3">
         <MoveTreeBoard
           tree={tree}
           path={path}
@@ -203,10 +134,11 @@ export default function LineEditor({
           }
           home={home}
         />
-
-        <div className="flex items-center gap-3 text-xs">
-          <button
-            type="button"
+        <div className="flex items-center gap-3 flex-wrap text-sm text-ink-3">
+          {opens}
+          <Button
+            kind="default"
+            size="sm"
             onClick={() => onChange({ ...line, startPly: path.length })}
             disabled={path.length === home.length || !onMainLine(tree, path)}
             title={
@@ -214,41 +146,92 @@ export default function LineEditor({
                 ? 'Open the line on this move'
                 : 'A line opens on its own moves, not inside a variation'
             }
-            className="text-zinc-500 hover:text-zinc-200 transition-colors disabled:opacity-30 disabled:hover:text-zinc-500"
           >
-            open here
-          </button>
-          <span className="text-zinc-600">
-            {line.startPly === 0
-              ? fromPosition
-                ? 'opens on the position'
-                : 'opens before the first move'
-              : `opens on ${moveLabel(
-                  tree.startFen,
-                  line.startPly - 1,
-                  mainLine(tree)[line.startPly - 1] ?? '',
-                  true,
-                )}`}
-          </span>
+            Open here
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-4 min-w-0">
+        <div className="flex items-end gap-2">
+          <Field label="Name" className="flex-1">
+            <input
+              value={line.title}
+              onChange={event => onChange({ ...line, title: event.target.value })}
+              placeholder={titlePlaceholder}
+              className={INPUT}
+            />
+          </Field>
+          {onRemove && (
+            <ConfirmDelete
+              onConfirm={onRemove}
+              label={null}
+              title="Remove this board"
+              ask="Remove this board?"
+              warning="It goes for good once you save."
+              confirm="Remove"
+            />
+          )}
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          {/* the move is mono and in its own case — "QC2" is not a move */}
-          <span className="text-xs uppercase tracking-wide text-zinc-500">
-            Comment on{' '}
-            <span className="normal-case tracking-normal font-mono text-zinc-400">
-              {standing ? moveLabel(tree.startFen, path.length - 1, standing.san, true) : 'start'}
-            </span>
-          </span>
+        {fromPosition && (
+          <Field label="Position" hint="A FEN. The moves are played from here.">
+            <textarea
+              value={line.startFen ?? ''}
+              onChange={event => setFen(event.target.value)}
+              rows={2}
+              placeholder={START_FEN}
+              className={TEXTAREA}
+            />
+          </Field>
+        )}
+
+        <Field
+          label={fromPosition ? 'Moves' : 'PGN'}
+          error={error}
+          hint={
+            line.moves.length > 0
+              ? `${line.moves.length} half-moves read`
+              : fromPosition
+                ? 'Optional. A position on its own is enough.'
+                : 'Variations in brackets and comments in braces are kept.'
+          }
+        >
+          <textarea
+            value={line.pgn}
+            onChange={event => setPgn(event.target.value)}
+            rows={3}
+            placeholder={fromPosition ? 'Qxh7+ Kxh7 Rh3#' : '1. d4 Nf6 2. c4 e6 3. g3 d5 4. Bg2 dxc4'}
+            className={TEXTAREA}
+          />
+        </Field>
+
+        <Field
+          label={
+            standing
+              ? `Comment on ${moveLabel(tree.startFen, path.length - 1, standing.san, true)}`
+              : 'Comment on a move'
+          }
+        >
           <textarea
             value={standing?.comment ?? ''}
             onChange={event => setTree(setComment(tree, path, event.target.value), path)}
             disabled={!standing}
-            rows={3}
-            placeholder={standing ? 'what this move is for' : 'step to a move to write on it'}
-            className={`${INPUT} resize-y disabled:opacity-40`}
+            rows={2}
+            placeholder={standing ? 'What this move is for' : 'Step to a move to write on it'}
+            className={TEXTAREA}
           />
-        </div>
+        </Field>
+
+        <Field label="Note">
+          <textarea
+            value={line.note}
+            onChange={event => onChange({ ...line, note: event.target.value })}
+            rows={4}
+            placeholder={notePlaceholder}
+            className={TEXTAREA}
+          />
+        </Field>
       </div>
     </div>
   )

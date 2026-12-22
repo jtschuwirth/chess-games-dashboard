@@ -1,6 +1,8 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import Tag from '@/components/ui/Tag'
 import AddLineDialog from '@/components/AddLineDialog'
 import TagLinks from '@/components/TagLinks'
 import MistakeEntryCard, { blankEntry, entryDraft, entryOf, type EntryDraft } from '@/components/MistakeEntryCard'
@@ -212,11 +214,8 @@ export default function DrillReview({
 
   if (open) {
     return (
-      <div className="flex flex-col gap-3 border-t border-zinc-800 pt-3">
+      <div className="flex flex-col gap-4">
         {dialog}
-        <span className="text-xs uppercase tracking-wide text-zinc-500">
-          {entry ? 'Edit this write-up' : 'Write this one up'}
-        </span>
         <MistakeEntryCard
           userId={userId}
           draft={draft}
@@ -229,45 +228,44 @@ export default function DrillReview({
           patternTags={patternTags}
           afterLines={
             suggested && (
-              <button
-                type="button"
+              <Button
+                kind="default"
+                size="sm"
+                icon="plus"
                 onClick={() => patch({ better: withLine(draft.better, suggested) })}
-                className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
+                className="self-start"
               >
-                use <span className="font-mono text-zinc-300">{suggested}</span>, the move you just played
-              </button>
+                Add {suggested}, the move you just played
+              </Button>
             )
           }
         />
 
         <div className="flex items-center gap-3 flex-wrap">
-          <Button
-            busy={saving}
-            onClick={save}
-          >
-            Save this move
+          <Button kind="default" busy={saving} onClick={save}>
+            Save
           </Button>
-          <button
+          <Button
+            kind="quiet"
             onClick={() => {
               setDraft(fresh())
               setOpen(false)
             }}
-            className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
           >
             Cancel
-          </button>
+          </Button>
           {entry && (
-            <button
-              onClick={remove}
+            <ConfirmDelete
+              onConfirm={remove}
               disabled={saving}
-              className="text-xs text-red-400/80 hover:text-red-300 transition-colors ml-auto disabled:opacity-40"
-            >
-              Remove
-            </button>
+              ask="Delete this write-up?"
+              warning="The words, lines and tags on this move go with it."
+              className="ml-auto"
+            />
           )}
         </div>
 
-        {error && <p className="text-xs text-red-400">{error}</p>}
+        {error && <p className="text-sm text-loss">{error}</p>}
       </div>
     )
   }
@@ -276,40 +274,37 @@ export default function DrillReview({
   const written = entry !== null && !isBlank(entry)
 
   return (
-    <div className="flex flex-col gap-2 border-t border-zinc-800 pt-3">
+    <div className="flex flex-col gap-3">
       {dialog}
       {written && (
         <div className="flex flex-col gap-1 text-sm">
           {entry.intent && (
-            <p className="text-zinc-400">
-              <span className="text-zinc-600">What I was going for:</span> {entry.intent}
+            <p className="text-ink-2">
+              <span className="text-ink-3">What I was going for:</span> {entry.intent}
             </p>
           )}
           {entry.cause && (
-            <p className="text-zinc-400">
-              <span className="text-zinc-600">Why it is a mistake:</span> {entry.cause}
+            <p className="text-ink-2">
+              <span className="text-ink-3">Why it is a mistake:</span> {entry.cause}
             </p>
           )}
           {entry.signal && (
-            <p className="text-zinc-400">
-              <span className="text-zinc-600">What I could have seen:</span> {entry.signal}
+            <p className="text-ink-2">
+              <span className="text-ink-3">What I could have seen:</span> {entry.signal}
             </p>
           )}
           {betterMovesOf(entry).map((move, at) => (
-            <p key={at} className="text-zinc-400">
-              <span className="text-zinc-600">{move.rejected ? 'Ruled out:' : 'Would play:'}</span>{' '}
-              <span className="font-mono text-zinc-300">{proposedText(move)}</span> {move.why}
+            <p key={at} className="text-ink-2">
+              <span className="text-ink-3">{move.rejected ? 'Ruled out:' : 'Would play:'}</span>{' '}
+              <span className="text-ink-2">{proposedText(move)}</span> {move.why}
             </p>
           ))}
           {entry.tags.length > 0 && (
             <div className="flex gap-1.5 flex-wrap pt-0.5">
               {entry.tags.map(tag => (
-                <span
-                  key={tag}
-                  className="px-2 py-0.5 text-xs rounded-full border border-zinc-700 text-zinc-400"
-                >
+                <Tag key={tag} tone="you">
                   {tagName(tag, tagGroups)}
-                </span>
+                </Tag>
               ))}
             </div>
           )}
@@ -317,47 +312,20 @@ export default function DrillReview({
         </div>
       )}
 
-      <div className="flex items-center gap-3 flex-wrap text-xs">
-        {written ? (
-          <>
-            <StarToggle
-              on={entry.starred === true}
-              onToggle={star}
-              label="Worth meeting again — drilled on its own under “from my starred moves”"
-              size="w-3.5 h-3.5"
-            />
-            {entry.unreasonable && <span className="text-zinc-600">Marked hard to find</span>}
-            <button
-              onClick={() => {
-                setDraft(fresh())
-                setOpen(true)
-              }}
-              className="text-zinc-500 hover:text-zinc-200 transition-colors ml-auto"
-            >
-              Edit the write-up
-            </button>
-          </>
-        ) : (
-          <>
-            <StarToggle
-              on={entry?.starred === true}
-              onToggle={star}
-              label="Worth meeting again — drilled on its own under “from my starred moves”"
-              size="w-3.5 h-3.5"
-            />
-            <button
-              onClick={() => {
-                setDraft(fresh())
-                setOpen(true)
-              }}
-              className="text-zinc-500 hover:text-zinc-200 transition-colors"
-            >
-              + Write this one up
-            </button>
-          </>
-        )}
-        {saving && <span className="text-zinc-600">saving…</span>}
-        {error && <span className="text-red-400">{error}</span>}
+      <div className="flex items-center gap-2 flex-wrap text-sm">
+        <Button
+          kind="default"
+          onClick={() => {
+            setDraft(fresh())
+            setOpen(true)
+          }}
+        >
+          {written ? 'Edit write-up' : 'Write it up'}
+        </Button>
+        <StarToggle on={entry?.starred === true} onToggle={star} label="Star for practice" />
+        {written && entry.unreasonable && <span className="text-ink-3">Marked hard to find</span>}
+        {saving && <span className="text-ink-3">Saving…</span>}
+        {error && <span className="text-loss">{error}</span>}
       </div>
     </div>
   )

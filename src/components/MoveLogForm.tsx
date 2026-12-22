@@ -1,16 +1,20 @@
 'use client'
 
+import { useState } from 'react'
 import CalcLines from '@/components/CalcLines'
 import Chip from '@/components/Chip'
 import { StepChecklist } from '@/components/MethodCard'
-import { FilterGrid, FilterRow } from '@/components/FilterPanel'
+import Button from '@/components/Button'
+import { Field } from '@/components/Label'
+import Segmented from '@/components/ui/Segmented'
 import {
   formatEvalGuess,
   parseEvalInput,
-  stepGroups,
+  stepAnswered,
   stepsFor,
   stepTitle,
   techniqueLead,
+  techniqueSummary,
   VERDICT_WORD,
   VERDICTS,
   withCalculation,
@@ -23,7 +27,7 @@ import {
   type MoveStep,
   type MoveStepId,
 } from '@/types/chess'
-import { INPUT } from '@/components/ui'
+import { INPUT, TEXTAREA } from '@/components/ui'
 
 
 /**
@@ -64,7 +68,16 @@ export default function MoveLogForm({
   onChange: (update: (current: MoveLog) => MoveLog) => void
 }) {
   const asked = stepsFor(steps, log.concrete, inBook)
-  const groups = stepGroups(asked)
+  /**
+   * The step on screen. Set on arrival rather than derived, or the first letter typed would
+   * answer a step and move on to the next. Key this form by the move.
+   */
+  const [open, setOpen] = useState<MoveStepId | null>(
+    () =>
+      asked.find(step => !stepAnswered(log, step) && step.kind !== 'gate' && step.kind !== 'reminder')?.id ??
+      asked[0]?.id ??
+      null,
+  )
 
   function setAnswer(id: MoveStepId, text: string) {
     onChange(current => {
@@ -77,246 +90,212 @@ export default function MoveLogForm({
     })
   }
 
-  /** The step's points as rows of chips, and what they add up to under them. */
+  /** The step's points, and what they add up to under them. */
   function renderPoints(step: MoveStep) {
     const verdicts = log.verdicts?.[step.id]
     const mine = techniqueLead(step, verdicts, color)
     const theirs = techniqueLead(step, verdicts, color === 'white' ? 'black' : 'white')
 
     return (
-      <div className="flex flex-col gap-2">
-        <FilterGrid>
-          {(step.points ?? []).map((point, index) => (
-            <FilterRow key={point.id} label={`${index + 1}. ${point.label}`}>
+      <div className="flex flex-col gap-3">
+        {(step.points ?? []).map(point => (
+          <div key={point.id} className="flex items-center justify-between gap-x-4 gap-y-1.5 flex-wrap">
+            <span className="text-sm text-ink">{point.label}</span>
+            <span className="flex gap-1.5 flex-wrap">
               {VERDICTS.map(verdict => (
                 <Chip
                   key={verdict}
                   active={verdicts?.[point.id] === verdict}
-                  onClick={() =>
-                    onChange(current => withVerdict(current, step.id, point.id, verdict))
-                  }
+                  onClick={() => onChange(current => withVerdict(current, step.id, point.id, verdict))}
                 >
-                  {verdict === 'equal' ? 'equal' : VERDICT_WORD[verdict]}
+                  {verdict === 'equal' ? 'Equal' : VERDICT_WORD[verdict]}
                 </Chip>
               ))}
-            </FilterRow>
-          ))}
-        </FilterGrid>
+            </span>
+          </div>
+        ))}
 
-        {/*
-          The hierarchy's answer, derived rather than asked: the highest point you lead on
-          is what you play for, and the highest point they lead on is what you must not
-          let grow. Saying it here is what makes pressing the chips the same act as
-          deciding the plan.
-        */}
+        {/* derived: the highest point you lead on is what you play for */}
         {(mine || theirs) && (
-          <p className="text-xs text-zinc-400">
-            {mine ? (
-              <>
-                Play for{' '}
-                <span className="text-emerald-300 font-semibold">
-                  {mine.point.label.toLowerCase()}
-                </span>
-              </>
-            ) : (
-              'No lead of yours yet'
-            )}
-            {theirs && (
-              <>
-                {' · '}keep {COLOR_LABEL[theirs.side]}&rsquo;s{' '}
-                <span className="text-rose-300">{theirs.point.label.toLowerCase()}</span>{' '}
-                from growing
-              </>
-            )}
+          <p className="text-sm text-ink-2">
+            {mine ? `Play for ${mine.point.label.toLowerCase()}.` : 'No lead of yours yet.'}
+            {theirs &&
+              ` Keep ${COLOR_LABEL[theirs.side]}’s ${theirs.point.label.toLowerCase()} from growing.`}
           </p>
         )}
       </div>
     )
   }
 
-  /**
-   * The number. It used to come with a box for the line it was the value of, which went:
-   * the calculation step is where lines are written now, and a second place for the same
-   * line is a second copy to keep in step. A line already stored is still read back by
-   * the post-mortem.
-   */
-  function renderEvaluation() {
+  /** What a step that is not open says under its name. */
+  function summary(step: MoveStep): string {
+    if (step.kind === 'gate') return log.concrete ? 'Yes, something concrete' : 'No, it is quiet'
+    return [
+      step.kind === 'chips' && techniqueSummary(step, log.verdicts?.[step.id]),
+      step.kind === 'eval' && !inBook && log.evaluation !== null && formatEvalGuess(log.evaluation),
+      step.kind === 'calc' &&
+        (log.calculations?.[step.id] ?? [])
+          .map(line => line.text)
+          .filter(Boolean)
+          .join('; '),
+      log.answers[step.id],
+    ]
+      .filter(Boolean)
+      .join('. ')
+  }
+
+  function body(step: MoveStep) {
     return (
-      <div className="flex flex-wrap items-end gap-4">
-        <label className="flex flex-col gap-1.5">
-          <span
-            className="text-xs text-zinc-300"
-            title="From White's side, which is the frame every board and engine reading in the app shows"
-          >
-            What is it worth?
-          </span>
-          <input
-            defaultValue={formatEvalGuess(log.evaluation)}
-            key={`eval-${log.ply}`}
-            onBlur={event =>
-              onChange(current => ({
-                ...current,
-                evaluation: parseEvalInput(event.target.value),
-              }))
-            }
-            placeholder="+0.40"
-            aria-label="What I think the position is worth, from White's side"
-            className={`${INPUT} w-28 font-mono`}
+      <>
+        {step.kind === 'chips' && renderPoints(step)}
+        {/* not in book: there you are recalling a move, not judging a position */}
+        {step.kind === 'eval' && !inBook && (
+          <Field label="What is it worth?" hint="From White’s side, in pawns.">
+            <input
+              defaultValue={formatEvalGuess(log.evaluation)}
+              onBlur={event =>
+                onChange(current => ({ ...current, evaluation: parseEvalInput(event.target.value) }))
+              }
+              placeholder="+0.40"
+              className={`${INPUT} w-28`}
+            />
+          </Field>
+        )}
+        {step.kind === 'gate' && (
+          <Segmented
+            label={stepTitle(step)}
+            options={[
+              { value: true, label: 'Yes' },
+              { value: false, label: 'No, it is quiet' },
+            ]}
+            value={log.concrete}
+            onChange={concrete => onChange(current => ({ ...current, concrete }))}
           />
-        </label>
-      </div>
+        )}
+        {(step.kind === 'calc' || step.kind === 'reminder') && step.prompt && (
+          <p className="text-sm text-ink-2">{step.prompt}</p>
+        )}
+        {step.kind === 'calc' && (
+          <CalcLines
+            lines={log.calculations?.[step.id] ?? []}
+            onChange={lines => onChange(current => withCalculation(current, step.id, lines))}
+          />
+        )}
+        {/* a calculation is its lines and a reminder asks for nothing, unless something was
+            written there before the step's kind was changed */}
+        {((step.kind !== 'calc' && step.kind !== 'reminder') || (log.answers[step.id] ?? '').length > 0) && (
+          <textarea
+            aria-label={stepTitle(step)}
+            value={log.answers[step.id] ?? ''}
+            onChange={event => setAnswer(step.id, event.target.value)}
+            rows={3}
+            placeholder={step.prompt}
+            className={TEXTAREA}
+          />
+        )}
+        {step.kind !== 'chips' && <StepChecklist lines={step.checklist ?? []} />}
+      </>
     )
   }
 
-  /** A gate: the branch, drawn where it is answered. */
-  function renderGate() {
-    return (
-      <div className="flex items-center gap-2 flex-wrap pt-1">
-        <Chip
-          active={log.concrete}
-          onClick={() => onChange(current => ({ ...current, concrete: true }))}
-          title="Something concrete turned up — the steps marked quiet are not asked"
-        >
-          yes
-        </Chip>
-        <Chip
-          active={!log.concrete}
-          onClick={() => onChange(current => ({ ...current, concrete: false }))}
-          title="Quiet — the steps marked quiet are asked"
-        >
-          no, it is quiet
-        </Chip>
-      </div>
-    )
-  }
+  // a step the gate took off the form leaves the first one open
+  const at = Math.max(0, asked.findIndex(step => step.id === open))
 
   return (
     <div className="flex flex-col gap-5">
-      {/*
-        Out of book, the fact is a line rather than a control: it is true of the whole
-        rest of the game and you are not deciding it again on every move. It stays
-        pressable because a mispress has to be undoable from the move it was made on.
-      */}
-      {!inBook ? (
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <p className="text-xs text-zinc-600">
-            Past your preparation.{' '}
-            <button
-              type="button"
-              onClick={() => onBook(false)}
-              className="underline hover:text-zinc-300 transition-colors"
-            >
-              this move was still book
-            </button>
-          </p>
-
-          <label className="flex items-center gap-2">
-            <span className="text-xs uppercase tracking-wide text-zinc-500">Minutes</span>
-            <input
-              defaultValue={log.minutes === undefined ? '' : String(log.minutes)}
-              key={`minutes-${log.ply}`}
-              onBlur={event => {
-                const value = Number(event.target.value.trim())
-                onChange(current => {
-                  const next = { ...current }
-                  if (event.target.value.trim().length === 0 || !Number.isFinite(value)) {
-                    delete next.minutes
-                  } else {
-                    next.minutes = Math.max(0, Math.round(value))
-                  }
-                  return next
-                })
-              }}
-              placeholder="12"
-              className={`${INPUT} w-20`}
+      <div className="flex items-center justify-between gap-x-4 gap-y-2 flex-wrap">
+        {inBook ? (
+          <span className="flex items-center gap-3 flex-wrap text-sm text-ink-2">
+            Still in your preparation?
+            <Segmented
+              label="Still in your preparation?"
+              options={[
+                { value: true, label: 'Yes' },
+                { value: false, label: 'No, it ends here' },
+              ]}
+              value
+              onChange={still => onBook(!still)}
             />
-          </label>
-        </div>
-      ) : (
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs text-zinc-500">Still in your preparation?</span>
-          <Chip active onClick={() => onBook(false)} title="Still book">
-            yes
-          </Chip>
-          <Chip
-            active={false}
-            onClick={() => onBook(true)}
-            title="This is the move your preparation ran out at"
-          >
-            no, it runs out here
-          </Chip>
-        </div>
-      )}
+          </span>
+        ) : (
+          <>
+            <span className="flex items-center gap-1 flex-wrap text-sm text-ink-2">
+              Past your preparation.
+              {/* a mispress has to be undoable from the move it was made on */}
+              <Button kind="quiet" size="sm" onClick={() => onBook(false)}>
+                This move was still prepared
+              </Button>
+            </span>
+            <label className="flex items-center gap-2 text-sm text-ink-2">
+              Minutes spent
+              <input
+                defaultValue={log.minutes === undefined ? '' : String(log.minutes)}
+                onBlur={event => {
+                  const text = event.target.value.trim()
+                  const value = Number(text)
+                  onChange(current => {
+                    const next = { ...current }
+                    if (text.length === 0 || !Number.isFinite(value)) delete next.minutes
+                    else next.minutes = Math.max(0, Math.round(value))
+                    return next
+                  })
+                }}
+                inputMode="numeric"
+                className={`${INPUT} w-16`}
+              />
+            </label>
+          </>
+        )}
+      </div>
 
-      {asked.length === 0 && (
-        <p className="text-sm text-zinc-500">
-          Nothing is asked of this move. {inBook ? 'Every step is off in book.' : ''}
-        </p>
-      )}
+      {asked.length === 0 && <p className="text-sm text-ink-3">Nothing is asked of this move.</p>}
 
-      {groups.map((group, position) => (
-        <div
-          key={`${group.name}:${position}`}
-          className="border-l-2 border-zinc-800 pl-4 flex flex-col gap-3"
-        >
-          {group.name.length > 0 && (
-            <div className="flex items-baseline gap-2 flex-wrap">
-              <span className="text-xs font-mono text-zinc-500">{position + 1}</span>
-              <span className="text-sm font-semibold text-zinc-100">{group.name}</span>
-            </div>
-          )}
-
-          {group.steps.map(step => (
-            <div key={step.id} className="flex flex-col gap-1.5">
-              <label className="text-xs text-zinc-300" htmlFor={`${log.ply}-${step.id}`}>
-                {stepTitle(step)}
-              </label>
-
-              {step.kind === 'chips' && renderPoints(step)}
-              {/*
-                Not in book: there you are recalling a move rather than judging a
-                position, and a number written to fill a box would be scored by the
-                post-mortem as an opinion you never held.
-              */}
-              {step.kind === 'eval' && !inBook && renderEvaluation()}
-              {step.kind === 'gate' && renderGate()}
-              {(step.kind === 'calc' || step.kind === 'reminder') && step.prompt && (
-                <p className="text-[11px] text-zinc-500">{step.prompt}</p>
-              )}
-              {step.kind === 'calc' && (
-                <CalcLines
-                  lines={log.calculations?.[step.id] ?? []}
-                  onChange={lines =>
-                    onChange(current => withCalculation(current, step.id, lines))
-                  }
-                />
-              )}
-
-              {/*
-                A calculation is its lines and a reminder asks for nothing, so neither has
-                a box of its own — unless the step was a written answer before its kind
-                was changed and something is still written there, which must not quietly
-                vanish.
-              */}
-              {((step.kind !== 'calc' && step.kind !== 'reminder') ||
-                (log.answers[step.id] ?? '').length > 0) && (
-                <textarea
-                  id={`${log.ply}-${step.id}`}
-                  value={log.answers[step.id] ?? ''}
-                  onChange={event => setAnswer(step.id, event.target.value)}
-                  rows={step.kind === 'text' && step.checklist ? 3 : 2}
-                  placeholder={step.prompt}
-                  className={`${INPUT} resize-y`}
-                />
-              )}
-              {/* a chips step's checklist is the rows above it */}
-              {step.checklist && step.kind !== 'chips' && (
-                <StepChecklist lines={step.checklist} />
-              )}
-            </div>
-          ))}
-        </div>
-      ))}
+      <ol className="flex flex-col gap-4">
+        {asked.map((step, index) => {
+          const current = index === at
+          const answer = summary(step)
+          const done = stepAnswered(log, step)
+          return (
+            <li key={step.id} className="flex gap-3">
+              <span
+                aria-hidden="true"
+                className={`w-7 h-7 shrink-0 rounded-full border flex items-center justify-center text-sm font-medium ${
+                  current
+                    ? 'bg-action border-action text-action-ink'
+                    : done
+                      ? 'bg-fill-win-soft border-transparent text-win'
+                      : 'border-line-strong text-ink-3'
+                }`}
+              >
+                {index + 1}
+              </span>
+              <div className="flex-1 min-w-0 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOpen(step.id)}
+                  aria-expanded={current}
+                  className="self-stretch text-left pt-0.5"
+                >
+                  <span className={`text-base ${current ? 'font-semibold text-ink' : 'text-ink-2 hover:text-ink'}`}>
+                    {stepTitle(step)}
+                  </span>
+                  {!current && answer && <span className="block text-sm text-ink-3 line-clamp-2">{answer}</span>}
+                </button>
+                {current && (
+                  <>
+                    {body(step)}
+                    {index + 1 < asked.length && (
+                      <Button className="self-start" onClick={() => setOpen(asked[index + 1].id)}>
+                        Next step
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
+            </li>
+          )
+        })}
+      </ol>
     </div>
   )
 }

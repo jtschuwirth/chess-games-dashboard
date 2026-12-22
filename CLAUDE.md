@@ -207,7 +207,7 @@ the patterns those studies are made of, and the model games showing them played.
 ## Tech Stack
 - **Framework**: Next.js 16 (App Router)
 - **Language**: TypeScript
-- **Styling**: Tailwind CSS v4 (dark zinc palette)
+- **Styling**: Tailwind CSS v4, colours as tokens in `src/app/globals.css`
 - **Auth + storage**: Firebase Auth (Google) + Firestore, client SDK only
 - **Chess logic**: chess.js (PGN parsing, move replay, FEN)
 - **Package manager**: yarn
@@ -217,11 +217,14 @@ the patterns those studies are made of, and the model games showing them played.
 src/
 ├── app/
 │   ├── layout.tsx              # Root layout, wraps AuthProvider
-│   ├── page.tsx                # Sign-in + nav
-│   ├── profile/page.tsx        # Linked accounts + sync
+│   ├── page.tsx                # Sign-in, or Home: what to do next
+│   ├── menu/page.tsx           # Every section, for a phone
+│   ├── settings/page.tsx       # Accounts, import games, analysis, tags
+│   ├── profile/page.tsx        # Redirects to settings
 │   ├── openings/page.tsx       # Saved opening lines
 │   ├── openings/[id]/page.tsx  # One opening: the line, its ways in, the lines under it
-│   ├── dashboard/page.tsx      # Stats + opening filter + game list
+│   ├── dashboard/page.tsx      # Overview, by opening, phases and clock
+│   ├── games/page.tsx          # The game list
 │   ├── mistakes/page.tsx       # Every marked move, the heatmap, the tag table
 │   ├── games/[id]/page.tsx     # One game: board, moves, your own review
 │   ├── studies/page.tsx        # Studies: the finder, the legacy tab, and a blank one
@@ -232,11 +235,11 @@ src/
 │   ├── models/[id]/drill/page.tsx # Guess the next move, from the marked start
 │   ├── patterns/page.tsx       # Thematic patterns: list + create
 │   ├── patterns/drill/page.tsx # Does the pattern still work here?
-│   ├── tags/page.tsx           # Every tag vocabulary, a tab each: mistakes, studies, patterns, openings
+│   ├── tags/page.tsx           # Redirects to settings
 │   ├── guides/page.tsx         # Exercise guides: list + create
 │   ├── guides/[id]/page.tsx    # One sheet: the positions, solved on a board
 │   ├── patterns/[id]/page.tsx  # One write-up: the method or the conditions, lines, games
-│   ├── uploads/page.tsx        # Games you pasted in: the panel, and what it left you
+│   ├── uploads/page.tsx        # Redirects to settings
 │   ├── plans/page.tsx          # Study plans: list + create
 │   ├── plans/[id]/page.tsx     # One plan: weeks, days, tasks, notes, that day's games
 │   ├── daily/page.tsx          # Daily games: the list, and the move loop written out
@@ -245,29 +248,15 @@ src/
 │   ├── learn/page.tsx          # Drill over the reviewed positions
 │   └── api/
 │       └── export/route.ts     # read-only JSON export, for ADMIN_IDS only
-├── components/                 # PageShell, SyncPanel, OpeningForm, StatBlockCard,
-│                               # TagFilterRows, AnalyseButton, Button, ConfirmDelete, DraftBanner, Label,
-│                               # Modal, Unsaved, ui.ts (field classes), MistakeEntryCard,
-│                               # VariationTable, EloPanel, GameRow, OpeningRoute, Chip, Board,
-│                               # PieceSprites,
-│                               # MoveList, ReviewEditor, ReviewPanel, DrillCard,
-│                               # MoveTreeBoard, MoveNoteCard, ProposedMoves, TagPicker,
-│                               # PatternStudy, ExerciseCard, FilterPanel, MistakeHeatmap,
-│                               # EnginePanel, PatternForm, TagGroupsPanel,
-│                               # StudyIdeaList, StudyIdeaRow, StudyLinks, LinkPicker,
-│                               # StudyComposer, StudySectionCard, DragHandle, AddLineDialog,
-│                               # TagPills, TagLinks, TagPractice,
-│                               # LineEditor, LineBoards, Outline, OutlineEditor,
-│                               # UploadPanel, AccuracyPanel, StatusTag, Section,
-│                               # PlanDayCard, PlanWeekCard, PlanTemplateCard,
-│                               # TemplateEditor,
-│                               # PlanForm, PlanRatings, PlanBrief, PlanScores,
-│                               # MethodCard, MoveLogForm, DailyReviewPanel, CalcLines,
-│                               # AnalysisSettingsPanel, VerdictPanel, ShapePanel, EvalGraph,
-│                               # GameShapePanel, ClockPanel, ThinkPanel, ConfigNotice,
-│                               # HomeNav, NavMenu, BackLink, ColorDot,
-│                               # PatternLineCard, RatingPanel, SignInButton, StepIcon,
-│                               # PlayFromHere, PracticeBoard, TryList, EndingRow
+├── components/                 # One file per component, named for what it draws
+│   ├── ui/                     # The kit: Figures, Icon, Info, Library, Menu, PageHeader,
+│   │                           # RemovableTag, Search, Segmented, States, Tabs, Tag
+│   ├── ui.ts                   # field classes and the link look
+│   ├── Section.tsx             # Panel and SettingRow, the only two boxes
+│   ├── Button, Chip, Modal, FormDialog, ConfirmDelete, Label
+│   ├── PageShell, Sidebar      # the frame of every page
+│   ├── FilterBar, FilterRow, MoveFilterRows   # every filtering screen
+│   └── GameTable, GameRow, OpeningTable       # every list of games or lines
 ├── context/AuthContext.tsx     # onAuthStateChanged provider + useAuth()
 ├── lib/
 │   ├── firebase.ts             # app/auth/db singletons
@@ -338,6 +327,52 @@ src/
 │   └── providers/              # chesscom.ts, lichess.ts, shared.ts
 └── types/chess.ts              # shared types
 ```
+
+## Redesign: the notes below it overrides
+The screens were redrawn from the handoff in `design/`. Nothing stored changed. Where a note
+under **Core User Flow** or **Key Decisions** disagrees with this list, this list is what the
+app does; the old notes are kept until each one is upheld or removed.
+
+1. **Panels do not fold.** The dashboard is three tabs: Overview, By opening, Phases and
+   clock. Replaces *Every dashboard panel folds, and stays folded*.
+2. **Sync is in the sidebar on every page**, in a dialog that also holds Refresh, now called
+   *Read again*. Replaces *Sync lives where you notice games are missing*.
+3. **A sidebar replaces the menu, and Home says what to do next.** On a phone it is a bar at
+   the foot and `/menu`. The first breadcrumb is what Back was. Replaces *The menu replaces
+   `← Home`* and *The home page scrolls and lays out in two columns*.
+4. **The filters are a bar and one sheet** with Games and Moves tabs. Replaces *The filter is
+   one table*, *The filter panel says what the slice is before you open it*, *A page's own
+   rows are a panel of their own* and *On a phone the filters are somewhere you go*.
+5. **What is selected is blue**, and the bar shows each value rather than a row of removable
+   pills. Replaces the green chip and the pills.
+6. **Long thinks are grey**, not cyan.
+7. **Reviewed is a blue tag, and the engine depth shows only when the analysis is old**, in
+   amber. Replaces *Status is a tag, findings are a figure* and the violet depth badge.
+8. **Tables drop columns on a phone** instead of scrolling sideways.
+9. **Delete asks in a dialog**, not inline.
+10. **The board comes first at every width**, with the graph, the moves and the current move
+    beside it.
+11. **Imported games and tags are tabs of `/settings`**; `/profile`, `/uploads` and `/tags`
+    redirect there. Replaces *Uploads are a section, not a box at the bottom of the profile*.
+12. **The game list has a page of its own**, `/games`; the dashboard shows the five latest.
+13. **One page draws both kinds of study**, the fixed panels through `fixedSections` and
+    `withFixedSection` in `lib/studies.ts`. Replaces the separate page and `STUDY_PANELS` in
+    *The fixed studies are a tab, not a migration*.
+14. **A plan shows one week open and one day at a time**, a task is a box per count, and its
+    other controls are behind one edit button. Weeks still fold. Replaces the stepper and
+    *A finished day or week folds on arrival*.
+15. **An exercise sheet shows one position at a time**, and daily steps are asked one at a time.
+16. **A review is one list**: written moves, marked moves nobody wrote up, and long thinks.
+    Replaces the two groups in *A review is two kinds of writing*.
+17. **The drill's board and what is said about it sit side by side** from 900px. Replaces
+    *The card is one column, and the board is on top of it*.
+18. **A list opens beside the board on Openings**: a press selects, a second one opens.
+
+**What a new screen has to follow.** The board is the most colourful thing on it. One cream
+button a view. One job per hue: blue is selected or yours, violet the engine, green and red
+won and lost, amber a mistake or something needing attention. Nothing under 12px but the
+board's coordinates. No glyph icons (`ui/Icon`), no all caps, no monospace. A caveat goes
+behind `ui/Info`. Colours are the tokens in `globals.css`, never a Tailwind palette name.
 
 ## Key Decisions
 - **Games are fetched from the browser, not through a route.** They went through two route
@@ -5183,7 +5218,8 @@ and the second is *Read N more* on the dashboard, and both are the user's to run
 ## Conventions
 - **Imports**: `@/*` alias for `src/*`
 - **Components**: PascalCase exports, one per file
-- **Styling**: Tailwind utilities, `bg-zinc-950` page / `bg-zinc-900` cards / `border-zinc-800`
+- **Styling**: Tailwind utilities on the tokens (`bg-page`, `bg-surface`, `border-line`, `text-ink`);
+  the phone layout starts below 900px (`nav:` / `max-nav:`)
 - **Auth guard**: wrap page bodies in `PageShell`, which handles loading and signed-out states
 - **State**: page-level `useState`, derived values in `useMemo`; no global store
 
@@ -5200,9 +5236,6 @@ yarn test   # vitest: src/**/*.test.ts, the rules that have broken before
   `ignored` field is no longer read or written. Old documents may still carry it; it is inert.
 
 ## Known limitations
-- The phase and variation tables scroll sideways on a phone rather than reflowing — they are
-  wide by nature, and both sit in an `overflow-x-auto` with a visible scrollbar. Nothing else
-  needs horizontal scrolling at 375px; the board and the move list stack.
 - Lichess arena *berserk* games halve the starting clock while still reporting the full
   `clock.initial`, so the first move's time is overstated for them. Nothing else is affected.
 - `clocks` is null on games synced before clock capture existed; a re-sync backfills them.

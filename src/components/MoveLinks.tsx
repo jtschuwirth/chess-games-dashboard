@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import Button from '@/components/Button'
+import RemovableTag from '@/components/ui/RemovableTag'
 import LinkPicker, { type PickerItem } from '@/components/LinkPicker'
 import { getPatterns, getStudies } from '@/lib/firestore'
 
@@ -71,41 +73,32 @@ function Section({
 
   return (
     <div className="flex flex-col gap-2">
-      <button
-        type="button"
+      <Button
+        kind="quiet"
+        size="sm"
+        icon={open ? 'down' : 'right'}
         onClick={() => setOpen(value => !value)}
         aria-expanded={open}
-        className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
+        className="self-start -ml-2.5"
       >
-        {open ? '▾' : '▸'} {TITLE[kind]}
-        {ids.length > 0 && <span className="text-zinc-400"> · {ids.length}</span>}
-      </button>
+        {TITLE[kind]}
+        {ids.length > 0 && <span className="text-ink-3">{ids.length}</span>}
+      </Button>
       {open &&
         (error ? (
-          <p className="text-xs text-red-400">Could not load your {kind}.</p>
+          <p className="text-sm text-loss">Could not load your {kind}.</p>
         ) : !items ? (
-          <p className="text-xs text-zinc-600">Loading…</p>
+          <p className="text-sm text-ink-3">Loading…</p>
         ) : (
-          <div className="flex flex-col gap-2 pl-3">
+          <div className="flex flex-col gap-2">
             {ids.length > 0 && (
               <div className="flex gap-1.5 flex-wrap">
                 {ids.map(id => (
-                  <span
-                    key={id}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 px-2.5 py-0.5 text-xs text-zinc-200"
-                  >
+                  <RemovableTag key={id} title={`Unlink ${label(id)}`} onRemove={() => toggle(id)}>
                     <Link href={`${LINK_HREF[kind]}${id}`} className="hover:underline">
                       {label(id)}
                     </Link>
-                    <button
-                      type="button"
-                      onClick={() => toggle(id)}
-                      aria-label={`Unlink ${label(id)}`}
-                      className="text-zinc-500 hover:text-red-400"
-                    >
-                      ✕
-                    </button>
-                  </span>
+                  </RemovableTag>
                 ))}
               </div>
             )}
@@ -113,7 +106,7 @@ function Section({
               items={items}
               selected={ids}
               onToggle={toggle}
-              addLabel={kind === 'patterns' ? '+ Link a pattern' : '+ Link a study'}
+              addLabel={kind === 'patterns' ? 'Link a pattern' : 'Link a study'}
               placeholder={`Find a ${kind === 'patterns' ? 'pattern' : 'study'}`}
               empty={`No ${kind} written yet.`}
             />

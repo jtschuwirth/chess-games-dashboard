@@ -167,6 +167,15 @@ export function thinkBandOf(seconds: number): string | null {
   return band?.label ?? null
 }
 
+/** A band's label in words: `1–3m` is `1 to 3 min`. */
+export function thinkWords(label: string): string {
+  return label
+    .replace(/[–-]/, ' to ')
+    .replace(/m$/, ' min')
+    .replace(/^under/, 'Under')
+    .replace(/^over/, 'Over')
+}
+
 /**
  * Your analysed moves bucketed by how long you spent on them.
  *

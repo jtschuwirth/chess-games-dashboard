@@ -12,13 +12,13 @@
  * as you type and one that cannot. Checked against a real replay on all 1485 marked
  * moves in the data: the square agreed on every one and so did the piece.
  */
-import { THINK_BANDS, thinkBandOf } from './accuracy'
+import { THINK_BANDS, isComparable, thinkBandOf } from './accuracy'
 import { gamePhases, thinkPerPly, type GamePhase } from './clocks'
 import { endingOfBoard, isEndingKey } from './endgame'
 import { piecesBefore } from './opening'
 import { breadthOf, standingOf, verdictsOf } from './verdict'
 import { BREADTHS, STANDINGS, type Breadth, type Standing } from './bands'
-import { isBlank, isFault, markBadge, moveNotesOf, repeatsOf } from './review'
+import { isBlank, isFault, moveNotesOf, repeatsOf } from './review'
 import { ARCS, arcOf, shapeOf, type Arc } from './shape'
 import { SEVERITIES, settings, type AnalysisSettings } from './settings'
 import { SEVERITY_MARK } from './bands'
@@ -262,11 +262,6 @@ function readingAt(
 ): MoveVerdict | null {
   const found = verdicts[String(ply)]
   return found && !found.dismissed ? found : null
-}
-
-/** How many rows the second pass has actually read, which a panel showing them must say. */
-export function readCount(rows: MistakeRow[]): number {
-  return rows.reduce((total, row) => total + (row.verdict ? 1 : 0), 0)
 }
 
 /**
@@ -581,7 +576,27 @@ export function countBy<R, T extends string>(rows: R[], of: (row: R) => T): Map<
   return counts
 }
 
-/** The colour a mark is drawn in on this page, from the one severity scale. */
-export function markTint(tag: string): string {
-  return markBadge(tag)?.fill ?? '#a1a1aa'
+export interface PhaseFaults {
+  /** Your analysed moves played in the phase. */
+  moves: number
+  marked: number
+}
+
+/**
+ * How many of the moves you played in each phase were marked, by the phase's label. Only
+ * games at the current depth, since it is a rate and a shallower search marks fewer.
+ */
+export function faultsByPhase(games: GameRecord[], config = settings()): Map<string, PhaseFaults> {
+  const phases = gamePhases(config)
+  const found = new Map<string, PhaseFaults>(phases.map(phase => [phase.label, { moves: 0, marked: 0 }]))
+  for (const game of games) {
+    if (!isComparable(game)) continue
+    for (const move of game.analysis?.moves ?? []) {
+      const phase = found.get(phaseOfMove(move.moveNumber, phases) ?? '')
+      if (!phase) continue
+      phase.moves++
+      if (isFault(move.tag, config.marks)) phase.marked++
+    }
+  }
+  return found
 }

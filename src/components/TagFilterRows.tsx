@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react'
 import Chip from '@/components/Chip'
-import { FilterRow } from '@/components/FilterPanel'
+import FilterRow from '@/components/FilterRow'
 import { NO_TAG } from '@/lib/mistakes'
 import { groupTags } from '@/lib/tags'
 
@@ -55,12 +55,12 @@ export default function TagFilterRows({
         <FilterRow
           key={group.tags[0].ids[0]}
           label={group.name}
-          title={`The tags on the ${noun} — any of the ones picked, in any group`}
+          title={`The tags on the ${noun}: any of the ones picked, in any group`}
         >
           {group.tags.map(tag => chip(tag.name, tag.ids))}
         </FilterRow>
       ))}
-      <FilterRow label="Untagged">{chip('no tag', [NO_TAG])}</FilterRow>
+      <FilterRow label="Untagged">{chip('No tag', [NO_TAG])}</FilterRow>
     </>
   )
 }

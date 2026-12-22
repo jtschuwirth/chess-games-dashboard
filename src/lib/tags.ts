@@ -58,20 +58,23 @@ export const TAG_COLORS = [
 
 export type TagColor = (typeof TAG_COLORS)[number]
 
-/** The pill: border, fill and ink, readable on the dark panels. */
+/** A grey tag with the chosen colour as a dot before the name, so a tag never looks like a warning. */
+const DOT =
+  "border-transparent bg-raised text-ink-2 before:content-[''] before:inline-block before:w-[7px] before:h-[7px] before:rounded-full before:mr-1.5 before:align-middle"
+
 export const TAG_PILL: Record<TagColor, string> = {
-  zinc: 'border-zinc-600 bg-zinc-800 text-zinc-200',
-  red: 'border-red-500/60 bg-red-500/15 text-red-200',
-  orange: 'border-orange-500/60 bg-orange-500/15 text-orange-200',
-  amber: 'border-amber-500/60 bg-amber-500/15 text-amber-200',
-  lime: 'border-lime-500/60 bg-lime-500/15 text-lime-200',
-  emerald: 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200',
-  teal: 'border-teal-500/60 bg-teal-500/15 text-teal-200',
-  sky: 'border-sky-500/60 bg-sky-500/15 text-sky-200',
-  indigo: 'border-indigo-400/60 bg-indigo-500/15 text-indigo-200',
-  violet: 'border-violet-500/60 bg-violet-500/15 text-violet-200',
-  fuchsia: 'border-fuchsia-500/60 bg-fuchsia-500/15 text-fuchsia-200',
-  rose: 'border-rose-500/60 bg-rose-500/15 text-rose-200',
+  zinc: 'border-transparent bg-raised text-ink-2',
+  red: `${DOT} before:bg-red-500`,
+  orange: `${DOT} before:bg-orange-500`,
+  amber: `${DOT} before:bg-amber-400`,
+  lime: `${DOT} before:bg-lime-400`,
+  emerald: `${DOT} before:bg-emerald-500`,
+  teal: `${DOT} before:bg-teal-400`,
+  sky: `${DOT} before:bg-sky-400`,
+  indigo: `${DOT} before:bg-indigo-400`,
+  violet: `${DOT} before:bg-violet-500`,
+  fuchsia: `${DOT} before:bg-fuchsia-500`,
+  rose: `${DOT} before:bg-rose-500`,
 }
 
 /** The solid swatch the maintainer draws for each colour. */

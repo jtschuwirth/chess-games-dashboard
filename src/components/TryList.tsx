@@ -9,9 +9,9 @@ import { treeFromMoves, type MoveTree, type Path } from '@/lib/movetree'
 import type { GameResult, PracticeGame } from '@/types/chess'
 
 export const TRY_RESULT: Record<GameResult, { label: string; ink: string }> = {
-  win: { label: 'won', ink: 'text-emerald-400' },
-  draw: { label: 'drew', ink: 'text-zinc-300' },
-  loss: { label: 'lost', ink: 'text-red-400' },
+  win: { label: 'Won', ink: 'text-win' },
+  draw: { label: 'Drew', ink: 'text-ink-2' },
+  loss: { label: 'Lost', ink: 'text-loss' },
 }
 
 /**
@@ -27,25 +27,25 @@ export default function TryList({ tries }: { tries: PracticeGame[] }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <ul className="flex flex-col gap-0.5 text-xs text-zinc-400 max-h-32 overflow-y-auto">
+      <ul className="flex flex-col gap-0.5 text-sm text-ink-2 max-h-40 overflow-y-auto">
         {tries.map(one => (
           <li key={one.at}>
             <button
               type="button"
               onClick={() => toggle(one)}
               aria-expanded={open?.at === one.at}
-              className={`w-full flex items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-zinc-800 ${
-                open?.at === one.at ? 'bg-zinc-800' : ''
+              className={`w-full flex items-center gap-2 rounded-tag px-2 py-1 text-left hover:bg-raised ${
+                open?.at === one.at ? 'bg-raised' : ''
               }`}
             >
-              <span className={`w-9 font-medium ${TRY_RESULT[one.result].ink}`}>{TRY_RESULT[one.result].label}</span>
+              <span className={`w-10 font-medium ${TRY_RESULT[one.result].ink}`}>{TRY_RESULT[one.result].label}</span>
               <ColorDot color={one.color} />
               <span>
-                {botLabel(one)} · {one.control ? formatTimeControl(one.control) : 'no clock'}
+                {botLabel(one)}, {one.control ? formatTimeControl(one.control) : 'no clock'}
               </span>
-              <span className="text-zinc-600 ml-auto">
+              <span className="text-ink-3 ml-auto">
                 {one.ending}
-                {one.tookBack && ' · with take backs'}
+                {one.tookBack && ', with take backs'}
               </span>
             </button>
           </li>

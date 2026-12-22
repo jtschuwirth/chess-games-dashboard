@@ -48,7 +48,11 @@ import TagLinks from '@/components/TagLinks'
 import type { TagGroup } from '@/lib/tags'
 import type { DrillStat, GameReview, StoredAnalysis } from '@/types/chess'
 import Button from '@/components/Button'
-import StepIcon from '@/components/StepIcon'
+import ColorDot from '@/components/ColorDot'
+import Panel from '@/components/Section'
+import Icon from '@/components/ui/Icon'
+import { LINK } from '@/components/ui'
+import { formatDate } from '@/lib/days'
 
 /** Focus without the scroll: a phone would be pulled off the board that shows their reply. */
 function focusFirst(bar: HTMLElement | null) {
@@ -57,11 +61,11 @@ function focusFirst(bar: HTMLElement | null) {
 
 type Tone = 'good' | 'ok' | 'bad' | 'none'
 
-const TONE: Record<Tone, { text: string; box: string; dot: string }> = {
-  good: { text: 'text-emerald-400', box: 'border-emerald-500/30 bg-emerald-500/5', dot: 'bg-emerald-400' },
-  ok: { text: 'text-sky-300', box: 'border-sky-500/30 bg-sky-500/5', dot: 'bg-sky-300' },
-  bad: { text: 'text-red-400', box: 'border-red-500/30 bg-red-500/5', dot: 'bg-red-400' },
-  none: { text: 'text-zinc-300', box: 'border-zinc-700 bg-zinc-800/40', dot: 'bg-zinc-500' },
+const TONE: Record<Tone, { text: string; box: string }> = {
+  good: { text: 'text-win', box: 'bg-fill-win-soft' },
+  ok: { text: 'text-win', box: 'bg-fill-win-soft' },
+  bad: { text: 'text-loss', box: 'bg-fill-loss-soft' },
+  none: { text: 'text-ink-2', box: 'bg-raised' },
 }
 
 /**
@@ -93,10 +97,6 @@ function stepText(verdict: DrillVerdict, card: DrillCard, step: DrillStep): { la
   }
 }
 
-const LABEL = 'text-[11px] uppercase tracking-wide text-zinc-500'
-const BUTTON =
-  'px-2.5 py-1 text-xs rounded-md border border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700 hover:border-zinc-600 transition-colors disabled:opacity-40 disabled:cursor-default'
-
 interface Answer {
   san: string
   verdict: DrillVerdict
@@ -118,6 +118,20 @@ interface Answer {
    * printing that as "the engine's move" put 14. O-O-O against a question about move 13.
    */
   best?: string | null
+  /** What best play was worth there, which is what the move is read against. */
+  cpBest?: number | null
+  /** Every candidate that was a good move there, for the answer to list. */
+  good?: Candidate[]
+  /** Their best answer to a move that went wrong. */
+  reply?: string
+}
+
+type Candidate = Reading['moves'][number]
+
+/** The moves the drill would have accepted, best first. */
+function goodMoves(moves: Candidate[]): Candidate[] {
+  const holds = holdingMoves(moves)
+  return moves.filter(move => move.san !== null && holds.includes(move.san))
 }
 
 /**
@@ -128,10 +142,6 @@ interface Answer {
  * but a drill that could ask fifteen questions off one card is a drill nobody finishes.
  */
 const MAX_FORCED = 3
-
-/** The arrows that walk the deal without answering anything. */
-const FLICK =
-  'w-7 h-7 max-sm:w-11 max-sm:h-11 rounded-md border border-zinc-800 text-zinc-300 hover:border-zinc-600 transition-colors disabled:opacity-30 disabled:hover:border-zinc-800'
 
 /**
  * How far ahead the engine is run while you are thinking.
@@ -217,8 +227,7 @@ function openingStep(card: DrillCard): DrillStep {
 export default function DrillCardView({
   userId,
   card,
-  position,
-  total,
+  aside,
   review,
   tagGroups,
   patternTags,
@@ -227,13 +236,12 @@ export default function DrillCardView({
   analysis,
   playFromHere,
   counted = false,
-  onPrevious,
   onNext,
 }: {
   userId: string
   card: DrillCard
-  position: number
-  total: number
+  /** Shown beside the board until the card is answered. */
+  aside?: React.ReactNode
   /**
    * The review on the game this position came out of, which is what the write-up below
    * is read from and written into. Absent on an exercise, which came off a sheet.
@@ -253,7 +261,6 @@ export default function DrillCardView({
   playFromHere?: (answerShown: boolean) => React.ReactNode
   /** Already answered this round, so coming back to it is practice and is not recorded. */
   counted?: boolean
-  onPrevious: () => void
   onNext: () => void
 }) {
   /* the page this card is on, so a link out of it knows the way back to here */
@@ -486,6 +493,8 @@ export default function DrillCardView({
         mark: tag || undefined,
         square: played.to,
         best: best?.san ?? null,
+        cpBest: best?.cp ?? null,
+        good: read ? goodMoves(read.moves) : undefined,
       }
       const attempts = [...sequence, result]
       setSequence(attempts)
@@ -548,7 +557,10 @@ export default function DrillCardView({
         if (tag && isFault(tag)) {
           const refutation = await analyzePosition(played.fen, ENGINE_DEPTH)
           const theirs = playMove(played.fen, sanFromUci(played.fen, refutation.bestMoveUci) ?? '')
-          if (theirs) grown = addLine(mine.tree, mine.path, [theirs.san])
+          if (theirs) {
+            grown = addLine(mine.tree, mine.path, [theirs.san])
+            result.reply = theirs.san
+          }
         }
         setTree(grown.tree)
         setPath(grown.path)
@@ -706,35 +718,60 @@ export default function DrillCardView({
    */
   const gaveUp = answer !== null && !answer.san
   const missAt = sequence.findIndex(entry => !isPass(entry.verdict))
+  const last = sequence[sequence.length - 1]
+  const them = card.color === 'white' ? 'Black' : 'White'
   const outcome: { title: string; detail: string; tone: Tone } | null = !answer
     ? null
     : gaveUp
       ? {
-          title: sequence.length > 0 ? 'Stopped partway' : 'No move played',
+          title: sequence.length > 0 ? 'You stopped part of the way' : 'You did not play a move',
           detail:
             sequence.length > 0
-              ? `${sequence.length} ${sequence.length === 1 ? 'move' : 'moves'} found, then gave up.`
+              ? `You found ${sequence.length} ${sequence.length === 1 ? 'move' : 'moves'} of the line.`
               : 'Here is what was there.',
           tone: 'none',
         }
       : missAt >= 0
         ? {
-            title: missAt === 0 ? 'Missed' : 'Lost the thread',
-            detail:
-              missAt === 0
-                ? 'The first move gives something away.'
-                : `${missAt} of ${sequence.length} moves were good, then it slipped.`,
+            title: `${plyLabel(steps[missAt].ply, last.san)} ${
+              card.from === 'exercise'
+                ? 'is not the idea'
+                : last.mark === '??'
+                  ? 'is a blunder'
+                  : last.mark === '?!'
+                    ? 'is an inaccuracy'
+                    : 'is a mistake'
+            }`,
+            detail: [
+              missAt > 0 && `${missAt} of ${sequence.length} moves were good.`,
+              last.reply && `${them} answers ${plyLabel(steps[missAt].ply + 1, last.reply)}.`,
+              card.from !== 'exercise' &&
+                missAt === 0 &&
+                last.san === card.played &&
+                'It is the move you played in the game.',
+            ]
+              .filter(Boolean)
+              .join(' '),
             tone: 'bad',
           }
         : {
-            title: sequence.some(entry => entry.verdict === 'holds') ? 'Good move' : 'Solved',
-            detail:
+            title:
               sequence.length > 1
-                ? `All ${sequence.length} moves were good.`
-                : sequence[0]?.verdict === 'holds'
-                  ? 'Not the move on file, but it gives nothing away.'
-                  : 'Found it.',
-            tone: sequence.some(entry => entry.verdict === 'holds') ? 'ok' : 'good',
+                ? `All ${sequence.length} moves were good`
+                : `${plyLabel(card.ply, last.san)} is ${
+                    last.verdict === 'holds'
+                      ? 'a good move'
+                      : last.verdict === 'engine'
+                        ? 'the engine’s first choice'
+                        : card.from === 'exercise'
+                          ? 'your solution'
+                          : 'the move you wrote down'
+                  }`,
+            detail:
+              sequence.length === 1 && last.verdict === 'holds'
+                ? 'It is not the move on file, but it gives nothing away.'
+                : '',
+            tone: 'good',
           }
   /** A miss keeps the answer back until it is asked for; anything else shows it. */
   const held = outcome?.tone === 'bad' && !revealed
@@ -743,143 +780,86 @@ export default function DrillCardView({
 
   /** The engine's first choice where the card started, for the comparison below. */
   const startBest = sequence[0]?.best ?? answer?.best ?? null
+  const good = sequence[0]?.good ?? (stepIndex === 0 && reads ? goodMoves(reads.moves) : [])
+
+  const buttons = held ? (
+    <>
+      <Button onClick={tryAgain} title="Back to the position. This go is not counted, right or wrong.">
+        Try again
+      </Button>
+      <Button kind="default" onClick={() => setRevealed(true)}>
+        Show answer
+      </Button>
+    </>
+  ) : (
+    <>
+      <Button onClick={onNext}>Next position</Button>
+      {(gaveUp || missAt >= 0) && (
+        <Button kind="default" onClick={tryAgain} title="Back to the position. This go is not counted, right or wrong.">
+          Try again
+        </Button>
+      )}
+    </>
+  )
+
+  const source =
+    card.from === 'exercise' && card.origin
+      ? { href: `/guides/${card.origin.guideId}`, label: 'Open the sheet', from: card.origin.guideName }
+      : {
+          href: `/games/${card.gameId}`,
+          label: 'Open the game',
+          from: `${card.opponent}, ${formatDate(card.playedAt)}`,
+        }
 
   return (
-    /* edge to edge on a phone, where every pixel of padding comes off the board */
-    <section className="group/card bg-zinc-900 border-zinc-800 -mx-4 border-y px-2 pt-3 sm:mx-0 sm:border sm:rounded-xl sm:p-5 flex flex-col gap-3 sm:gap-4">
-      <div className="flex items-center justify-between gap-3 text-xs px-2 sm:px-0">
-        <span className="text-zinc-500 tabular-nums">
-          {/* before the count, so they stay under the cursor as its digits change */}
-          <span className="inline-flex gap-1 mr-2 align-middle">
-            <button
-              type="button"
-              onClick={onPrevious}
-              disabled={position === 1}
-              title="Previous position"
-              aria-label="Previous position"
-              className={FLICK}
-            >
-              <StepIcon name="back" />
-            </button>
-            <button
-              type="button"
-              onClick={onNext}
-              disabled={position === total}
-              title="Next position"
-              aria-label="Next position"
-              className={FLICK}
-            >
-              <StepIcon name="forward" />
-            </button>
-          </span>
-          Position {position} of {total}
-          {steps.length > 1 && (
-            <span className="text-zinc-600">
-              {' '}
-              {steps.some(entry => entry.forced)
-                ? ` · forcing line, move ${stepIndex + 1}`
-                : ` · your line, move ${stepIndex + 1} of ${steps.length}`}
-            </span>
-          )}
-        </span>
-        <span className="text-zinc-600">
-          {card.stat
-            ? `${card.stat.correct}/${card.stat.attempts} so far`
-            : 'first time you have seen this'}
-        </span>
-      </div>
-
-      {/*
-        One column, board on top. It was a two-column grid with the board capped at
-        22rem, which made the thing the screen exists for the smaller half of it and
-        put the Answer button beside the position rather than under it.
-
-        A board is square, so the width alone cannot be the rule: at the width of this
-        card the board would be taller than the window and the button you press would
-        be below the fold. The cap is what the *window* has left once the prompt and
-        the controls have their room — about 28rem on a wide short desktop, and simply
-        the full width on a phone, where the height is the dimension there is plenty of.
-        A phone on its side has neither, so there is a floor: the cap alone came to 23px.
-      */}
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2 w-full sm:max-w-[max(18rem,min(100%,calc(100dvh-22rem)))] mx-auto">
-          {/*
-            **Once it is answered the board is an analysis board.** A card you got wrong
-            is a position to understand, and the thing you do with one is push the pieces
-            around it — try the move you nearly played, step back, see what they have.
-            Until this it was a picture of the position with the answer written beside it.
-
-            It is `MoveTreeBoard`, the board every line in this app is played on, so the
-            branches, the move list, `◀` and `▶` and the rest arrive working — and the
-            engine's own line is `addLine`d into the same tree rather than drawn over the
-            top of it, which is what makes stepping back through the solution and
-            branching off it the board's own controls rather than something built here.
-
-            Nothing is stored. It is a study aid, and losing it when you move on is right.
-          */}
-          {answer ? (
-            <MoveTreeBoard
-              tree={board}
-              path={path}
-              onPath={setPath}
-              /*
-                The mark stays on the move that earned it while you are anywhere down
-                the line it opened — the refutation is played straight away, so pinning
-                it to the move you are *standing* on would mean never seeing it at all.
-                Off a different first move it goes, since it is not about that one.
-              */
-              badge={
-                answer.mark &&
-                answer.square &&
-                answerPath.length > 0 &&
-                answerPath.every((id, index) => path[index] === id)
-                  ? { square: answer.square, mark: answer.mark }
-                  : null
-              }
-              onTree={(next, at) => {
-                setTree(next)
-                setPath(at)
-              }}
-              orientation={card.color}
-              /*
-                The whole line the move is on, down to its end. Only once the answer is
-                shown, because the write-up it goes into is not on screen before that.
-              */
-              onOpen={
-                canReview && !held
-                  ? at => {
-                      const node = nodeAt(board, at)
-                      if (!node) return
-                      const rest = mainLineFrom(node).slice(1).map(next => next.san)
-                      setAsked([...sansAlong(board, at), ...rest])
-                    }
-                  : undefined
-              }
-            />
-          ) : (
-          <>
-          {/*
-            The board is the only way in, and the text field beside it is gone. The drill
-            is the one screen whose whole point is reading a position, and asking for the
-            answer in SAN asked you to look away from the position to give it — then to
-            spell a move you had already decided on. There is nothing a typed move could
-            say that pushing the piece cannot.
-
-            Playing it commits it. There was an Answer button under here and the move
-            merely filled it in; see the note on the effect that submits.
-          */}
+    <div className="group/card grid gap-4 nav:gap-6 grid-cols-1 nav:grid-cols-2 items-start">
+      {/* a board is square, so on a short window its width is capped by the height left */}
+      <div className="min-w-0 w-full nav:max-w-[max(20rem,calc(100dvh-13rem))]">
+        {answer ? (
+          /* Answered, it is an analysis board. Nothing played on it is stored. */
+          <MoveTreeBoard
+            tree={board}
+            path={path}
+            onPath={setPath}
+            /*
+              The mark stays on the move that earned it while you are anywhere down the
+              line it opened, because the refutation is played straight away.
+            */
+            badge={
+              answer.mark &&
+              answer.square &&
+              answerPath.length > 0 &&
+              answerPath.every((id, index) => path[index] === id)
+                ? { square: answer.square, mark: answer.mark }
+                : null
+            }
+            onTree={(next, at) => {
+              setTree(next)
+              setPath(at)
+            }}
+            orientation={card.color}
+            // only once the answer is shown: the write-up it goes into is not there before
+            onOpen={
+              canReview && !held
+                ? at => {
+                    const node = nodeAt(board, at)
+                    if (!node) return
+                    const rest = mainLineFrom(node).slice(1).map(next => next.san)
+                    setAsked([...sansAlong(board, at), ...rest])
+                  }
+                : undefined
+            }
+          />
+        ) : (
           <Board
             fen={proposed ? proposed.fen : fen}
             orientation={card.color}
             highlight={proposed ? [proposed.from, proposed.to] : step.highlight}
             onPlay={
-              answer || proposed
+              proposed
                 ? undefined
                 : move => {
-                    const san = sanFromUci(
-                      fen,
-                      `${move.from}${move.to}${move.promotion ?? ''}`,
-                    )
+                    const san = sanFromUci(fen, `${move.from}${move.to}${move.promotion ?? ''}`)
                     if (san) {
                       setInput(san)
                       void submit(san)
@@ -887,377 +867,281 @@ export default function DrillCardView({
                   }
             }
           />
-          <p className="text-xs text-zinc-500 text-center">
-            {proposed && !answer ? (
-              <>
-                <span className="font-mono text-zinc-300">{proposed.san}</span> — checking it
-              </>
-            ) : step.reply ? (
-              <>
-                They answered{' '}
-                <span className="font-mono text-zinc-300">
-                  {plyLabel(step.ply - 1, step.reply)}
-                </span>{' '}
-                — {step.forced ? 'their best reply.' : 'the move you wrote for them.'}
-              </>
-            ) : card.from === 'exercise' ? (
-              <>
-                {card.color === 'white' ? 'White' : 'Black'} to play — {card.origin?.title}
-              </>
-            ) : (
-              <>
-                You are {card.color === 'white' ? 'White' : 'Black'}, to play move{' '}
-                {card.moveNumber}.
-              </>
-            )}
-          </p>
-          </>
-          )}
-        </div>
+        )}
+      </div>
 
-        <div className={`flex flex-col gap-3 min-w-0 px-2 sm:px-0 ${answer ? '' : 'pb-3 sm:pb-0'}`}>
-          {!answer ? (
-            <>
-              <div>
-                <h3 className="font-semibold text-sm">
-                  {stepIndex === 0 ? 'Propose a continuation' : 'And then?'}
-                </h3>
-                <p className={`text-xs text-zinc-500 mt-0.5 ${stepIndex === 0 ? 'max-sm:hidden' : ''}`}>
-                  {stepIndex === 0
-                    ? 'Play it on the board — that is your answer. It does not have to be the engine’s best.'
-                    : step.forced
-                      ? 'There is only one good move here. Find it.'
-                      : 'Your line runs on from here. Keep it going.'}
-                </p>
-              </div>
-
-              {sofar.length > 0 && (
-                <p className="text-sm">
-                  <span className="text-xs uppercase tracking-wide text-zinc-500">So far</span>{' '}
-                  <span className="font-mono text-zinc-300">{formatLine(card.ply, sofar)}</span>
-                </p>
-              )}
-
-              <div className="flex items-center flex-wrap gap-3 text-xs">
-                {playFromHere?.(false)}
-                {checking && (
-                  <span className="flex items-center gap-2 text-zinc-400">
-                    <Spinner size="w-3 h-3" /> judging {played?.san}
-                  </span>
-                )}
-                {!best && !error && (
-                  <span className="flex items-center gap-2 text-zinc-600">
-                    <Spinner size="w-3 h-3" /> reading the position
-                  </span>
-                )}
-                <button
-                  onClick={giveUp}
-                  disabled={checking}
-                  className="max-sm:h-11 max-sm:px-4 max-sm:rounded-lg max-sm:border max-sm:border-zinc-700 max-sm:text-sm text-zinc-400 sm:text-zinc-500 hover:text-zinc-200 transition-colors ml-auto disabled:opacity-40"
-                >
-                  I can&apos;t find it
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              {outcome && (
-                <div className={`border rounded-lg ${TONE[outcome.tone].box}`}>
-                  <div className="flex items-baseline justify-between gap-3 px-3 pt-2.5 pb-2">
-                    <div className="flex items-baseline gap-2 min-w-0">
-                      <span className={`font-semibold text-sm ${TONE[outcome.tone].text}`}>
-                        {outcome.title}
-                      </span>
-                      <span className="text-xs text-zinc-400 truncate">{outcome.detail}</span>
-                      {retry && (
-                        <span className="text-xs text-zinc-600 shrink-0" title="The first attempt is the one on the record">
-                          · not counted
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/*
-                    Every move you played, each with its own verdict and their reply between
-                    them. The banner used to carry the last move only, so a three-move line
-                    read as a one-move answer with the rest bolted on underneath.
-                  */}
-                  {(sequence.length > 0 || gaveUp) && (
-                    <ol className="flex flex-col border-t border-zinc-800/80 px-3 py-2 gap-1">
-                      {sequence.map((entry, index) => {
-                        const at = steps[index]
-                        const said = stepText(entry.verdict, card, at)
-                        return (
-                          <li key={index} className="flex flex-col gap-1">
-                            {index > 0 && at.reply && (
-                              <div className="flex items-baseline gap-2 pl-4 text-xs text-zinc-500">
-                                <span className="font-mono">{plyLabel(at.ply - 1, at.reply)}</span>
-                                <span className="text-zinc-600">
-                                  {at.forced ? 'best reply' : 'their reply from your line'}
-                                </span>
-                              </div>
-                            )}
-                            <div className="flex items-baseline gap-2 text-sm">
-                              <span className={`h-1.5 w-1.5 rounded-full shrink-0 translate-y-[-1px] ${TONE[said.tone].dot}`} />
-                              <span className="font-mono text-zinc-100">{plyLabel(at.ply, entry.san)}</span>
-                              {entry.mark && isFault(entry.mark) && (
-                                <span className={`font-mono ${markColor(entry.mark)}`}>{entry.mark}</span>
-                              )}
-                              <span className={`text-xs ${TONE[said.tone].text}`}>{said.label}</span>
-                              {entry.cpAfter !== null && (
-                                <span className="ml-auto font-mono text-xs text-zinc-500">
-                                  {formatEval(entry.cpAfter, card.color)}
-                                </span>
-                              )}
-                            </div>
-                          </li>
-                        )
-                      })}
-                      {gaveUp && (
-                        <li className="flex flex-col gap-1">
-                          {stepIndex > 0 && step.reply && (
-                            <div className="flex items-baseline gap-2 pl-4 text-xs text-zinc-500">
-                              <span className="font-mono">{plyLabel(step.ply - 1, step.reply)}</span>
-                              <span className="text-zinc-600">
-                                {step.forced ? 'best reply' : 'their reply from your line'}
-                              </span>
-                            </div>
-                          )}
-                          <div className="flex items-baseline gap-2 text-sm">
-                            <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${TONE.none.dot}`} />
-                            <span className="font-mono text-zinc-500">{plyLabel(step.ply, '…')}</span>
-                            <span className="text-xs text-zinc-500">gave up here</span>
-                          </div>
-                        </li>
-                      )}
-                    </ol>
+      <div className="flex flex-col gap-4 min-w-0">
+        {!answer || !outcome ? (
+          <>
+            <Panel flush>
+              <div className="p-4 nav:p-5 flex flex-col gap-4">
+                <h2 className="flex items-center gap-2 text-lg font-semibold text-ink">
+                  <ColorDot color={card.color} size="w-3 h-3" />
+                  {stepIndex > 0 ? 'And then?' : card.color === 'white' ? 'White to play' : 'Black to play'}
+                </h2>
+                <p>
+                  {stepIndex > 0 && step.reply ? (
+                    <>
+                      {them} {step.forced ? 'answers best with' : 'plays the reply you wrote,'}{' '}
+                      <span className="font-medium text-ink">{plyLabel(step.ply - 1, step.reply)}</span>.{' '}
+                      {step.forced ? 'There is only one good move now.' : 'Your line runs on from here.'}
+                    </>
+                  ) : card.from === 'exercise' ? (
+                    <>{card.origin?.title}. Play the solution on the board.</>
+                  ) : (
+                    <>Move {card.moveNumber}. Play your move on the board. Any good move counts.</>
                   )}
+                </p>
+                {sofar.length > 0 && <p className="text-sm">So far: {formatLine(card.ply, sofar)}</p>}
+                {(checking || (!best && !error)) && (
+                  <p role="status" className="flex items-center gap-2 text-sm text-ink-3">
+                    <Spinner size="w-3 h-3" />
+                    {checking ? `Checking ${proposed?.san ?? 'your move'}` : 'Reading the position'}
+                  </p>
+                )}
+                {error && <p className="text-sm text-loss">{error}</p>}
+                <div className="flex items-center gap-2 flex-wrap">
+                  {playFromHere?.(false)}
+                  <Button kind="quiet" onClick={giveUp} disabled={checking}>
+                    I can&apos;t find it
+                  </Button>
                 </div>
+              </div>
+              <p className="border-t border-line px-4 nav:px-5 py-3 text-sm text-ink-3">
+                {counted
+                  ? 'You have answered this one already, so this go is not counted.'
+                  : !card.stat
+                    ? 'You have not seen this one before.'
+                    : `You have tried this ${card.stat.attempts === 1 ? 'once' : `${card.stat.attempts} times`} and got it right ${
+                        card.stat.correct === 0
+                          ? 'never'
+                          : card.stat.correct === 1
+                            ? 'once'
+                            : `${card.stat.correct} times`
+                      }.`}
+              </p>
+            </Panel>
+            {aside}
+          </>
+        ) : (
+          <>
+            <Panel flush>
+              <div
+                role="status"
+                className={`flex items-center gap-3 px-4 nav:px-5 py-3.5 text-sm text-ink-2 ${TONE[outcome.tone].box}`}
+              >
+                <Icon
+                  name={outcome.tone === 'bad' ? 'close' : outcome.tone === 'none' ? 'info' : 'check'}
+                  size="w-[18px] h-[18px]"
+                  className={`shrink-0 ${TONE[outcome.tone].text}`}
+                />
+                <div className="min-w-0">
+                  <div className="text-md font-semibold text-ink">{outcome.title}</div>
+                  {outcome.detail && <div>{outcome.detail}</div>}
+                </div>
+                {answer.cpAfter !== null && (
+                  <span className="ml-auto whitespace-nowrap">
+                    {answer.cpBest != null && `${formatEval(answer.cpBest, card.color)} to `}
+                    {formatEval(answer.cpAfter, card.color)}
+                  </span>
+                )}
+              </div>
+
+              {/* a line of several moves, each with its own verdict and their reply between them */}
+              {(sequence.length > 1 || (gaveUp && sequence.length > 0)) && (
+                <ol className="flex flex-col gap-1 border-b border-line px-4 nav:px-5 py-3 text-sm">
+                  {sequence.map((entry, index) => {
+                    const at = steps[index]
+                    const said = stepText(entry.verdict, card, at)
+                    return (
+                      <li key={index} className="flex flex-col gap-1">
+                        {index > 0 && at.reply && (
+                          <span className="pl-4 text-ink-3">
+                            {plyLabel(at.ply - 1, at.reply)}, {at.forced ? 'their best reply' : 'the reply you wrote'}
+                          </span>
+                        )}
+                        <span className="flex items-baseline gap-2">
+                          <span className="font-semibold text-ink">{plyLabel(at.ply, entry.san)}</span>
+                          {entry.mark && isFault(entry.mark) && (
+                            <span className={markColor(entry.mark)}>{entry.mark}</span>
+                          )}
+                          <span className={TONE[said.tone].text}>{said.label}</span>
+                          {entry.cpAfter !== null && (
+                            <span className="ml-auto text-engine">{formatEval(entry.cpAfter, card.color)}</span>
+                          )}
+                        </span>
+                      </li>
+                    )
+                  })}
+                  {gaveUp && (
+                    <li className="text-ink-3">
+                      {stepIndex > 0 && step.reply
+                        ? `You stopped after ${plyLabel(step.ply - 1, step.reply)}`
+                        : 'You stopped here'}
+                    </li>
+                  )}
+                </ol>
               )}
 
               {!held && (
-              <>
-              <div className={`border rounded-lg px-3 py-3 flex flex-col gap-3 ${TONE.good.box}`}>
-              <span className={`font-semibold text-sm ${TONE.good.text}`}>Answer</span>
-              {/*
-                The comparison, as one aligned grid: what the game had, what is on file, and
-                the engine's line on demand. Each label was its own loose line before, in a
-                different size from the text beside it, which is what read as disjointed.
-              */}
-              <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2.5 items-baseline text-sm">
-                {card.from !== 'exercise' && (
-                  <>
-                    <dt className={LABEL}>In the game</dt>
-                    <dd className="font-mono text-zinc-300">
-                      {plyLabel(card.ply, card.played)}
-                      {card.playedTag && isFault(card.playedTag) && (
-                        <span className={`${markColor(card.playedTag)}`}> {card.playedTag}</span>
-                      )}
-                    </dd>
-                  </>
-                )}
-
-                {card.from === 'exercise' && card.proposed.length > 0 && (
-                  <>
-                    <dt className={LABEL}>Your solution</dt>
-                    <dd className="flex flex-col gap-1 min-w-0">
+                <div className="p-4 nav:p-5 flex flex-col gap-4">
+                  {card.from === 'exercise' && card.proposed.length > 0 && (
+                    <div className="flex flex-col gap-1">
+                      <h3 className="text-sm text-ink-3">Your solution</h3>
                       {card.proposed.map((move, index) => (
                         <p key={index}>
-                          <span className="font-mono text-emerald-400">{formatLine(card.ply, move.line)}</span>
-                          {move.why && <span className="text-zinc-400"> — {move.why}</span>}
+                          <span className="font-semibold text-ink">{formatLine(card.ply, move.line)}</span>
+                          {move.why && <span className="block text-sm">{move.why}</span>}
                         </p>
                       ))}
-                    </dd>
-                  </>
-                )}
+                    </div>
+                  )}
 
-                {startBest && (
-                  <>
-                    <dt className={LABEL}>Engine&apos;s pick</dt>
-                    <dd className="font-mono text-zinc-300">{plyLabel(card.ply, startBest)}</dd>
-                  </>
-                )}
+                  {(good.length > 0 || startBest) && (
+                    <div className="flex flex-col gap-2">
+                      <h3 className="text-sm text-ink-3">{good.length === 1 ? 'The good move' : 'Good moves'}</h3>
+                      {(good.length > 0 ? good : [{ san: startBest, cp: null }]).map((move, index) => (
+                        <div key={move.san} className="flex items-baseline justify-between gap-3">
+                          <span className="font-semibold text-ink">{plyLabel(card.ply, move.san ?? '')}</span>
+                          <span className="text-sm text-engine">
+                            {[
+                              move.cp !== null && formatEval(move.cp, card.color),
+                              index === 0 && 'engine’s first choice',
+                            ]
+                              .filter(Boolean)
+                              .join(', ')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
-                {/*
-                  Played out from the last position you were asked about, a ply pair per
-                  press, into the board above — so stepping back through it and branching
-                  off it are the board's own controls.
-                */}
-                <dt className={LABEL}>Best line</dt>
-                <dd className="flex flex-col gap-2 min-w-0">
+                  {card.from !== 'exercise' && last?.san !== card.played && (
+                    <p className="text-sm">
+                      In the game you played{' '}
+                      <span className="font-medium text-ink">{plyLabel(card.ply, card.played)}</span>
+                      {card.playedTag && isFault(card.playedTag) && (
+                        <span className={markColor(card.playedTag)}> {card.playedTag}</span>
+                      )}
+                      .
+                    </p>
+                  )}
+
                   {solution.length > 0 && (
-                    <span className="font-mono text-emerald-400">{formatLine(card.ply, solution)}</span>
+                    <p className="text-sm">
+                      <span className="text-ink-3">Best line</span>{' '}
+                      <span className="text-ink">{formatLine(card.ply, solution)}</span>
+                    </p>
                   )}
                   <div className="flex items-center gap-2 flex-wrap">
-                    <button onClick={walkSolution} disabled={walking} className={BUTTON}>
-                      {walking ? (
-                        <span className="flex items-center gap-1.5">
-                          <Spinner size="w-3 h-3" /> Reading…
-                        </span>
-                      ) : solution.length === 0 ? (
-                        'Show the line'
-                      ) : (
-                        'Next moves'
-                      )}
-                    </button>
+                    <Button kind="default" onClick={walkSolution} busy={walking} busyLabel="Reading…">
+                      {solution.length === 0 ? 'Step through the line' : 'Next moves'}
+                    </Button>
                     {solution.length > 0 && !walking && path.length > 0 && (
-                      <button onClick={() => setPath([])} className={BUTTON}>
+                      <Button kind="quiet" onClick={() => setPath([])}>
                         Back to the position
-                      </button>
+                      </Button>
                     )}
+                    {playFromHere?.(true)}
                   </div>
-                </dd>
-              </dl>
 
-              <div className="flex flex-col gap-2 text-sm">
-                {/*
-                  An exercise has no move you played and no post-mortem of one — what it
-                  has is the write-up you made of the answer, which is withheld until now
-                  for the same reason everything else is: it IS the answer.
-                */}
-                {card.from === 'exercise' && card.origin && (
-                  <>
-                    {card.origin.comments.length > 0 && (
-                      <div className="flex flex-col gap-1">
-                        <span className="text-xs uppercase tracking-wide text-zinc-500">
-                          What you wrote
-                        </span>
-                        {card.origin.comments.map((note, index) => (
-                          <p key={index} className="text-sm">
-                            <span className="font-mono text-emerald-400">{note.san}</span>{' '}
-                            <span className="text-zinc-400">{note.text}</span>
-                          </p>
-                        ))}
-                      </div>
-                    )}
-
-                    {card.origin.notes.trim() && (
-                      <p className="text-sm text-zinc-400">
-                        <span className="text-zinc-600">Notes:</span> {card.origin.notes}
+                  {/* withheld until now, because the write-up is the answer */}
+                  {card.from === 'exercise' && card.origin && (
+                    <>
+                      {card.origin.comments.length > 0 && (
+                        <div className="flex flex-col gap-1">
+                          <h3 className="text-sm text-ink-3">What you wrote</h3>
+                          {card.origin.comments.map((note, index) => (
+                            <p key={index}>
+                              <span className="font-semibold text-ink">{note.san}</span> {note.text}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                      {card.origin.notes.trim() && (
+                        <div className="flex flex-col gap-1">
+                          <h3 className="text-sm text-ink-3">Notes</h3>
+                          <p>{card.origin.notes}</p>
+                        </div>
+                      )}
+                      <TagLinks tags={card.tags} groups={tagGroups ?? []} />
+                      <p className="text-sm text-ink-3">
+                        {source.from}.{' '}
+                        <Link href={withFrom(source.href, here)} className={LINK}>
+                          {source.label}
+                        </Link>
                       </p>
-                    )}
-                  </>
-                )}
-
-              </div>
-              </div>
-              <div className="flex flex-col gap-2 text-sm">
-                {/*
-                  The write-up, shown and edited in one place.
-                  
-                  It is here rather than above the fold because it IS the answer: what
-                  you were going for, why it went wrong and what you would play instead
-                  are the three things a drill exists to withhold. Writing it is offered
-                  at the one moment the position is still in front of you — which is the
-                  moment the review form has always had to reconstruct days later.
-                */}
-                {!canReview && <TagLinks tags={card.tags} groups={tagGroups ?? []} />}
-                {canReview && (
-                  <DrillReview
-                    userId={userId}
-                    gameId={card.gameId}
-                    ply={card.ply}
-                    san={card.played}
-                    moveNumber={card.moveNumber}
-                    fen={card.fen}
-                    cpBefore={card.cpBefore}
-                    cpAfter={card.cpAfter}
-                    review={review ?? null}
-                    tagGroups={tagGroups ?? []}
-                    patternTags={patternTags ?? []}
-                    suggested={answer.san || undefined}
-                    color={card.color}
-                    analysis={analysis}
-                    asked={asked}
-                    onAsked={setAsked}
-                    onChange={onReviewed}
-                  />
-                )}
-              </div>
-              </>
+                    </>
+                  )}
+                </div>
               )}
-            </>
-          )}
+              {error && <p className="px-4 nav:px-5 pb-4 text-sm text-loss">{error}</p>}
 
-          {error && <p className="text-xs text-red-400">{error}</p>}
-        </div>
+              <div
+                key={held ? 'held' : 'shown'}
+                ref={focusFirst}
+                className="max-nav:hidden flex items-center gap-2 border-t border-line px-5 py-3.5"
+              >
+                {buttons}
+                {(held || retry) && (
+                  <span className="ml-auto text-sm text-ink-3">
+                    {held ? 'A second try is not counted' : 'This try was not counted'}
+                  </span>
+                )}
+              </div>
+            </Panel>
+
+            {canReview && !held && (
+              <Panel
+                title="Write it up"
+                actions={
+                  <Link href={withFrom(source.href, here)} className={LINK} title={source.from}>
+                    {source.label}
+                  </Link>
+                }
+              >
+                <DrillReview
+                  userId={userId}
+                  gameId={card.gameId}
+                  ply={card.ply}
+                  san={card.played}
+                  moveNumber={card.moveNumber}
+                  fen={card.fen}
+                  cpBefore={card.cpBefore}
+                  cpAfter={card.cpAfter}
+                  review={review ?? null}
+                  tagGroups={tagGroups ?? []}
+                  patternTags={patternTags ?? []}
+                  suggested={answer.san || undefined}
+                  color={card.color}
+                  analysis={analysis}
+                  asked={asked}
+                  onAsked={setAsked}
+                  onChange={onReviewed}
+                />
+              </Panel>
+            )}
+          </>
+        )}
       </div>
 
-      {answer && (
-        <>
-          {/*
-            On a phone these stay at the foot of the screen, with the verdict: the board
-            fills the screen there, so what the move was worth and what to press next were
-            both under it. Out here rather than in the column so that they are pinned from
-            the moment the card is on screen, and not only once you scroll to the answer. Not
-            while the write-up is open, where the keyboard has taken half the screen
-            and a press on Next would throw away what you are typing.
-          */}
-          <div
-            key={held ? 'held' : 'shown'}
-            ref={focusFirst}
-            className="max-sm:group-has-[textarea]/card:static max-sm:sticky max-sm:bottom-0 max-sm:z-20 max-sm:-mx-2 max-sm:px-4 max-sm:pt-2 max-sm:pb-3 max-sm:border-t border-zinc-800 bg-zinc-900 flex flex-col gap-2"
-          >
-            {outcome && (
-              <p className="sm:hidden text-xs text-zinc-400 truncate">
-                <span className={`font-semibold text-sm ${TONE[outcome.tone].text}`}>{outcome.title}</span> {outcome.detail}
-              </p>
-            )}
-            <div className="flex items-center gap-2 max-sm:flex-wrap max-sm:*:h-11 max-sm:*:flex-auto">
-              {held && (
-                <>
-                  <button
-                    onClick={() => setRevealed(true)}
-                    className="px-4 py-2 text-sm font-medium bg-emerald-400 text-emerald-950 rounded-lg hover:bg-emerald-300 transition-colors"
-                  >
-                    Show answer
-                  </button>
-                  <button
-                    onClick={tryAgain}
-                    title="Back to the position. This go is not counted, right or wrong."
-                    className="px-4 py-2 text-sm font-medium border border-zinc-700 text-zinc-200 rounded-lg hover:border-zinc-500 transition-colors"
-                  >
-                    Try again
-                  </button>
-                </>
-              )}
-              <Button
-                onClick={onNext}
-                size="md"
-              >
-                Next{held ? <span className="max-sm:hidden"> position</span> : ' position'}
-              </Button>
-              {playFromHere?.(!held)}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 flex-wrap px-2 sm:px-0 pb-3 sm:pb-0">
-            {card.from === 'exercise' && card.origin ? (
-              <>
-                <Link
-                  href={withFrom(`/guides/${card.origin.guideId}`, here)}
-                  className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-                >
-                  Open the sheet
-                </Link>
-                <span className="text-xs text-zinc-600">{card.origin.guideName}</span>
-              </>
-            ) : (
-              <>
-                <Link
-                  href={withFrom(`/games/${card.gameId}`, here)}
-                  className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-                >
-                  Open the game
-                </Link>
-                <span className="text-xs text-zinc-600">
-                  vs {card.opponent} · {new Date(card.playedAt).toLocaleDateString()}
-                </span>
-              </>
-            )}
-          </div>
-        </>
+      {/*
+        On a phone the verdict and what to press next stay at the foot of the screen, since
+        the board fills it. Out here so they are pinned from the moment the card is on
+        screen; not while the write-up is open, where the keyboard has taken half of it.
+      */}
+      {answer && outcome && (
+        <div
+          key={held ? 'held-bar' : 'shown-bar'}
+          ref={focusFirst}
+          className="nav:hidden group-has-[textarea]/card:static sticky bottom-0 z-20 -mx-4 px-4 py-3 border-t border-line bg-surface flex flex-col gap-2"
+        >
+          <p className="text-sm truncate">
+            <span className={`font-semibold ${TONE[outcome.tone].text}`}>{outcome.title}</span> {outcome.detail}
+          </p>
+          <div className="flex gap-2 *:flex-1">{buttons}</div>
+        </div>
       )}
-    </section>
+    </div>
   )
 }

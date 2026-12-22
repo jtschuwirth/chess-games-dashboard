@@ -1,25 +1,53 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useParams } from 'next/navigation'
-import BackLink from '@/components/BackLink'
+import { useParams, useRouter } from 'next/navigation'
 import ColorDot from '@/components/ColorDot'
 import { useVocabulary } from '@/lib/use-vocabulary'
 import { ensureTagsNamed } from '@/lib/tags'
-import { orderedStudyTags, studyTagName, studyTagPill } from '@/lib/study-tags'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
+import { orderedStudyTags, studyTagName } from '@/lib/study-tags'
+import PageShell, { LoadError, errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
-import { getOpenings, getStudies, getVocabulary, saveStudyRecord, saveVocabulary } from '@/lib/firestore'
-import { withFrom } from '@/lib/nav'
-import { buildOpeningTree, findPath, formatMoves, openingLines } from '@/lib/opening'
-import { emptyStudy, ideaCount, studyBody, studyHasContent } from '@/lib/study'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import MoveTreeBoard from '@/components/MoveTreeBoard'
+import OpeningForm from '@/components/OpeningForm'
+import TagPills from '@/components/TagPills'
+import { Delta, ResultBar, Stat, StatRow } from '@/components/ui/Figures'
+import Icon from '@/components/ui/Icon'
+import { ListRow } from '@/components/ui/Library'
+import PageHeader from '@/components/ui/PageHeader'
+import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
+import Tag from '@/components/ui/Tag'
 import {
-  STUDY_KIND_BADGE,
-  STUDY_KIND_LABEL,
-  newStudy,
-} from '@/lib/studies'
-import { COLOR_LABEL, type OpeningLine, type StudyRecord } from '@/types/chess'
+  deleteOpening,
+  getGames,
+  getOpenings,
+  getStudies,
+  getVocabulary,
+  saveOpening,
+  saveStudyRecord,
+  saveVocabulary,
+  updateOpening,
+} from '@/lib/firestore'
+import { mainPath, treeFromMoves } from '@/lib/movetree'
+import { eloTally, ratingChanges, ratingPool } from '@/lib/rating-change'
+import { positionKeyMap } from '@/lib/scope'
+import { averageDecidingMove } from '@/lib/shape'
+import { computeStats } from '@/lib/stats'
+import { useCrumb } from '@/lib/use-crumb'
+import { withFrom } from '@/lib/nav'
+import {
+  buildOpeningTree,
+  findPath,
+  formatMoves,
+  gameMatchesNode,
+  openingLines,
+  type OpeningNode,
+} from '@/lib/opening'
+import { emptyStudy, studyBody, studyHasContent } from '@/lib/study'
+import { STUDY_KIND_LABEL, newStudy } from '@/lib/studies'
+import { COLOR_LABEL, type GameRecord, type NewOpeningLine, type OpeningLine, type StudyRecord } from '@/types/chess'
 import Button from '@/components/Button'
 
 /**
@@ -39,9 +67,15 @@ import Button from '@/components/Button'
  */
 function OpeningBody({ userId, openingId }: { userId: string; openingId: string }) {
   const openingTags = useVocabulary(userId, 'openings')
+  const router = useRouter()
   const [openings, setOpenings] = useState<OpeningLine[] | null>(null)
   const [studies, setStudies] = useState<StudyRecord[]>([])
   const [missing, setMissing] = useState(false)
+  const [games, setGames] = useState<GameRecord[]>([])
+  /** The line being edited, or a new one being added under this. */
+  const [form, setForm] = useState<'edit' | 'add' | null>(null)
+  const [cursor, setCursor] = useState<number | null>(null)
+  const [flipped, setFlipped] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -67,6 +101,11 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
         setLoadError(errorText(caught, 'Could not load this opening.'))
       })
 
+    // the line does not wait for the games, and a failed read of them costs the figures
+    getGames(userId)
+      .then(loaded => live && setGames(loaded))
+      .catch(() => {})
+
     return () => {
       live = false
     }
@@ -90,6 +129,38 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
    * are the same opening, so a node each would be the self-nesting this replaced.
    */
   const waysIn = useMemo(() => (opening?.alts?.length ? openingLines(opening) : []), [opening])
+
+  /** This line's own games and those of each line saved right under it. */
+  const results = useMemo(() => {
+    if (!node) return null
+    const keys = positionKeyMap(games)
+    const of = (at: OpeningNode) => games.filter(game => gameMatchesNode(game, keys.get(game.id) ?? new Map(), at))
+    const here = of(node)
+    return {
+      stats: computeStats(here),
+      // a rating only adds up inside one site and class
+      tally: ratingPool(here) ? eloTally(here, ratingChanges(games)) : null,
+      decidedAt: averageDecidingMove(here),
+      under: new Map(node.children.map(child => [child.opening.id, computeStats(of(child))])),
+    }
+  }, [games, node])
+
+  const boardTree = useMemo(() => treeFromMoves(opening?.moves ?? []), [opening])
+
+  async function save(line: NewOpeningLine) {
+    if (form === 'edit') await updateOpening(userId, openingId, line)
+    else await saveOpening(userId, line)
+    setOpenings(await getOpenings(userId))
+  }
+
+  async function remove() {
+    try {
+      await deleteOpening(userId, openingId)
+      router.push('/openings')
+    } catch (caught) {
+      setError(errorText(caught, 'Could not delete that line.'))
+    }
+  }
 
   /**
    * Start a study from this line, carrying over anything already written on it.
@@ -155,220 +226,204 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
     }
   }
 
-  if (loadError) return <LoadError message={loadError} onRetry={() => setReload(n => n + 1)} />
+  const crumb = useCrumb({ href: '/openings', label: 'Openings' })
 
+  if (loadError) return <LoadError message={loadError} onRetry={() => setReload(n => n + 1)} />
   if (missing) {
     return (
-      <div className="py-16 flex flex-col items-center gap-3">
-        <p className="text-sm text-zinc-500">That opening is not there any more.</p>
-        <Link href="/openings" className="text-sm text-zinc-300 underline">
-          Back to openings
-        </Link>
-      </div>
+      <EmptyState title="This line is gone" action={<Button href="/openings">Back to openings</Button>}>
+        It was deleted, or the link is wrong.
+      </EmptyState>
     )
   }
-
-  if (!opening) {
-    return (
-      <div className="py-16 flex justify-center">
-        <Spinner size="w-6 h-6" />
-      </div>
-    )
-  }
+  if (!opening) return <Skeleton rows={8} />
 
   const here = `/openings/${openingId}`
-  const written = ideaCount(opening.study)
   const carriedOver = opening.study !== undefined && studyHasContent(opening.study)
+  const facing = opening.color === 'black' ? 'black' : 'white'
+  const at = mainPath(boardTree, cursor ?? opening.moves.length)
 
   return (
-    <div className="flex flex-col gap-4">
-      <BackLink fallback={{ href: '/openings', label: 'All openings' }} />
-
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="min-w-0">
-          {path.length > 1 && (
-            <p className="text-xs text-zinc-600 mb-1 flex flex-wrap items-center gap-1">
-              {path.slice(0, -1).map(ancestor => (
-                <span key={ancestor.opening.id} className="flex items-center gap-1">
-                  <Link
-                    href={`/openings/${ancestor.opening.id}`}
-                    className="hover:text-zinc-300 transition-colors"
-                  >
-                    {ancestor.opening.name}
-                  </Link>
-                  <span className="text-zinc-700">›</span>
-                </span>
-              ))}
-            </p>
-          )}
-
-          <div className="flex items-baseline gap-2 flex-wrap">
-            <ColorDot color={opening.color} size="w-2.5 h-2.5" />
-            <h2 className="text-xl font-semibold text-zinc-100">{opening.name}</h2>
-            <span className="text-xs text-zinc-600">{COLOR_LABEL[opening.color]}</span>
-            {orderedStudyTags(opening.tags ?? [], openingTags).map(tag => (
-              <Link
-                key={tag}
-                href={`/dashboard?otag=${encodeURIComponent(tag)}`}
-                title={`Every line tagged ${studyTagName(tag, openingTags)}, on the dashboard`}
-                className={`text-[11px] px-2 py-0.5 rounded-full border hover:brightness-125 transition ${studyTagPill(tag, openingTags)}`}
-              >
-                {studyTagName(tag, openingTags)}
-              </Link>
-            ))}
-          </div>
-
-          <p className="text-xs text-zinc-500 font-mono mt-1 break-words">
-            {formatMoves(opening.moves)}
-          </p>
-        </div>
-
-        <Link
-          href={`/dashboard?opening=${openingId}`}
-          className="shrink-0 px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
-        >
-          Your games here →
-        </Link>
-      </div>
-
-      {error && <p className="text-xs text-red-400">{error}</p>}
-
-      {waysIn.length > 1 && (
-        <Panel
-          id="opening-ways"
-          title="Ways in"
-          meta={`${waysIn.length} move orders`}
-        >
-          {/* the main line decides the tree; every other way in is a row here rather
-              than a second node, which is the self-nesting `alts` replaced */}
-          <div className="flex flex-col gap-1">
-            {waysIn.map((line, index) => (
-              <div key={index} className="flex items-baseline gap-2 text-xs">
-                <span className="font-mono text-zinc-400 break-words min-w-0">
-                  {formatMoves(line.moves)}
-                </span>
-                {index === 0 && <span className="shrink-0 text-zinc-600">main</span>}
-              </div>
-            ))}
-          </div>
-          <p className="text-xs text-zinc-600">
-            Edited with the line itself, on{' '}
-            <Link href="/openings" className="text-zinc-400 hover:text-zinc-200 underline">
-              the openings page
+    <>
+      <PageHeader
+        title={opening.name}
+        crumb={crumb}
+        trail={path.slice(0, -1).map((ancestor, index) => (
+          <span key={ancestor.opening.id} className="flex items-center gap-1.5">
+            {index > 0 && <Icon name="right" size="w-3 h-3" />}
+            <Link href={`/openings/${ancestor.opening.id}`} className="hover:text-ink hover:underline">
+              {ancestor.opening.name}
             </Link>
-            .
-          </p>
-        </Panel>
+          </span>
+        ))}
+        tags={orderedStudyTags(opening.tags ?? [], openingTags).map(tag => (
+          <Link
+            key={tag}
+            href={`/dashboard?otag=${encodeURIComponent(tag)}`}
+            title={`Every line tagged ${studyTagName(tag, openingTags)}, on the dashboard`}
+            className="inline-flex hover:brightness-125"
+          >
+            <TagPills tags={[tag]} vocabulary={openingTags} />
+          </Link>
+        ))}
+        sub={
+          <span className="inline-flex items-center gap-[7px]">
+            <ColorDot color={opening.color} size="w-2.5 h-2.5" />
+            {opening.color !== 'any' && `As ${COLOR_LABEL[opening.color]}, `}
+            {formatMoves(opening.moves)}
+          </span>
+        }
+        actions={
+          <>
+            <Button kind="default" icon="edit" onClick={() => setForm('edit')}>
+              Edit line
+            </Button>
+            <Button kind="default" href={`/games?opening=${openingId}`}>
+              See these games
+            </Button>
+          </>
+        }
+      />
+
+      {error && <Notice tone="bad">{error}</Notice>}
+
+      {form && (
+        <OpeningForm
+          key={form}
+          initial={form === 'edit' ? opening : null}
+          startWith={form === 'add' ? opening : undefined}
+          others={(openings ?? []).filter(entry => form === 'add' || entry.id !== openingId)}
+          vocabulary={openingTags}
+          onSubmit={save}
+          onClose={() => setForm(null)}
+        />
       )}
 
-      <Panel
-        id="opening-studies"
-        title="Studies"
-        meta={studiesHere.length > 0 ? `${studiesHere.length} here` : undefined}
-        actions={
-          <Button
-            onClick={startStudy}
-            disabled={busy}
+      <div className="grid nav:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-4 items-start">
+        <MoveTreeBoard
+          tree={boardTree}
+          path={at}
+          onPath={next => setCursor(next.length)}
+          orientation={flipped ? (facing === 'white' ? 'black' : 'white') : facing}
+          onFlip={() => setFlipped(on => !on)}
+        />
+
+        <div className="flex flex-col gap-4 min-w-0">
+          {results && results.stats.total > 0 && (
+            <StatRow>
+              <Stat
+                value={`${results.stats.score}%`}
+                label={`score, ${results.stats.total} game${results.stats.total === 1 ? '' : 's'}`}
+              />
+              {results.tally && results.tally.counted > 0 && (
+                <Stat value={<Delta value={Math.round(results.tally.net)} />} label="rating" />
+              )}
+              {results.decidedAt !== null && <Stat value={`Move ${results.decidedAt}`} label="decided, on average" />}
+            </StatRow>
+          )}
+
+          <Panel
+            title="Lines under it"
+            flush
+            actions={
+              <Button kind="default" icon="plus" onClick={() => setForm('add')}>
+                Add a line
+              </Button>
+            }
           >
-            {busy ? 'Starting…' : 'New study'}
-          </Button>
-        }
-      >
-        {studiesHere.length === 0 ? (
-          <p className="text-sm text-zinc-600">
-            Nothing written up yet. A study is where the plans, the patterns and the model
-            games go — and it can point at the structure this line reaches, so that half is
-            written once rather than in every opening that gets there.
-          </p>
-        ) : (
-          <div className="flex flex-col divide-y divide-zinc-800 border border-zinc-800 rounded-xl overflow-hidden">
-            {studiesHere.map(study => (
-              <Link
-                key={study.id}
-                href={withFrom(`/studies/${study.id}`, here)}
-                className="flex items-center gap-3 px-4 py-3 bg-zinc-900 hover:bg-zinc-800 transition-colors"
-              >
-                <ColorDot color={study.color} />
-                <span className="min-w-0 flex-1 text-sm text-zinc-200 truncate">
-                  {study.name}
-                </span>
-                <span
-                  className={`shrink-0 text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${
-                    STUDY_KIND_BADGE[study.kind]
-                  }`}
+            {!node || node.children.length === 0 ? (
+              <p className="px-5 py-4 text-sm text-ink-3">Save a longer line and it files itself under this one.</p>
+            ) : (
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th scope="col">Line</th>
+                    <th scope="col" className="r">Games</th>
+                    <th scope="col" className="hide-m w-1/4">Result</th>
+                    <th scope="col" className="r">Score</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {node.children.map(({ opening: line }) => {
+                    const stats = results?.under.get(line.id)
+                    const played = stats !== undefined && stats.total > 0
+                    return (
+                      <tr key={line.id}>
+                        <th scope="row">
+                          <Link href={`/openings/${line.id}`} className="hover:underline">
+                            {line.name}
+                          </Link>
+                          <span className="block text-xs font-normal text-ink-3">
+                            {formatMoves(line.moves.slice(opening.ply), opening.ply)}
+                          </span>
+                        </th>
+                        <td className="r">{stats?.total ?? 0}</td>
+                        <td className="hide-m">
+                          {played && <ResultBar wins={stats.wins} draws={stats.draws} losses={stats.losses} />}
+                        </td>
+                        <td className="r">{played && `${stats.score}%`}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
+          </Panel>
+
+          <Panel
+            title="Studies about this line"
+            flush
+            actions={
+              <Button kind="default" icon="plus" busy={busy} busyLabel="Starting…" onClick={startStudy}>
+                New study
+              </Button>
+            }
+          >
+            <div className="divide-y divide-line">
+              {studiesHere.length === 0 && (
+                <p className="px-5 py-4 text-sm text-ink-3">
+                  {carriedOver
+                    ? 'You wrote about this line before studies existed. A new study brings it across.'
+                    : 'Nothing written up yet.'}
+                </p>
+              )}
+              {studiesHere.map(study => (
+                <ListRow
+                  key={study.id}
+                  href={withFrom(`/studies/${study.id}`, here)}
+                  lead={<Icon name="study" className="text-ink-3" />}
+                  title={study.name}
+                  sub={study.description}
                 >
-                  {STUDY_KIND_LABEL[study.kind]}
-                </span>
-              </Link>
-            ))}
-          </div>
-        )}
+                  {study.format === 'fixed' && <Tag>{STUDY_KIND_LABEL[study.kind]}</Tag>}
+                </ListRow>
+              ))}
+            </div>
+          </Panel>
 
-        {/*
-          The prose written on this line before studies existed. It is not editable here
-          any more and it is not gone: New study carries it over, and the field is left on
-          the document until it does.
-        */}
-        {carriedOver && studiesHere.length === 0 && (
-          <p className="text-xs text-amber-400">
-            {written > 0
-              ? `${written} idea${written === 1 ? '' : 's'} were written on this line before studies existed.`
-              : 'Something was written on this line before studies existed.'}{' '}
-            New study brings it across.
-          </p>
-        )}
-      </Panel>
+          {waysIn.length > 1 && (
+            <Panel title="Other move orders" flush>
+              <div className="divide-y divide-line">
+                {waysIn.map((line, index) => (
+                  <div key={index} className="flex items-baseline gap-3 px-5 py-3 text-sm">
+                    <span className="flex-1 min-w-0 text-ink break-words">{formatMoves(line.moves)}</span>
+                    {index === 0 && <span className="text-ink-3">Main</span>}
+                  </div>
+                ))}
+              </div>
+            </Panel>
+          )}
 
-      <Panel
-        id="opening-variants"
-        title="Lines saved under this one"
-        meta={
-          node && node.children.length > 0
-            ? `${node.children.length} line${node.children.length === 1 ? '' : 's'}`
-            : undefined
-        }
-      >
-        {!node || node.children.length === 0 ? (
-          <p className="text-sm text-zinc-600">
-            Save a longer line on the openings page and it files itself under this one.
-          </p>
-        ) : (
-          <div className="flex flex-col divide-y divide-zinc-800 border border-zinc-800 rounded-xl overflow-hidden">
-            {node.children.map(child => (
-              <Link
-                key={child.opening.id}
-                href={`/openings/${child.opening.id}`}
-                className="flex items-center gap-3 px-4 py-3 bg-zinc-900 hover:bg-zinc-800 transition-colors"
-              >
-                <ColorDot color={child.opening.color} />
-                <div className="min-w-0 flex-1">
-                  <span className="block text-sm text-zinc-200 truncate">
-                    {child.opening.name}
-                  </span>
-                  <span className="block text-xs text-zinc-600 font-mono truncate">
-                    {formatMoves(child.opening.moves)}
-                  </span>
-                </div>
-                {child.children.length > 0 && (
-                  <span className="shrink-0 text-xs text-zinc-600">
-                    {child.children.length} under it
-                  </span>
-                )}
-              </Link>
-            ))}
-          </div>
-        )}
-      </Panel>
-
-      <p className="text-xs text-zinc-600">
-        The line itself — its name, its moves, its other ways in and which colour it counts
-        for — is edited on{' '}
-        <Link href="/openings" className="text-zinc-400 hover:text-zinc-200 underline">
-          the openings page
-        </Link>
-        .
-      </p>
-    </div>
+          <ConfirmDelete
+            label="Delete line"
+            ask={`Delete ${opening.name}?`}
+            warning="The games stay. The lines saved under it move up to the line above."
+            onConfirm={remove}
+            className="self-start"
+          />
+        </div>
+      </div>
+    </>
   )
 }
 
@@ -376,8 +431,12 @@ export default function OpeningPage() {
   const params = useParams<{ id: string }>()
 
   return (
-    <PageShell title="Opening" wide>
-      {user => <OpeningBody key={params.id} userId={user.uid} openingId={params.id} />}
+    <PageShell title="Opening" header={false}>
+      {user => (
+        <Suspense fallback={<Skeleton rows={8} />}>
+          <OpeningBody key={params.id} userId={user.uid} openingId={params.id} />
+        </Suspense>
+      )}
     </PageShell>
   )
 }

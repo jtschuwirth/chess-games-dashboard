@@ -312,15 +312,15 @@ export function lineTokens(
   })
 }
 
-/** "14... h6 15. Bxh6 gxh6" — a line written from the ply it branches at. */
+/** "14...h6 15.Bxh6 gxh6" — a line written from the ply it branches at. */
 export function formatLine(startPly: number, moves: string[]): string {
   return lineTokens(startPly, moves)
-    .map(token => (token.prefix ? `${token.prefix} ${token.san}` : token.san))
+    .map(token => (token.prefix ? `${token.prefix}${token.san}` : token.san))
     .join(' ')
 }
 
-/** "e4" -> "1. e4", "c6" -> "1... c6", by ply index. */
+/** "e4" -> "1.e4", "c6" -> "1...c6", by ply index. */
 export function plyLabel(index: number, san: string): string {
   const number = Math.floor(index / 2) + 1
-  return index % 2 === 0 ? `${number}. ${san}` : `${number}... ${san}`
+  return index % 2 === 0 ? `${number}.${san}` : `${number}...${san}`
 }

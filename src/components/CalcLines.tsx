@@ -3,24 +3,23 @@
 import { useState } from 'react'
 import { insertCalcLineAfter, newCalcLine, withCalcLine } from '@/lib/daily'
 import type { CalcLine, CalcVerdict } from '@/types/chess'
+import Button from '@/components/Button'
+import Chip from '@/components/Chip'
 import { INPUT_TIGHT as INPUT } from '@/components/ui'
 
 
 /** The rule down the left of a line, which says what you concluded about it. */
 const RULE: Record<CalcVerdict | 'open', string> = {
-  holds: 'border-emerald-500/70',
-  rejected: 'border-rose-500/70',
-  open: 'border-zinc-700',
+  holds: 'border-win/40',
+  rejected: 'border-loss/40',
+  open: 'border-line-strong',
 }
 
-const VERDICT_CHIP: Record<CalcVerdict, { label: string; on: string }> = {
-  holds: { label: 'works', on: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50' },
-  rejected: { label: 'rejected', on: 'bg-rose-500/15 text-rose-300 border-rose-500/50' },
-}
+const VERDICT_WORD: Record<CalcVerdict, string> = { holds: 'Works', rejected: 'Rejected' }
 
 const WHY_PLACEHOLDER: Record<CalcVerdict, string> = {
-  holds: 'why it works',
-  rejected: 'why it is rejected — what refutes it',
+  holds: 'Why it works',
+  rejected: 'What refutes it',
 }
 
 /**
@@ -29,7 +28,7 @@ const WHY_PLACEHOLDER: Record<CalcVerdict, string> = {
  * Written in one box with brackets, a calculation is a paragraph you have to parse to
  * read: which line is the main one, which is a reply to which, which you threw out. Here
  * each line is a row, a sub-variation sits indented under the line it branches from, and
- * the rule down its left says what you concluded — emerald for holds, rose for rejected —
+ * the rule down its left says what you concluded — green for works, red for rejected —
  * so the lines you ruled out read as ruled out without reading them.
  *
  * Nothing is played on a board and nothing is analysed. The point is the order of the
@@ -97,31 +96,26 @@ export default function CalcLines({
             }}
             placeholder={depth === 0 ? '27. e6 Rc7 28. exf7 Kh8' : '28. e7 Rxe7'}
             aria-label="The line"
-            className={`${INPUT} font-mono w-full resize-none field-sizing-content ${
-              verdict === 'rejected' ? 'text-zinc-400' : ''
+            className={`${INPUT} w-full resize-none field-sizing-content ${
+              verdict === 'rejected' ? 'text-ink-2' : ''
             }`}
           />
 
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="flex items-center gap-1">
+            <span className="flex items-center gap-1.5">
               {(['holds', 'rejected'] as CalcVerdict[]).map(option => (
-                <button
+                <Chip
                   key={option}
-                  type="button"
+                  active={verdict === option}
                   onClick={() =>
                     edit(line.id, current => ({
                       ...current,
                       verdict: current.verdict === option ? undefined : option,
                     }))
                   }
-                  className={`px-2 py-0.5 text-[11px] rounded-full border transition-colors ${
-                    verdict === option
-                      ? VERDICT_CHIP[option].on
-                      : 'border-zinc-800 text-zinc-500 hover:text-zinc-200 hover:border-zinc-600'
-                  }`}
                 >
-                  {VERDICT_CHIP[option].label}
-                </button>
+                  {VERDICT_WORD[option]}
+                </Chip>
               ))}
             </span>
 
@@ -131,30 +125,24 @@ export default function CalcLines({
                 onChange={event =>
                   edit(line.id, current => ({ ...current, why: event.target.value }))
                 }
-                placeholder={verdict ? WHY_PLACEHOLDER[verdict] : 'why'}
+                placeholder={verdict ? WHY_PLACEHOLDER[verdict] : 'Why'}
                 aria-label="Why"
-                className={`${INPUT} text-xs py-1 flex-1 min-w-[10rem]`}
+                className={`${INPUT} flex-1 min-w-[10rem]`}
               />
             )}
 
-            <span className={`flex items-center gap-2 ${showWhy ? '' : 'ml-auto'}`}>
-              <button
-                type="button"
-                onClick={() => addSub(line.id)}
-                title="A sub-variation of this line"
-                className="text-[11px] text-zinc-500 hover:text-zinc-200 transition-colors"
-              >
-                + sub
-              </button>
-              <button
-                type="button"
+            <span className={`flex items-center ${showWhy ? '' : 'ml-auto'}`}>
+              <Button kind="quiet" size="sm" onClick={() => addSub(line.id)}>
+                Add a reply
+              </Button>
+              <Button
+                kind="quiet"
+                size="sm"
+                icon="trash"
                 onClick={() => edit(line.id, () => null)}
-                aria-label="Remove this line and its sub-variations"
-                title="Remove this line and its sub-variations"
-                className="text-xs text-zinc-600 hover:text-red-400 transition-colors"
-              >
-                ✕
-              </button>
+                aria-label="Remove this line and what is under it"
+                title="Remove this line and what is under it"
+              />
             </span>
           </div>
 
@@ -173,13 +161,9 @@ export default function CalcLines({
       {lines.length > 0 && (
         <ul className="flex flex-col gap-2">{lines.map(line => renderLine(line, 0))}</ul>
       )}
-      <button
-        type="button"
-        onClick={() => add()}
-        className="self-start text-xs text-zinc-400 hover:text-zinc-100 border border-dashed border-zinc-700 hover:border-zinc-500 rounded-lg px-2.5 py-1 transition-colors"
-      >
-        + line
-      </button>
+      <Button kind="default" size="sm" icon="plus" onClick={() => add()} className="self-start">
+        Add a line
+      </Button>
     </div>
   )
 }
@@ -195,23 +179,23 @@ export function CalcLinesView({ lines }: { lines: CalcLine[] }) {
       >
         <span className="flex items-baseline gap-2 flex-wrap">
           <span
-            className={`text-xs font-mono ${
-              verdict === 'rejected' ? 'text-zinc-500' : 'text-zinc-200'
+            className={`text-sm ${
+              verdict === 'rejected' ? 'text-ink-3' : 'text-ink'
             }`}
           >
-            {line.text || '—'}
+            {line.text || 'Nothing written'}
           </span>
           {verdict && (
             <span
-              className={`text-[10px] uppercase tracking-wide ${
-                verdict === 'holds' ? 'text-emerald-400' : 'text-rose-400'
+              className={`text-sm ${
+                verdict === 'holds' ? 'text-win' : 'text-loss'
               }`}
             >
-              {verdict}
+              {VERDICT_WORD[verdict]}
             </span>
           )}
         </span>
-        {line.why && <span className="text-[11px] text-zinc-400">{line.why}</span>}
+        {line.why && <span className="text-sm text-ink-2">{line.why}</span>}
         {line.children && line.children.length > 0 && (
           <ul className="flex flex-col gap-1 pl-3 pt-1">{line.children.map(renderLine)}</ul>
         )}

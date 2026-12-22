@@ -8,12 +8,10 @@
  * What is left here is the shape of an idea and of a link, which both of them use.
  */
 import type {
-  Color,
   IdeaRank,
   OpeningStudy,
   StudyCitation,
   StudyIdea,
-  StudyLink,
   StudyLinkSectionId,
   StudySectionId,
 } from '@/types/chess'
@@ -45,39 +43,6 @@ export function emptyStudy(): OpeningStudy {
  */
 export function newIdeaId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
-}
-
-export function emptyIdea(section: StudySectionId, side?: Color, rank?: IdeaRank): StudyIdea {
-  const idea: StudyIdea = { id: newIdeaId(), section, text: '' }
-  if (side) idea.side = side
-  if (rank) idea.rank = rank
-  return idea
-}
-
-/** The ideas in one section, optionally narrowed to a side and a rank, in stored order. */
-export function ideasIn(
-  study: OpeningStudy,
-  section: StudySectionId,
-  side?: Color,
-  rank?: IdeaRank,
-): StudyIdea[] {
-  return study.ideas.filter(
-    idea =>
-      idea.section === section &&
-      (side === undefined || idea.side === side) &&
-      (rank === undefined || (idea.rank ?? 'main') === rank),
-  )
-}
-
-/**
- * The links in one section, in stored order — the links half of `ideasIn`.
- *
- * One array holds both sections, the same way one array holds the ideas of both prose
- * sections. A second field per section would make adding a third one a migration rather
- * than a row in the table above.
- */
-export function linksIn(study: OpeningStudy, section: StudyLinkSectionId): StudyLink[] {
-  return study.links.filter(link => link.section === section)
 }
 
 /**
@@ -117,11 +82,6 @@ export function studyHasContent(study: OpeningStudy): boolean {
     study.links.length > 0 ||
     study.alsoReaches.length > 0
   )
-}
-
-/** How many ideas are written here — the figure the openings list shows per row. */
-export function ideaCount(study: OpeningStudy | undefined): number {
-  return (study?.ideas ?? []).filter(idea => idea.text.trim().length > 0).length
 }
 
 /**

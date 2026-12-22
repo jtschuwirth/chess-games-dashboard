@@ -1,245 +1,249 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { BUTTON_OUTLINE } from '@/components/ui'
 import { useSearchParams } from 'next/navigation'
-import AccuracyPanel from '@/components/AccuracyPanel'
-import FilterPanel from '@/components/FilterPanel'
-import MoveFilterRows, { moveFilterPills } from '@/components/MoveFilterRows'
-import MistakeHeatmap from '@/components/MistakeHeatmap'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
-import Panel from '@/components/Section'
-import ReviewPanel from '@/components/ReviewPanel'
-import VerdictPanel from '@/components/VerdictPanel'
-import { formatDuration, timeControlsIn } from '@/lib/clocks'
-import {
-  DEFAULT_FILTERS,
-  ALL_OPENINGS,
-  UNCLASSIFIED_OPENING,
-  patchFilters,
-  readFilters,
-  writeFilters,
-  type Filters,
-} from '@/lib/dashboard-filters'
-import { getGames, getOpenings, getPatterns, getTagGroups } from '@/lib/firestore'
-import { useVocabulary } from '@/lib/use-vocabulary'
+import Button from '@/components/Button'
+import Chip from '@/components/Chip'
+import FilterBar from '@/components/FilterBar'
 import MistakeEditDialog from '@/components/MistakeEditDialog'
-import type { TagGroup } from '@/lib/tags'
-import { withFrom } from '@/lib/nav'
+import MistakeHeatmap from '@/components/MistakeHeatmap'
+import MoveFilterRows, { moveFilterPills } from '@/components/MoveFilterRows'
+import PageShell, { LoadError } from '@/components/PageShell'
+import PieceSprites, { PieceIcon } from '@/components/PieceSprites'
+import ReviewPanel from '@/components/ReviewPanel'
+import Panel from '@/components/Section'
+import { Meter, Stat, StatRow } from '@/components/ui/Figures'
+import PageHeader from '@/components/ui/PageHeader'
+import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
+import Tabs from '@/components/ui/Tabs'
+import { formatDuration } from '@/lib/clocks'
+import { formatDate } from '@/lib/days'
+import { getPatterns, getTagGroups } from '@/lib/firestore'
 import {
   NO_MISTAKE_FILTER,
+  PIECES,
+  PIECE_LABEL,
+  activeMarks,
   activeMoveRows,
+  countBy,
+  except,
   exceptSquares,
-  markTint,
   matchesMistake,
   mistakeRows,
-  readCount,
   readMoveFilter,
   toggleIn,
   writeMoveFilter,
   type MistakeFilter,
+  type MistakeRow,
 } from '@/lib/mistakes'
-import { buildOpeningTree, findPath, flattenTree } from '@/lib/opening'
+import { withFrom } from '@/lib/nav'
 import { patternTags } from '@/lib/pattern'
 import { formatEval, markColor } from '@/lib/review'
+import type { TagGroup } from '@/lib/tags'
+import { useSecondPass } from '@/lib/use-second-pass'
+import { useSlice } from '@/lib/use-slice'
 import {
+  BREADTHS,
+  BREADTH_HINT,
   BREADTH_LABEL,
-  STANDING_BADGE,
+  STANDINGS,
   STANDING_LABEL,
   VERDICT_LABEL,
   breadthOf,
   imbalanceAt,
-  materialGlyphs,
   materialLabel,
   standingOf,
   verdictHint,
+  verdictRecipe,
 } from '@/lib/verdict'
-import PieceSprites, { PieceIcon } from '@/components/PieceSprites'
-import { arrivalCounts, positionKeyMap, scopeGames } from '@/lib/scope'
-import type { GameRecord, OpeningLine, PatternRecord } from '@/types/chess'
-import type { MistakeRow } from '@/lib/mistakes'
+import type { GameRecord, PatternRecord, VerdictKind } from '@/types/chess'
 
-/** How many rows before the list becomes a page you scroll rather than read. */
-const PAGE_SIZE = 60
+const FIRST = 25
+const PAGE = 50
+const TOP_KINDS = 7
 
+const MARK_NAME: Record<string, string> = { '??': 'Blunders', '?': 'Mistakes', '?!': 'Inaccuracies' }
 
-/**
- * What the second pass made of one marked move, on the row it belongs to.
- *
- * The same three things the game view shows and in the same words, because a descriptor
- * that reads one way in a list and another on the game it came from is two vocabularies:
- * the name of the fall, coloured by the band it fell FROM, then the fall itself and how
- * many of the engine's candidates held — which is the part that says whether there was a
- * line to find or whether anything reasonable would have done.
- *
- * Nothing is drawn for a move the pass has not read, rather than a placeholder: the
- * panel's own heading says how many of those there are, which is the honest place for it.
- */
-function Reading({ row }: { row: MistakeRow }) {
-  if (!row.verdict) return <span />
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-  const from = standingOf(row.cpBefore)
-  const to = standingOf(row.cpAfter)
-  const breadth = breadthOf(row.verdict.holds, row.verdict.looked)
-  const imbalance = imbalanceAt(row.verdict)
-
+/** Named amounts as bars, and each one the filter for itself. */
+function Bars({
+  title,
+  rows,
+  picked,
+  onPick,
+}: {
+  title: string
+  rows: { value: string; label: string; count: number; title?: string }[]
+  picked: string[]
+  onPick: (value: string) => void
+}) {
+  const most = Math.max(1, ...rows.map(row => row.count))
   return (
-    /* below lg the row keeps the move, the square, the evaluation and the clock: a
-       descriptor truncated to two characters is noise where those are still the point */
-    <span className="hidden lg:flex items-center gap-2 min-w-0 flex-1">
-      <span
-        title={verdictHint(from, to, breadth)}
-        className={`min-w-0 truncate text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${STANDING_BADGE[from]}`}
-      >
-        {VERDICT_LABEL[row.verdict.verdict]}
-      </span>
+    <div className="flex flex-col gap-1">
+      <h3 className="text-sm font-semibold text-ink mb-1">{title}</h3>
+      {rows.map(row => {
+        const on = picked.includes(row.value)
+        return (
+          <button
+            key={row.value}
+            type="button"
+            aria-pressed={on}
+            disabled={row.count === 0 && !on}
+            onClick={() => onPick(row.value)}
+            title={row.title}
+            className={`flex items-center gap-3 -mx-2 px-2 py-1 rounded-tag text-sm text-left transition-colors enabled:hover:bg-raised disabled:opacity-45 disabled:cursor-default ${
+              on ? 'bg-fill-you text-you' : ''
+            }`}
+          >
+            <span className="w-16 shrink-0">{row.label}</span>
+            <Meter share={row.count / most} tone={on ? 'you' : 'neutral'} />
+            <span className="w-7 shrink-0 text-right font-medium text-ink">{row.count}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
 
-      {/*
-        Where it landed and how many held. Where it started is its own column now, so
-        printing `winning → level` here would be the same word twice on one row.
-      */}
-      <span
-        className="hidden xl:inline text-[11px] text-zinc-600 whitespace-nowrap"
-        title={`${STANDING_LABEL[from]} → ${STANDING_LABEL[to]}, ${BREADTH_LABEL[breadth]}`}
-      >
-        → {STANDING_LABEL[to]} · {row.verdict.holds}/{row.verdict.looked} good
-      </span>
-
-      {imbalance && (
-        <span
-          className="hidden lg:inline text-[11px] text-zinc-500 whitespace-nowrap"
-          title={materialLabel(imbalance)}
-        >
-          {materialGlyphs(imbalance)}
-        </span>
+function Kinds({ rows }: { rows: MistakeRow[] }) {
+  const [all, setAll] = useState(false)
+  const kinds = useMemo(() => {
+    const read = rows.flatMap(row => (row.verdict ? [row.verdict.verdict] : []))
+    return [...countBy(read, kind => kind)].sort((a, b) => b[1] - a[1]) as [VerdictKind, number][]
+  }, [rows])
+  if (kinds.length === 0) return <p className="text-sm text-ink-3">None of these moves have been read yet.</p>
+  return (
+    <div className="flex flex-col gap-3">
+      {(all ? kinds : kinds.slice(0, TOP_KINDS)).map(([kind, count]) => (
+        <div key={kind} title={verdictRecipe(kind)} className="flex flex-col gap-[5px]">
+          <div className="flex justify-between text-sm text-ink">
+            {sentence(VERDICT_LABEL[kind])}
+            <span className="font-medium">{count}</span>
+          </div>
+          <Meter share={count / kinds[0][1]} tone="mistake" />
+        </div>
+      ))}
+      {kinds.length > TOP_KINDS && (
+        <Button kind="quiet" onClick={() => setAll(current => !current)} className="self-start -ml-3.5">
+          {all ? 'Show fewer kinds' : `Show ${kinds.length - TOP_KINDS} more kinds`}
+        </Button>
       )}
-    </span>
+    </div>
+  )
+}
+
+function Row({ row, href, onEdit }: { row: MistakeRow; href: string; onEdit: () => void }) {
+  const { verdict, game } = row
+  const breadth = verdict && breadthOf(verdict.holds, verdict.looked)
+  const imbalance = verdict && imbalanceAt(verdict)
+  const kind = verdict && sentence(VERDICT_LABEL[verdict.verdict])
+  return (
+    <tr>
+      <th scope="row">
+        <Link href={href} className="flex items-center gap-3 font-semibold hover:underline">
+          <span className="bg-board-dark rounded-tag shrink-0">
+            <PieceIcon piece={row.piece} color={game.color} size="w-[26px] h-[26px]" />
+          </span>
+          <span className="whitespace-nowrap">
+            {row.moveNumber}
+            {game.color === 'white' ? '.' : '...'}
+            {row.san}
+            <span className={markColor(row.tag)}>{row.tag}</span>
+          </span>
+        </Link>
+        <span className="nav:hidden block mt-1 text-xs font-normal text-ink-3">
+          {[kind, game.opponent].filter(Boolean).join(', ')}
+        </span>
+      </th>
+      <td className="whitespace-nowrap">
+        {formatEval(row.cpBefore, game.color)} <span className="text-ink-3">to</span>{' '}
+        <span className="font-medium text-ink">{formatEval(row.cpAfter, game.color)}</span>
+      </td>
+      <td
+        className="hide-m"
+        title={
+          breadth
+            ? [verdictHint(standingOf(row.cpBefore), standingOf(row.cpAfter), breadth), imbalance && materialLabel(imbalance)]
+                .filter(Boolean)
+                .join('. ')
+            : undefined
+        }
+      >
+        {kind ?? <span className="text-ink-3">Not read</span>}
+      </td>
+      <td className="hide-m">{sentence(STANDING_LABEL[row.stood])}</td>
+      <td className="hide-m" title={verdict ? `${verdict.holds} of ${verdict.looked} moves were good` : undefined}>
+        {breadth && sentence(BREADTH_LABEL[breadth])}
+      </td>
+      <td className="r hide-m whitespace-nowrap">{row.think !== null && formatDuration(row.think)}</td>
+      <td className="hide-m" title={formatDate(game.playedAt)}>
+        {game.opponent}
+      </td>
+      <td className="r">
+        <span className="inline-flex items-center gap-1">
+          {/* the drill over this row's game, with nothing dealt yet */}
+          <span className="max-nav:hidden">
+            <Button
+              kind="quiet"
+              icon="target"
+              href={`/learn?game=${encodeURIComponent(game.id)}`}
+              title="Practise this game"
+              aria-label={`Practise the game against ${game.opponent}`}
+            />
+          </span>
+          <Button kind="default" onClick={onEdit} aria-label={`Write up ${row.san}`}>
+            {row.reviewed ? 'Edit write-up' : 'Write up'}
+          </Button>
+        </span>
+      </td>
+    </tr>
   )
 }
 
 function MistakesBody({ userId }: { userId: string }) {
-  const searchParams = useSearchParams()
-  const [games, setGames] = useState<GameRecord[] | null>(null)
-  const [openings, setOpenings] = useState<OpeningLine[]>([])
+  const params = useSearchParams()
+  const [filter, setFilter] = useState<MistakeFilter>(() => readMoveFilter(new URLSearchParams(params.toString())))
+  const [view, setView] = useState<'moves' | 'tags'>(params.get('view') === 'tags' ? 'tags' : 'moves')
+  const slice = useSlice(userId, { ...writeMoveFilter(filter), ...(view === 'tags' ? { view } : {}) })
+  const { games, setGames, scoped, error, reload, bar, search, filters, patch } = slice
   const [patterns, setPatterns] = useState<PatternRecord[]>([])
-  const [filters, setFilters] = useState<Filters>(() => readFilters(searchParams))
-  /** The four this page adds. They are not in the query string the game view reads. */
-  const [mistakeFilter, setMistakeFilter] = useState<MistakeFilter>(() =>
-    readMoveFilter(new URLSearchParams(searchParams.toString())),
-  )
-  const [limit, setLimit] = useState(PAGE_SIZE)
   /** The tag vocabulary, which the write-up form offers. */
   const [vocabulary, setVocabulary] = useState<TagGroup[]>([])
-  /** The move whose write-up is open in the dialog. */
   const [editing, setEditing] = useState<MistakeRow | null>(null)
-  const [refreshing, setRefreshing] = useState(false)
-  const [loadError, setLoadError] = useState<string | null>(null)
-
-  /** The same mirror the games dashboard keeps, so a link restores the same slice. */
-  useEffect(() => {
-    // the moves rows beside the games', so a reload keeps both
-    const query = new URLSearchParams(writeFilters(filters).replace(/^\?/, ''))
-    Object.entries(writeMoveFilter(mistakeFilter)).forEach(([key, value]) => query.set(key, value))
-    const text = query.toString()
-    window.history.replaceState(null, '', window.location.pathname + (text ? `?${text}` : ''))
-  }, [filters, mistakeFilter])
-
-  const patch = useCallback((changes: Partial<Filters>) => {
-    setFilters(prev => patchFilters(prev, changes))
-    setLimit(PAGE_SIZE)
-  }, [])
-
-  const openingTags = useVocabulary(userId, 'openings')
-
-  const load = useCallback(
-    (options?: { fresh: true }) =>
-      Promise.all([
-        getGames(userId, options),
-        getOpenings(userId, options),
-        getPatterns(userId, options),
-        getTagGroups(userId),
-      ])
-        .then(([loadedGames, loadedOpenings, loadedPatterns, loadedTags]) => {
-          setVocabulary(loadedTags)
-          setGames(loadedGames)
-          setOpenings(loadedOpenings)
-          setPatterns(loadedPatterns)
-          setLoadError(null)
-        })
-        .catch(caught =>
-          setLoadError(errorText(caught, 'Could not load your games from Firestore.')),
-        ),
-    [userId],
-  )
+  const [limit, setLimit] = useState(FIRST)
 
   useEffect(() => {
-    load()
-  }, [load])
+    // the page reads without these; a write-up without them still saves
+    Promise.all([getPatterns(userId, { fresh: false }), getTagGroups(userId)])
+      .then(([loadedPatterns, loadedTags]) => {
+        setPatterns(loadedPatterns)
+        setVocabulary(loadedTags)
+      })
+      .catch(() => {})
+  }, [userId])
 
-  const refresh = useCallback(() => {
-    setRefreshing(true)
-    load({ fresh: true }).finally(() => setRefreshing(false))
-  }, [load])
-
-  const tree = useMemo(() => buildOpeningTree(openings), [openings])
-  const allNodes = useMemo(() => flattenTree(tree), [tree])
-  const positionKeys = useMemo(() => positionKeyMap(games ?? []), [games])
-  const availableControls = useMemo(() => timeControlsIn(games ?? []), [games])
-  const patternTagList = useMemo(() => patternTags(patterns), [patterns])
-
-  const path = useMemo(
-    () =>
-      filters.opening === ALL_OPENINGS || filters.opening === UNCLASSIFIED_OPENING
-        ? []
-        : findPath(tree, filters.opening),
-    [tree, filters.opening],
+  const pass = useSecondPass(userId, scoped, judged =>
+    setGames(previous => (previous ?? []).map(game => (game.id === judged.id ? judged : game))),
   )
 
-  const scoped = useMemo(
-    () => scopeGames(games ?? [], tree, positionKeys, filters),
-    [games, tree, positionKeys, filters],
-  )
-  /** The Arrival chips' counts — null, and the row hidden, until a line is picked. */
-  const arrivals = useMemo(
-    () => arrivalCounts(games ?? [], tree, positionKeys, filters),
-    [games, tree, positionKeys, filters],
-  )
-
-
-  /*
-   * Every marked move in the slice, before this page's own two filters. The chips are
-   * counted against this rather than against the filtered rows, so each one says what it
-   * would give you — otherwise every chip but the active one reads zero, which is the
-   * rule the patterns finder already follows.
-   */
   const all = useMemo(() => mistakeRows(scoped), [scoped])
-  const rows = useMemo(
-    () => all.filter(row => matchesMistake(row, mistakeFilter)),
-    [all, mistakeFilter],
-  )
-  /*
-   * The board is the control that sets the square filter, so it is drawn with that one
-   * left off — picking e5 must not leave a board with e5 on it and nothing else to pick.
-   * Every other filter still narrows it, which is what makes "where do my queen blunders
-   * land" a board worth choosing from.
-   */
-  const heatRows = useMemo(
-    () => all.filter(row => matchesMistake(row, exceptSquares(mistakeFilter))),
-    [all, mistakeFilter],
-  )
-
-  /* what the second pass has been over, which a column drawn from it has to say */
-  const read = useMemo(() => readCount(rows), [rows])
-
-  const search = useMemo(() => writeFilters(filters), [filters])
-  // the moves rows go along too: Learn reads the same ones, and waits for Apply
-  const learnHref = useMemo(() => {
-    const query = new URLSearchParams(search.replace(/^\?/, ''))
-    Object.entries(writeMoveFilter(mistakeFilter)).forEach(([key, value]) => query.set(key, value))
-    const text = query.toString()
-    return `/learn${text ? `?${text}` : ''}`
-  }, [search, mistakeFilter])
+  const rows = useMemo(() => all.filter(row => matchesMistake(row, filter)), [all, filter])
+  // the board sets the square filter, so it is drawn with that one left off
+  const heatRows = useMemo(() => all.filter(row => matchesMistake(row, exceptSquares(filter))), [all, filter])
+  // each row of bars counted with the others in force and not its own, so all of it stays pressable
+  const bars = useMemo(() => {
+    const by = (row: keyof MistakeFilter, of: (entry: MistakeRow) => string) =>
+      countBy(all.filter(entry => matchesMistake(entry, except(filter, row))), of)
+    return {
+      stood: by('stood', row => row.stood),
+      pieces: by('pieces', row => row.piece),
+      breadth: by('breadth', row => row.breadth ?? ''),
+      marks: by('marks', row => row.tag),
+    }
+  }, [all, filter])
+  const patternTagList = useMemo(() => patternTags(patterns), [patterns])
   /* the row being edited, over the game as it stands now, so a save shows straight away */
   const editingRow = useMemo(() => {
     if (!editing) return null
@@ -247,208 +251,258 @@ function MistakesBody({ userId }: { userId: string }) {
     return { ...editing, game }
   }, [editing, games])
 
-  if (loadError) return <LoadError message={loadError} onRetry={() => load()} />
-  if (!games) return <Spinner />
-
-  const toggleSquare = (square: string) =>
-    setMistakeFilter(current => ({ ...current, squares: toggleIn(current.squares, square) }))
+  const marks = activeMarks()
+  const marked = marks.reduce((sum, mark) => sum + (bars.marks.get(mark) ?? 0), 0)
+  // the deal also holds moves you starred or wrote up without a mark, so the marks go along
+  const practice = new URLSearchParams({
+    ...Object.fromEntries(new URLSearchParams(search)),
+    ...writeMoveFilter({ ...filter, marks: filter.marks.length > 0 ? filter.marks : marks }),
+    start: '1',
+  })
+  const pick = <K extends 'stood' | 'pieces' | 'breadth'>(row: K) => (value: string) =>
+    setFilter(current => ({ ...current, [row]: toggleIn(current[row] as string[], value) }))
+  const count = (tag: string) => rows.filter(row => row.tag === tag).length
 
   return (
     <>
-      <FilterPanel
-        filters={filters}
-        setFilters={setFilters}
-        patch={patch}
-        games={games}
-        scoped={scoped}
-        allNodes={allNodes}
-        openings={openings}
-        openingTags={openingTags}
-        availableControls={availableControls}
-        path={path}
-        refresh={refresh}
-        refreshing={refreshing}
-        arrivals={arrivals}
-        extraActive={activeMoveRows(mistakeFilter)}
-        extraPills={moveFilterPills(mistakeFilter, setMistakeFilter)}
-        onReset={() => {
-          setFilters(DEFAULT_FILTERS)
-          setMistakeFilter(NO_MISTAKE_FILTER)
-        }}
-        extraTitle="Moves"
-        extra={<MoveFilterRows facts={all} filter={mistakeFilter} onChange={setMistakeFilter} noun="mistake" />}
-      />
-
-      <MistakeHeatmap
-        rows={heatRows}
-        selected={mistakeFilter.squares}
-        onToggle={toggleSquare}
-        onClear={() => setMistakeFilter(current => ({ ...current, squares: [] }))}
-      />
-
-      <AccuracyPanel games={scoped} />
-
-      <VerdictPanel
-        userId={userId}
-        games={scoped}
-        onJudged={judged =>
-          setGames(prev => (prev ?? []).map(game => (game.id === judged.id ? judged : game)))
-        }
-      />
-
-      <ReviewPanel
-        patternTags={patternTagList}
-        games={scoped}
-        activeTag={filters.tag}
-        onPickTag={value => patch({ tag: value })}
-        hrefFor={game => withFrom(`/games/${game.id}${search}`, '/mistakes')}
-        drillHref={learnHref}
-      />
-
-      <Panel
-        id="mistake-list"
-        title="Every mistake"
+      <PageHeader
+        title="Mistakes"
         actions={
-          <Link href={learnHref} className={BUTTON_OUTLINE}>
-            Practise in Learn
-          </Link>
+          rows.length > 0 && (
+            <Button icon="target" href={`/learn?${practice}`}>
+              Practise all {rows.length}
+            </Button>
+          )
         }
-        meta={
-          <span title="The second pass reads the marked moves one at a time. What it has not read carries no descriptor — Read more on the panel above.">
-            {rows.length}
-            {rows.length === all.length ? '' : ` of ${all.length}`}
-            <span className="text-zinc-600"> · {read} read</span>
-          </span>
-        }
-      >
-        {rows.length === 0 ? (
-          <p className="text-sm text-zinc-600">
-            Nothing marked in this slice. Analyse some games, or widen the filters.
-          </p>
-        ) : (
-          <>
-            {/* defines the symbols every row's <use> points at; draws nothing itself */}
-            <PieceSprites />
+      />
+      {error ? (
+        <LoadError message={error} onRetry={reload} />
+      ) : games === null ? (
+        <Skeleton rows={8} />
+      ) : (
+        <>
+          <FilterBar
+            {...bar}
+            moves={{
+              rows: <MoveFilterRows facts={all} filter={filter} onChange={setFilter} noun="mistake" />,
+              active: activeMoveRows(filter),
+              pills: moveFilterPills(filter, setFilter),
+              onReset: () => setFilter(NO_MISTAKE_FILTER),
+              count: `Show ${rows.length} ${rows.length === 1 ? 'mistake' : 'mistakes'}`,
+            }}
+          />
+          <Tabs
+            label="Mistakes"
+            tabs={[
+              { value: 'moves', label: 'By move' },
+              { value: 'tags', label: 'By tag' },
+            ]}
+            value={view}
+            onChange={setView}
+          />
 
-            {/* flush in the panel, like the other wide tables */}
-            <div className="-mx-5 flex flex-col divide-y divide-zinc-800/70">
-              {rows.slice(0, limit).map(row => (
-                <div key={`${row.game.id}:${row.ply}`} className="flex items-center hover:bg-zinc-800/50 transition-colors">
-                <Link
-                  href={withFrom(`/games/${row.game.id}${search}`, '/mistakes')}
-                  /*
-                    A flex row with a fixed-width cluster on the left rather than a grid:
-                    the columns still line up, because each of those is a fixed width, and
-                    what wants to disappear at a narrower window can simply be hidden
-                    without a second grid template to keep in step with the first.
-
-                    The order is what you are scanning for. The piece and the move say
-                    WHAT, the evaluation says what it cost, the clock says how long you
-                    took over it and the band says where you were standing — those five
-                    are the row. Who you were playing and when are how you find the game
-                    again afterwards, so they go right, small, and out of the way.
-                  */
-                  className="flex-1 min-w-0 flex max-sm:flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-0.5 pl-5 pr-2 py-2"
-                >
-                  <PieceIcon piece={row.piece} color={row.game.color} />
-
-                  <span className="font-mono text-sm text-zinc-200 whitespace-nowrap w-[6.5rem] shrink-0">
-                    {row.moveNumber}
-                    {row.game.color === 'white' ? '.' : '…'} {row.san}
-                    <span className={markColor(row.tag)}>{row.tag}</span>
-                  </span>
-
-                  <span
-                    className="max-sm:hidden text-xs font-mono px-1.5 py-0.5 rounded text-center w-9 shrink-0"
-                    style={{ background: `${markTint(row.tag)}22`, color: markTint(row.tag) }}
-                    title={`Landed on ${row.square}`}
-                  >
-                    {row.square}
-                  </span>
-
-                  {/* what it cost, which is the figure the row is about */}
-                  <span className="font-mono text-sm tabular-nums whitespace-nowrap sm:w-[7rem] shrink-0">
-                    <span className="text-zinc-400">
-                      {formatEval(row.cpBefore, row.game.color)}
-                    </span>
-                    <span className="text-zinc-600"> → </span>
-                    <span className={markColor(row.tag)}>
-                      {formatEval(row.cpAfter, row.game.color)}
-                    </span>
-                  </span>
-
-                  {/* and how long you took over it */}
-                  <span
-                    className="hidden sm:block text-sm tabular-nums text-zinc-400 whitespace-nowrap w-[4.5rem] shrink-0"
-                    title="Time spent on this move"
-                  >
-                    {row.think === null ? '—' : formatDuration(row.think)}
-                  </span>
-
-                  <span
-                    className={`hidden md:block text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border text-center w-[4.75rem] shrink-0 ${STANDING_BADGE[row.stood]}`}
-                    title={`You were ${STANDING_LABEL[row.stood]} before this move`}
-                  >
-                    {STANDING_LABEL[row.stood]}
-                  </span>
-
-                  <Reading row={row} />
-
-                  {/* a line of its own on a phone, where the row has no width left for it */}
-                  <span className="sm:ml-auto text-xs text-zinc-600 min-w-0 truncate sm:text-right max-sm:basis-full max-sm:pl-8">
-                    {row.think !== null && (
-                      <span className="sm:hidden">{formatDuration(row.think)} · </span>
-                    )}
-                    vs {row.game.opponent}
-                    <span className="text-zinc-700">
-                      {' '}
-                      · {new Date(row.game.playedAt).toLocaleDateString()}
-                    </span>
-                  </span>
-                </Link>
-                {/* the drill over this row's game, with nothing dealt yet */}
-                <Link
-                  href={`/learn?game=${encodeURIComponent(row.game.id)}`}
-                  title="Learn from this game"
-                  aria-label={`Learn from the game against ${row.game.opponent}`}
-                  className="shrink-0 mr-1.5 w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-lg border border-zinc-800 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200 transition-colors"
-                >
-                  <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                    <circle cx="12" cy="12" r="8" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                </Link>
-                {/* outside the link: editing the write-up is not opening the game */}
-                <button
-                  type="button"
-                  onClick={() => setEditing(row)}
-                  title={row.reviewed || row.starred ? 'Edit the write-up' : 'Write it up'}
-                  aria-label={`Edit the write-up of ${row.san}`}
-                  className={`shrink-0 mr-3 w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-lg border transition-colors ${
-                    row.reviewed
-                      ? 'border-sky-500/40 text-sky-300 hover:border-sky-400'
-                      : 'border-zinc-800 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200'
-                  }`}
-                >
-                  <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M4 20h4L19 9l-4-4L4 16z" />
-                  </svg>
-                </button>
-                </div>
-              ))}
-            </div>
-
-            {rows.length > limit && (
-              <button
-                onClick={() => setLimit(current => current + PAGE_SIZE)}
-                className="self-start text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
+          {view === 'tags' ? (
+            <ReviewPanel
+              patternTags={patternTagList}
+              games={scoped}
+              activeTag={filters.tag}
+              onPickTag={tag => patch({ tag })}
+              hrefFor={game => withFrom(`/games/${game.id}${search}`, '/mistakes')}
+            />
+          ) : all.length === 0 ? (
+            <Panel>
+              <EmptyState
+                title="Nothing marked here"
+                action={
+                  <Button kind="default" href={`/games${search}`}>
+                    Choose games to analyse
+                  </Button>
+                }
               >
-                Show {Math.min(PAGE_SIZE, rows.length - limit)} more
-              </button>
-            )}
-          </>
-        )}
-      </Panel>
+                The engine has marked no moves in these games. Analyse some, or widen the filters.
+              </EmptyState>
+            </Panel>
+          ) : (
+            <>
+              <StatRow>
+                <Stat
+                  value={rows.length}
+                  label={`marked moves in ${scoped.length} ${scoped.length === 1 ? 'game' : 'games'}`}
+                />
+                {marks.map(mark => (
+                  <Stat
+                    key={mark}
+                    value={
+                      <>
+                        {count(mark)} <span className={markColor(mark)}>{mark}</span>
+                      </>
+                    }
+                    label={MARK_NAME[mark].toLowerCase()}
+                  />
+                ))}
+                <Stat value={rows.filter(row => row.stood === 'winning').length} label="played from a winning position" />
+              </StatRow>
+
+              {pass.error && <Notice tone="bad">{pass.error}</Notice>}
+              {pass.running ? (
+                <Notice
+                  tone="info"
+                  action={
+                    <Button kind="default" size="sm" onClick={pass.stop}>
+                      Stop
+                    </Button>
+                  }
+                >
+                  Reading move {Math.min(pass.running.done + 1, pass.running.total)} of {pass.running.total}. What has
+                  been read is saved.
+                </Notice>
+              ) : (
+                pass.toRead > 0 && (
+                  <Notice
+                    action={
+                      <Button
+                        kind="default"
+                        size="sm"
+                        disabled={pass.blocked}
+                        title={pass.blocked ? 'The engine is analysing games' : undefined}
+                        onClick={pass.readAll}
+                      >
+                        Read {pass.toRead} more
+                      </Button>
+                    }
+                  >
+                    {pass.toRead} marked {pass.toRead === 1 ? 'move has' : 'moves have'} no kind yet. Reading them takes
+                    about {Math.max(1, Math.round((pass.toRead * 6) / 60))} min.
+                  </Notice>
+                )
+              )}
+
+              <div className="grid gap-4 nav:grid-cols-[380px_minmax(0,1fr)]">
+                <MistakeHeatmap
+                  rows={heatRows}
+                  selected={filter.squares}
+                  onToggle={square =>
+                    setFilter(current => ({ ...current, squares: toggleIn(current.squares, square) }))
+                  }
+                  onClear={() => setFilter(current => ({ ...current, squares: [] }))}
+                />
+                <Panel title="What kind they were">
+                  <div className="grid gap-7 md:grid-cols-2">
+                    <Kinds rows={rows} />
+                    <div className="flex flex-col gap-5">
+                      <Bars
+                        title="Where you stood before the move"
+                        picked={filter.stood}
+                        onPick={pick('stood')}
+                        rows={[...STANDINGS]
+                          .reverse()
+                          .filter(standing => bars.stood.has(standing) || filter.stood.includes(standing))
+                          .map(standing => ({
+                            value: standing,
+                            label: sentence(STANDING_LABEL[standing]),
+                            count: bars.stood.get(standing) ?? 0,
+                          }))}
+                      />
+                      <Bars
+                        title="Piece you moved"
+                        picked={filter.pieces}
+                        onPick={pick('pieces')}
+                        rows={PIECES.map(piece => ({
+                          value: piece,
+                          label: PIECE_LABEL[piece],
+                          count: bars.pieces.get(piece) ?? 0,
+                        })).sort((a, b) => b.count - a.count)}
+                      />
+                      <Bars
+                        title="What the position asked for"
+                        picked={filter.breadth}
+                        onPick={pick('breadth')}
+                        rows={BREADTHS.map(breadth => ({
+                          value: breadth,
+                          label: sentence(BREADTH_LABEL[breadth]),
+                          count: bars.breadth.get(breadth) ?? 0,
+                          title: BREADTH_HINT[breadth],
+                        }))}
+                      />
+                    </div>
+                  </div>
+                </Panel>
+              </div>
+
+              <Panel
+                flush
+                title="Every mistake"
+                actions={
+                  <>
+                    <Chip
+                      active={filter.marks.length === 0}
+                      count={marked}
+                      onClick={() => setFilter(current => ({ ...current, marks: [] }))}
+                    >
+                      All
+                    </Chip>
+                    {marks.map(mark => (
+                      <Chip
+                        key={mark}
+                        active={filter.marks.includes(mark)}
+                        count={bars.marks.get(mark) ?? 0}
+                        onClick={() => setFilter(current => ({ ...current, marks: [mark] }))}
+                      >
+                        {MARK_NAME[mark]}
+                      </Chip>
+                    ))}
+                  </>
+                }
+              >
+                {rows.length === 0 ? (
+                  <EmptyState title="No mistakes match">Widen the filters to see more.</EmptyState>
+                ) : (
+                  <>
+                    {/* the symbols every row's piece points at; draws nothing itself */}
+                    <PieceSprites />
+                    <table className="tbl">
+                      <thead>
+                        <tr>
+                          <th className="nav:w-[15%]">Move</th>
+                          <th className="nav:w-[14%]">Evaluation</th>
+                          <th className="hide-m w-[18%]">Kind</th>
+                          <th className="hide-m w-[9%]">You were</th>
+                          <th className="hide-m w-[9%]">Position</th>
+                          <th className="r hide-m w-[8%]">Time</th>
+                          <th className="hide-m w-[12%]">Opponent</th>
+                          <th>
+                            <span className="sr-only">Actions</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.slice(0, limit).map(row => (
+                          <Row
+                            key={`${row.game.id}:${row.ply}`}
+                            row={row}
+                            href={withFrom(`/games/${row.game.id}${search}`, '/mistakes')}
+                            onEdit={() => setEditing(row)}
+                          />
+                        ))}
+                      </tbody>
+                    </table>
+                    {rows.length > limit && (
+                      <div className="flex items-center justify-between px-4 nav:px-5 py-4 border-t border-line">
+                        <span className="text-sm text-ink-3">
+                          Showing {limit} of {rows.length}
+                        </span>
+                        <Button kind="default" onClick={() => setLimit(current => current + PAGE)}>
+                          Show {Math.min(PAGE, rows.length - limit)} more
+                        </Button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </Panel>
+            </>
+          )}
+        </>
+      )}
       <MistakeEditDialog
         userId={userId}
         row={editingRow}
@@ -456,8 +510,8 @@ function MistakesBody({ userId }: { userId: string }) {
         patternTags={patternTagList}
         onClose={() => setEditing(null)}
         onReviewed={(gameId, review) =>
-          setGames(prev =>
-            (prev ?? []).map(game =>
+          setGames(previous =>
+            (previous ?? []).map(game =>
               game.id === gameId ? ({ ...game, review: review ?? undefined } as GameRecord) : game,
             ),
           )
@@ -469,9 +523,9 @@ function MistakesBody({ userId }: { userId: string }) {
 
 export default function MistakesPage() {
   return (
-    <PageShell title="Mistakes" wide>
+    <PageShell title="Mistakes" header={false}>
       {user => (
-        <Suspense fallback={<Spinner />}>
+        <Suspense fallback={<Skeleton rows={8} />}>
           <MistakesBody userId={user.uid} />
         </Suspense>
       )}

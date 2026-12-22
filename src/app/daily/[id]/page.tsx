@@ -1,14 +1,22 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import BackLink from '@/components/BackLink'
+import Link from 'next/link'
+import Button from '@/components/Button'
 import Chip from '@/components/Chip'
 import ColorDot from '@/components/ColorDot'
 import MethodCard from '@/components/MethodCard'
 import MoveLogForm from '@/components/MoveLogForm'
 import MoveTreeBoard from '@/components/MoveTreeBoard'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
+import PageShell, { LoadError, errorText } from '@/components/PageShell'
+import { Field, Label } from '@/components/Label'
+import Modal from '@/components/Modal'
+import { UnsavedDot } from '@/components/Unsaved'
+import PageHeader from '@/components/ui/PageHeader'
+import Segmented from '@/components/ui/Segmented'
+import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
+import { useCrumb } from '@/lib/use-crumb'
 import Panel from '@/components/Section'
 import {
   dailyBody,
@@ -16,7 +24,6 @@ import {
   dailyProgress,
   dailyTree,
   emptyLog,
-  formatEvalGuess,
   inBookAt,
   isYourMove,
   logHasContent,
@@ -46,12 +53,10 @@ import {
   START_FEN,
 } from '@/lib/movetree'
 import type { DailyGame, GameRecord, GameResult, MoveLog, MoveStep } from '@/types/chess'
-import { INPUT } from '@/components/ui'
+import { INPUT, LINK, TEXTAREA } from '@/components/ui'
 import ConfirmDelete from '@/components/ConfirmDelete'
 import DraftBanner from '@/components/DraftBanner'
 
-
-const RESULTS: GameResult[] = ['win', 'draw', 'loss']
 
 function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
   const router = useRouter()
@@ -59,7 +64,10 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
   const [missing, setMissing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
+  /** The dialog holding the result, the opponent and the note on the whole game. */
+  const [finishing, setFinishing] = useState(false)
+  const crumb = useCrumb({ href: '/daily', label: 'Daily games' })
+  const stepsHref = withFrom('/daily/steps', `/daily/${gameId}`)
   const [error, setError] = useState<string | null>(null)
   const [restored, setRestored] = useState<number | null>(null)
   /** The game as the server last had it, for what "unsaved" means. */
@@ -124,7 +132,6 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
         writeDraft('daily', userId, gameId, next)
         return next
       })
-      setSaved(false)
     },
     [userId, gameId],
   )
@@ -201,7 +208,6 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
       setGame(kept)
       setSavedGame(kept)
       setRestored(null)
-      setSaved(true)
     } catch (caught) {
       setError(errorText(caught, 'Could not save that game.'))
     } finally {
@@ -224,13 +230,12 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
   if (loadError) return <LoadError message={loadError} onRetry={load} />
   if (missing) {
     return (
-      <div className="flex flex-col gap-3">
-        <p className="text-sm text-zinc-400">That game is not here any more.</p>
-        <BackLink fallback={{ href: '/daily', label: 'Daily games' }} />
-      </div>
+      <EmptyState title="This game is gone" action={<Button href="/daily">Back to daily games</Button>}>
+        It was deleted, or the link is wrong.
+      </EmptyState>
     )
   }
-  if (!game || !tree || !progress || !steps) return <Spinner />
+  if (!game || !tree || !progress || !steps) return <Skeleton rows={8} />
 
   /** The move about to be played from where the board is standing. */
   const ply = path.length
@@ -255,83 +260,106 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
   const written = yourPlies(game, game.moves.length - 1).filter(at =>
     logHasContent(game.logs[String(at)] ?? emptyLog(at)),
   )
+  const turn = isYourMove(game.color, game.moves.length)
+  const next = moveNumberAt(START_FEN, game.moves.length)
 
   return (
-    <div className="flex flex-col gap-5">
-      <BackLink fallback={{ href: '/daily', label: 'Daily games' }} />
-
-      <div className="flex flex-col gap-3 border-b border-zinc-800 pb-5">
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+    <>
+      <PageHeader
+        title={`Against ${game.opponent.trim() || 'an unnamed opponent'}`}
+        crumb={crumb}
+        tags={dirty && <UnsavedDot title="This game has changes that are only on this device" />}
+        sub={
+          <span className="inline-flex items-center gap-2 flex-wrap">
             <ColorDot color={game.color} />
-            <input
-              value={game.opponent}
-              onChange={event =>
-                edit(current => ({ ...current, opponent: event.target.value }))
+            {game.finished
+              ? `Finished${game.result ? `, ${game.result === 'win' ? 'won' : game.result === 'loss' ? 'lost' : 'drawn'}` : ''}.`
+              : `Move ${next}, ${turn ? 'your' : 'their'} turn.`}{' '}
+            {progress.logged} of {progress.moves} moves written up.
+          </span>
+        }
+        actions={
+          <>
+            {game.url && (
+              <Button kind="quiet" icon="external" href={game.url} external>
+                Open on the site
+              </Button>
+            )}
+            <Button kind="default" icon="edit" onClick={() => setFinishing(true)}>
+              {game.finished ? 'Edit game' : 'Finish the game'}
+            </Button>
+            <Button kind="default" onClick={save} disabled={!dirty} busy={saving}>
+              Save
+            </Button>
+          </>
+        }
+      />
+
+      {restored !== null && dirty && <DraftBanner at={restored} what="game" />}
+      {error && <Notice tone="bad">{error}</Notice>}
+
+      <Modal open={finishing} onClose={() => setFinishing(false)} title={game.finished ? 'Edit game' : 'Finish the game'}>
+        <div className="p-5 flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label>How did it end?</Label>
+            <Segmented
+              label="How did it end?"
+              options={[
+                { value: null, label: 'Still playing' },
+                { value: 'win' as GameResult, label: 'Won' },
+                { value: 'draw' as GameResult, label: 'Drew' },
+                { value: 'loss' as GameResult, label: 'Lost' },
+              ]}
+              value={game.finished ? (game.result ?? null) : null}
+              onChange={result =>
+                edit(current => {
+                  const next = { ...current, finished: result !== null }
+                  if (result === null) delete next.result
+                  else next.result = result
+                  return next
+                })
               }
-              aria-label="Opponent"
-              className="text-xl font-semibold text-zinc-100 bg-transparent outline-none border-b border-transparent focus:border-zinc-700 min-w-0 flex-1"
             />
           </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="text-xs text-zinc-500">
-              {progress.logged} of {progress.moves} written up
-            </span>
-            <ConfirmDelete onConfirm={remove} disabled={saving} />
+          <Field label="Opponent">
+            <input
+              value={game.opponent}
+              onChange={event => edit(current => ({ ...current, opponent: event.target.value }))}
+              className={INPUT}
+            />
+          </Field>
+          <Field label="What the game taught you">
+            <textarea
+              value={game.note}
+              onChange={event => edit(current => ({ ...current, note: event.target.value }))}
+              rows={3}
+              className={TEXTAREA}
+            />
+          </Field>
+          <div className="flex items-center gap-2">
+            <Button
+              onClick={() => {
+                setFinishing(false)
+                save()
+              }}
+            >
+              Save
+            </Button>
+            <ConfirmDelete
+              onConfirm={remove}
+              disabled={saving}
+              label="Delete game"
+              ask="Delete this game?"
+              warning="Its moves and everything you wrote on them go with it."
+              className="ml-auto"
+            />
           </div>
         </div>
+      </Modal>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {game.url && (
-            <a
-              href={game.url}
-              target="_blank"
-              rel="noreferrer"
-              className="text-xs text-zinc-400 underline hover:text-zinc-100 transition-colors"
-            >
-              open the game
-            </a>
-          )}
-          <span className="text-xs text-zinc-600">·</span>
-          <Chip
-            active={game.finished}
-            onClick={() =>
-              edit(current => {
-                const next = { ...current, finished: !current.finished }
-                if (next.finished === false) delete next.result
-                return next
-              })
-            }
-          >
-            finished
-          </Chip>
-          {game.finished &&
-            RESULTS.map(result => (
-              <Chip
-                key={result}
-                active={game.result === result}
-                onClick={() => edit(current => ({ ...current, result }))}
-              >
-                {result}
-              </Chip>
-            ))}
-        </div>
-      </div>
-
-      {restored !== null && <DraftBanner at={restored} what="game" />}
-
-      <div className="grid gap-5 lg:grid-cols-[26rem_minmax(0,1fr)] items-start">
-        <div className="flex flex-col gap-3 lg:sticky lg:top-4">
-          {/*
-            The board is where the moves are entered: their move goes on first, and then
-            you are standing in the position the loop is about to be run from.
-          */}
-          {/*
-            No engine while the game is still being played. The setting is per device and
-            on every board, which is right everywhere else in the app — every other board
-            holds a position out of a game that is over. This one is the game, and the move
-            is yours to find.
-          */}
+      <div className="grid nav:grid-cols-2 gap-6 items-start">
+        <div className="min-w-0 flex flex-col gap-4 nav:sticky nav:top-0">
+          {/* no engine while the game is still being played: the move is yours to find */}
           <MoveTreeBoard
             tree={tree}
             path={path}
@@ -344,56 +372,40 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
             }}
           />
 
-          <p className="text-xs text-zinc-500">
-            {yours
-              ? `Your move — ${moveNumberAt(START_FEN, ply)}`
-              : 'Their move. Play it on the board, then the loop is about your reply.'}
-          </p>
-
           {written.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {written.map(at => {
-                const entry = game.logs[String(at)]
-                return (
-                  <button
+            <div className="flex flex-col gap-1.5">
+              <Label>Moves you wrote up</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {written.map(at => (
+                  <Chip
                     key={at}
-                    type="button"
+                    active={at === ply}
                     onClick={() => setCursor(sansAlong(tree, mainPath(tree, at)))}
-                    title={
-                      entry?.evaluation !== null && entry?.evaluation !== undefined
-                        ? `you called it ${formatEvalGuess(entry.evaluation)}`
-                        : 'no eval written'
-                    }
-                    className={`px-2 py-0.5 text-[11px] font-mono rounded border transition-colors ${
-                      at === ply
-                        ? 'border-zinc-400 text-zinc-100'
-                        : 'border-zinc-800 text-zinc-500 hover:border-zinc-600'
-                    }`}
                   >
-                    {moveLabel(START_FEN, at, game.moves[at] ?? '…', true)}
-                  </button>
-                )
-              })}
+                    {game.moves[at] ? moveLabel(START_FEN, at, game.moves[at], true) : `Move ${moveNumberAt(START_FEN, at)}`}
+                  </Chip>
+                ))}
+              </div>
             </div>
           )}
         </div>
 
-        <div className="flex flex-col gap-5">
-          {yours ? (
-            <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-4">
-              <div className="flex items-baseline gap-3 flex-wrap">
-                <h2 className="text-sm font-semibold text-zinc-100">
-                  {moveLabel(START_FEN, ply, game.moves[ply] ?? '?', true)}
-                </h2>
-                <span className="text-xs text-zinc-500">
-                  {answered.answered} of {answered.asked} steps answered
-                </span>
-                {game.moves[ply] === undefined && (
-                  <span className="text-xs text-zinc-600">not played yet</span>
-                )}
-              </div>
-
+        <div className="min-w-0 flex flex-col gap-4">
+          {!yours ? (
+            <Notice tone="info">Their move. Play it on the board, then the steps are about your reply.</Notice>
+          ) : steps.length === 0 ? (
+            <Panel title="Your steps">
+              <MethodCard steps={steps} editHref={stepsHref} />
+            </Panel>
+          ) : (
+            <Panel
+              title={
+                game.moves[ply] ? moveLabel(START_FEN, ply, game.moves[ply], true) : `Move ${moveNumberAt(START_FEN, ply)}`
+              }
+              meta={`${answered.answered} of ${answered.asked} steps answered`}
+            >
               <MoveLogForm
+                key={`${ply}:${inBook}`}
                 steps={steps}
                 log={log}
                 color={game.color}
@@ -401,68 +413,37 @@ function DailyGameBody({ userId, gameId }: { userId: string; gameId: string }) {
                 onBook={out => edit(current => withBookEnd(current, ply, out))}
                 onChange={editLog}
               />
-            </section>
-          ) : (
-            <p className="text-sm text-zinc-600">
-              Standing on your opponent&rsquo;s move. Play it on the board and the form
-              comes back for your reply.
-            </p>
+            </Panel>
           )}
 
-          {/*
-            The post-mortem sits under the form rather than on a page of its own: the
-            thing you are filing a move under is the thing you wrote about it, and the
-            two being a scroll apart is what would make filing a matter of memory.
-          */}
-          <Panel
-            id="daily-postmortem"
-            title="Post-mortem"
-            meta={game.finished ? undefined : 'once the game is over'}
-            startFolded={!game.finished}
-          >
-            <DailyReviewPanel
-              steps={steps}
-              game={game}
-              record={record}
-              onFile={editLogAt}
-              onBringIn={bringIn}
-              bringing={bringing}
-              error={error}
-            />
-          </Panel>
+          {game.finished && (
+            <Panel title="What the engine says">
+              <DailyReviewPanel
+                steps={steps}
+                game={game}
+                record={record}
+                onFile={editLogAt}
+                onBringIn={bringIn}
+                bringing={bringing}
+                error={null}
+              />
+            </Panel>
+          )}
 
-          <Panel id="daily-game-method" title="The move loop" startFolded>
-            <MethodCard steps={steps} editHref={withFrom('/daily/steps', `/daily/${gameId}`)} />
-          </Panel>
+          {game.note.trim().length > 0 && (
+            <Panel title="What the game taught you">
+              <p className="text-base text-ink-2 whitespace-pre-wrap">{game.note}</p>
+            </Panel>
+          )}
 
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs uppercase tracking-wide text-zinc-500">
-              What the game taught me
-            </label>
-            <textarea
-              value={game.note}
-              onChange={event => edit(current => ({ ...current, note: event.target.value }))}
-              rows={3}
-              placeholder="Written at the end, once the engine has had its say."
-              className={`${INPUT} resize-y`}
-            />
-          </div>
+          {steps.length > 0 && (
+            <Link href={stepsHref} className={`${LINK} self-start`}>
+              Edit the steps
+            </Link>
+          )}
         </div>
       </div>
-
-      <div className="flex items-center gap-3 flex-wrap border-t border-zinc-800 pt-4">
-        <button
-          onClick={save}
-          disabled={saving || !dirty}
-          className="px-4 py-2 text-xs rounded-lg bg-zinc-100 text-zinc-900 font-medium hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          {saving ? 'Saving…' : 'Save'}
-        </button>
-        {saved && <span className="text-xs text-emerald-400">Saved</span>}
-        {dirty && !saving && <span className="text-xs text-zinc-600">unsaved changes</span>}
-        {error && <span className="text-xs text-red-400">{error}</span>}
-      </div>
-    </div>
+    </>
   )
 }
 
@@ -470,8 +451,12 @@ export default function DailyGamePage() {
   const params = useParams<{ id: string }>()
 
   return (
-    <PageShell title="Daily game" tab="Daily" wide>
-      {user => <DailyGameBody key={params.id} userId={user.uid} gameId={params.id} />}
+    <PageShell title="Daily game" tab="Daily" header={false}>
+      {user => (
+        <Suspense fallback={<Skeleton rows={8} />}>
+          <DailyGameBody key={params.id} userId={user.uid} gameId={params.id} />
+        </Suspense>
+      )}
     </PageShell>
   )
 }

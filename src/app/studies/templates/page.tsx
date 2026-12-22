@@ -1,12 +1,19 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
-import BackLink from '@/components/BackLink'
-import Chip from '@/components/Chip'
-import { FilterGrid, FilterRow } from '@/components/FilterPanel'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
-import Panel from '@/components/Section'
+import { Suspense, useEffect, useMemo, useState } from 'react'
+import Button from '@/components/Button'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import FormDialog from '@/components/FormDialog'
+import { Caption, Field } from '@/components/Label'
+import PageShell, { LoadError, errorText } from '@/components/PageShell'
+import { INPUT } from '@/components/ui'
+import Icon from '@/components/ui/Icon'
+import { List } from '@/components/ui/Library'
+import PageHeader from '@/components/ui/PageHeader'
+import Segmented from '@/components/ui/Segmented'
+import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
+import Tag from '@/components/ui/Tag'
+import { useCrumb } from '@/lib/use-crumb'
 import {
   deleteSectionTemplate,
   getSectionTemplates,
@@ -16,7 +23,6 @@ import {
 } from '@/lib/firestore'
 import {
   SECTION_KINDS,
-  SECTION_KIND_BADGE,
   SECTION_KIND_LABEL,
   STARTER_SECTIONS,
   newSectionTemplate,
@@ -30,11 +36,6 @@ import type {
   StudySectionKind,
   StudySectionTemplate,
 } from '@/types/chess'
-import { INPUT } from '@/components/ui'
-import Button from '@/components/Button'
-import ConfirmDelete from '@/components/ConfirmDelete'
-
-
 /**
  * The sections a study can be made of, as documents you edit.
  *
@@ -53,7 +54,9 @@ import ConfirmDelete from '@/components/ConfirmDelete'
 function TemplatesBody({ userId }: { userId: string }) {
   const [templates, setTemplates] = useState<StudySectionTemplate[] | null>(null)
   const [studies, setStudies] = useState<StudyRecord[]>([])
-  const [adding, setAdding] = useState(false)
+  const crumb = useCrumb({ href: '/studies', label: 'Studies' })
+  /** The section open in the dialog, as it is being written. */
+  const [editing, setEditing] = useState<StudySectionTemplate | null>(null)
   const [draft, setDraft] = useState<NewStudySectionTemplate | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -109,7 +112,6 @@ function TemplatesBody({ userId }: { userId: string }) {
         { ...sectionTemplateBody(draft), id } as StudySectionTemplate,
       ])
       setDraft(null)
-      setAdding(false)
     } catch (caught) {
       setError(errorText(caught, 'Could not save that section.'))
     } finally {
@@ -147,6 +149,7 @@ function TemplatesBody({ userId }: { userId: string }) {
           entry.id === template.id ? { ...template, updatedAt: savedAt } : entry,
         ),
       )
+      setEditing(null)
     } catch (caught) {
       setError(errorText(caught, 'Could not save that section.'))
     } finally {
@@ -160,6 +163,7 @@ function TemplatesBody({ userId }: { userId: string }) {
     try {
       await deleteSectionTemplate(userId, templateId)
       setTemplates(current => (current ?? []).filter(entry => entry.id !== templateId))
+      setEditing(null)
     } catch (caught) {
       setError(errorText(caught, 'Could not delete that section.'))
     } finally {
@@ -171,320 +175,257 @@ function TemplatesBody({ userId }: { userId: string }) {
     return <LoadError message={loadError} onRetry={() => setReload(count => count + 1)} />
   }
 
-  return (
-    <div className="flex flex-col gap-4">
-      <BackLink fallback={{ href: '/studies', label: 'All studies' }} />
+  const usedBy = (id: string) => usage.get(id) ?? 0
+  const stored = templates?.find(entry => entry.id === editing?.id) ?? null
 
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <p className="text-sm text-zinc-500 max-w-xl">
-          The sections a study can be made of. A study starts blank and you add what it is
-          about, so an endgame study carries no empty Openings panel — and a section
-          reworded here is reworded on every study already carrying it.
-        </p>
-        {!adding && (
-          <Button
-            onClick={() => {
-              setAdding(true)
-              setDraft(newSectionTemplate('prose', Date.now()))
-            }}
-            className="shrink-0"
-          >
+  return (
+    <>
+      <PageHeader
+        title="Study sections"
+        crumb={crumb}
+        sub="What a study can be made of. Rewording a section rewords it on every study that has it."
+        actions={
+          <Button icon="plus" onClick={() => setDraft(newSectionTemplate('prose', Date.now()))}>
             New section
           </Button>
+        }
+      />
+
+      {error && !draft && !editing && <Notice tone="bad">{error}</Notice>}
+
+      <FormDialog
+        open={draft !== null}
+        onClose={() => setDraft(null)}
+        title="New section"
+        submit="Add section"
+        busy={busy === 'new'}
+        disabled={!draft || draft.title.trim().length === 0}
+        error={error}
+        onSubmit={create}
+      >
+        {draft && <Editor template={draft} onChange={setDraft} kindEditable />}
+      </FormDialog>
+
+      <FormDialog
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title={stored?.title || 'Edit section'}
+        submit="Save"
+        busy={editing !== null && busy === editing.id}
+        disabled={!editing || !stored || !sectionTemplateChanged(editing, stored)}
+        error={error}
+        onSubmit={() => editing && save(editing)}
+      >
+        {editing && (
+          <>
+            <Editor template={editing} onChange={setEditing} />
+            {/* a section in use cannot go: its studies would hold prose with no editor behind it */}
+            <div className="border-t border-line pt-4 flex items-center gap-3 flex-wrap">
+              <ConfirmDelete
+                label="Delete section"
+                ask={`Delete ${stored?.title || 'this section'}?`}
+                warning="No study uses it. This cannot be undone."
+                disabled={busy !== null || usedBy(editing.id) > 0}
+                onConfirm={() => remove(editing.id)}
+              />
+              {usedBy(editing.id) > 0 && (
+                <span className="text-sm text-ink-3">
+                  On {studyCount(usedBy(editing.id))}. Take it off them first.
+                </span>
+              )}
+            </div>
+          </>
         )}
-      </div>
-
-      {adding && draft && (
-        <Panel id="studysections-new" title="A new section">
-          <Editor
-            template={draft}
-            onChange={setDraft}
-            kindEditable
-            usedBy={0}
-          />
-          {error && <p className="text-xs text-red-400">{error}</p>}
-          <div className="flex items-center gap-3">
-            <Button
-              onClick={create}
-              disabled={busy !== null || draft.title.trim().length === 0}
-            >
-              {busy === 'new' ? 'Saving…' : 'Create section'}
-            </Button>
-            <button
-              onClick={() => {
-                setAdding(false)
-                setDraft(null)
-              }}
-              className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
-        </Panel>
-      )}
-
-      {error && !adding && <p className="text-xs text-red-400">{error}</p>}
+      </FormDialog>
 
       {templates === null ? (
-        <div className="py-16 flex justify-center">
-          <Spinner size="w-6 h-6" />
-        </div>
+        <Skeleton rows={6} />
       ) : templates.length === 0 ? (
-        /*
-          The set the fixed page had, offered rather than written on first load: seeding
-          somebody's own collection without being asked is a write nobody pressed, and
-          these are a starting point rather than the answer — which is the whole reason
-          they are documents now.
-        */
-        <div className="py-12 flex flex-col items-center gap-4 text-center">
-          <p className="text-sm text-zinc-500 max-w-md">
-            No sections yet. Make one, or start from the usual set — an overview, boards,
-            plans for both sides, patterns, related studies, exercises, model games, openings, your games there, line studies and references.
-          </p>
-          <Button
-            onClick={addStarterSet}
-            disabled={busy !== null}
-          >
-            {busy === 'starter' ? 'Adding…' : 'Add the starter set'}
-          </Button>
-        </div>
+        /* offered rather than written on first load: nobody pressed anything */
+        <EmptyState
+          title="No sections yet"
+          action={
+            <Button onClick={addStarterSet} busy={busy === 'starter'} busyLabel="Adding…" disabled={busy !== null}>
+              Add the usual set
+            </Button>
+          }
+        >
+          Make one, or start from the usual set: an overview, boards, plans for both sides, patterns, related studies,
+          exercises, model games, openings, your games there, and links.
+        </EmptyState>
       ) : (
-        templates.map(template => (
-          <TemplateCard
-            /*
-              Keyed by when it was last saved, so the card is a fresh one when the stored
-              copy moves under it rather than a state sync in an effect — which would
-              cascade renders and is what the purity rule forbids.
-            */
-            key={`${template.id}:${template.updatedAt ?? 0}`}
-            template={template}
-            usedBy={usage.get(template.id) ?? 0}
-            busy={busy === template.id}
-            onSave={save}
-            onRemove={() => remove(template.id)}
-          />
-        ))
+        <List>
+          {templates.map(template => (
+            <button
+              key={template.id}
+              type="button"
+              onClick={() => {
+                setError(null)
+                setEditing(template)
+              }}
+              className="w-full flex items-center gap-3 px-4 nav:px-5 py-3 text-left hover:bg-raised transition-colors"
+            >
+              <span className="flex-1 min-w-0">
+                <span className="flex items-center gap-2 flex-wrap">
+                  <span className="font-medium text-ink">{template.title}</span>
+                  <Tag>{SECTION_KIND_LABEL[template.kind]}</Tag>
+                </span>
+                {template.hint && <span className="block text-sm text-ink-3">{template.hint}</span>}
+              </span>
+              <span className="text-sm text-ink-3 shrink-0 max-nav:hidden">
+                {usedBy(template.id) > 0 ? `On ${studyCount(usedBy(template.id))}` : 'Not used'}
+              </span>
+              <Icon name="right" size="w-4 h-4" />
+            </button>
+          ))}
+        </List>
       )}
-
-      {templates !== null && templates.length > 0 && (
-        <p className="text-xs text-zinc-600">
-          {templates.length} section{templates.length === 1 ? '' : 's'} ·{' '}
-          <Link href="/studies" className="text-zinc-400 hover:text-zinc-100">
-            back to the studies
-          </Link>
-        </p>
-      )}
-    </div>
+    </>
   )
 }
 
-/**
- * One section, edited where it is read.
- *
- * It holds its own working copy rather than writing through to the list, because a
- * section is saved by a button: the kind, the title, the prompt and the options are one
- * change to make together, and a field that saved itself as you typed would write a
- * half-renamed section to every study using it.
- */
-function TemplateCard({
-  template,
-  usedBy,
-  busy,
-  onSave,
-  onRemove,
-}: {
-  template: StudySectionTemplate
-  usedBy: number
-  busy: boolean
-  onSave: (next: StudySectionTemplate) => void
-  onRemove: () => void
-}) {
-  const [working, setWorking] = useState(template)
-
-  const unsaved = sectionTemplateChanged(working, template)
-
-  return (
-    <Panel
-      id={`studysection-template-${template.id}`}
-      title={template.title.length > 0 ? template.title : 'Untitled section'}
-      meta={
-        <span className="flex items-center gap-2">
-          <span
-            className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${
-              SECTION_KIND_BADGE[template.kind]
-            }`}
-          >
-            {SECTION_KIND_LABEL[template.kind]}
-          </span>
-          {usedBy > 0 && (
-            <span>
-              on {usedBy} stud{usedBy === 1 ? 'y' : 'ies'}
-            </span>
-          )}
-          {unsaved && <span className="text-amber-400">·</span>}
-        </span>
-      }
-      actions={
-        <>
-          {/*
-            A section a study is still using cannot be deleted, and the control says why
-            rather than disappearing: deleting it would leave those studies holding prose
-            with no editor behind it. Take it off the studies first.
-          */}
-          <ConfirmDelete
-            onConfirm={onRemove}
-            disabled={busy || usedBy > 0}
-            title={
-              usedBy > 0
-                ? `${usedBy} stud${usedBy === 1 ? 'y' : 'ies'} still use this section — take it off them first`
-                : 'Delete this section'
-            }
-          />
-          <Button
-            onClick={() => onSave(working)}
-            disabled={!unsaved || busy}
-          >
-            {busy ? 'Saving…' : unsaved ? 'Save' : 'Saved'}
-          </Button>
-        </>
-      }
-    >
-      <Editor template={working} onChange={setWorking} usedBy={usedBy} />
-    </Panel>
-  )
+function studyCount(count: number): string {
+  return `${count} ${count === 1 ? 'study' : 'studies'}`
 }
 
-/**
- * The fields a section has: its kind, its name, its prompt, and whatever its kind offers.
- *
- * One component for the new one and the stored one, because they are the same job before
- * and after the document exists — two copies would be two places for the options table to
- * drift from `SECTION_KINDS`.
- */
+/** What a section has: its kind, its name, its prompt, and whatever its kind offers. */
 function Editor<T extends NewStudySectionTemplate>({
   template,
   onChange,
   kindEditable = false,
-  usedBy,
 }: {
   template: T
   onChange: (next: T) => void
   /**
-   * Whether the kind can still be changed.
-   *
-   * Only on a new one. A kind decides which content field a section stores, so changing
-   * it on a section in use would leave every study carrying prose under a boards editor
-   * — the content is not convertible, and quietly dropping it is not a thing a rename
-   * should do. A different kind is a different section.
+   * Only on a new one: the kind decides which field a section stores, so changing it on one
+   * in use would leave every study carrying prose under a boards editor.
    */
   kindEditable?: boolean
-  usedBy: number
 }) {
   const spec = sectionKind(template.kind)
 
   return (
-    <FilterGrid>
-      <FilterRow label="Made of" title="What this section holds. The one part that is code.">
-        {kindEditable ? (
-          SECTION_KINDS.map(entry => (
-            <Chip
-              key={entry.kind}
-              active={template.kind === entry.kind}
-              onClick={() =>
-                onChange({
-                  ...template,
-                  kind: entry.kind as StudySectionKind,
-                  // the defaults of the kind you just picked, where nothing has been
-                  // typed over them yet
-                  title: template.title.length === 0 ? entry.title : template.title,
-                  hint: template.hint.length === 0 ? entry.prompt : template.hint,
-                })
-              }
-              title={entry.about}
-            >
+    <>
+      <Field label="What it holds" hint={spec.about}>
+        <select
+          value={template.kind}
+          disabled={!kindEditable}
+          onChange={event => {
+            const entry = sectionKind(event.target.value as StudySectionKind)
+            // the defaults of the kind you just picked, where nothing was typed over them
+            onChange({
+              ...template,
+              kind: entry.kind,
+              title: ['', spec.title].includes(template.title) ? entry.title : template.title,
+              hint: ['', spec.prompt].includes(template.hint) ? entry.prompt : template.hint,
+            })
+          }}
+          className={INPUT}
+        >
+          {SECTION_KINDS.map(entry => (
+            <option key={entry.kind} value={entry.kind}>
               {entry.label}
-            </Chip>
-          ))
-        ) : (
-          <span className="text-xs text-zinc-500" title={spec.about}>
-            {spec.label} — {spec.about}
-            {usedBy > 0 && ' · a different kind is a different section'}
-          </span>
-        )}
-      </FilterRow>
+            </option>
+          ))}
+        </select>
+      </Field>
 
-      <FilterRow label="Called" title="What the panel is called on every study using it.">
+      <Field label="Name">
         <input
           value={template.title}
           onChange={event => onChange({ ...template, title: event.target.value })}
           placeholder={spec.title}
-          className={`${INPUT} w-full sm:max-w-sm`}
+          className={INPUT}
         />
-      </FilterRow>
+      </Field>
 
-      <FilterRow label="Asks for" title="Shown where the section is empty — its own prompt.">
+      <Field label="What to write in it" hint="Shown while the section is empty.">
         <input
           value={template.hint}
           onChange={event => onChange({ ...template, hint: event.target.value })}
           placeholder={spec.prompt}
-          className={`${INPUT} w-full`}
+          className={INPUT}
         />
-      </FilterRow>
+      </Field>
 
       {spec.options.includes('placeholder') && (
-        <FilterRow label="For instance" title="What the first empty box says.">
+        <Field label="Example" hint="Shown in its first empty box.">
           <input
             value={template.placeholder ?? ''}
             onChange={event => onChange({ ...template, placeholder: event.target.value })}
-            placeholder="One line of what belongs here"
-            className={`${INPUT} w-full`}
+            className={INPUT}
           />
-        </FilterRow>
+        </Field>
       )}
 
       {spec.options.includes('sides') && (
-        <FilterRow label="Sides" title="Two columns, one per side — what a plans section wants.">
-          <Chip active={!template.sides} onClick={() => onChange({ ...template, sides: false })}>
-            one list
-          </Chip>
-          <Chip active={Boolean(template.sides)} onClick={() => onChange({ ...template, sides: true })}>
-            White and Black
-          </Chip>
-        </FilterRow>
+        <Choice
+          label="Sides"
+          value={Boolean(template.sides)}
+          off="One list"
+          on="White and Black"
+          onChange={sides => onChange({ ...template, sides })}
+        />
       )}
-
       {spec.options.includes('ranks') && (
-        <FilterRow label="Ranked" title="Each line filed under main or alternative.">
-          <Chip active={!template.ranks} onClick={() => onChange({ ...template, ranks: false })}>
-            flat
-          </Chip>
-          <Chip active={Boolean(template.ranks)} onClick={() => onChange({ ...template, ranks: true })}>
-            main and alternative
-          </Chip>
-        </FilterRow>
+        <Choice
+          label="Lines"
+          value={Boolean(template.ranks)}
+          off="All together"
+          on="Main and alternative"
+          onChange={ranks => onChange({ ...template, ranks })}
+        />
       )}
-
       {spec.options.includes('embed') && (
-        <FilterRow
-          label="Shown as"
-          title="A lichess chapter can be played here. Anything else is a card."
-        >
-          <Chip active={!template.embed} onClick={() => onChange({ ...template, embed: false })}>
-            cards
-          </Chip>
-          <Chip active={Boolean(template.embed)} onClick={() => onChange({ ...template, embed: true })}>
-            boards
-          </Chip>
-        </FilterRow>
+        <Choice
+          label="Lichess chapters"
+          value={Boolean(template.embed)}
+          off="A link"
+          on="A board on the page"
+          onChange={embed => onChange({ ...template, embed })}
+        />
       )}
-    </FilterGrid>
+    </>
+  )
+}
+
+function Choice({
+  label,
+  value,
+  off,
+  on,
+  onChange,
+}: {
+  label: string
+  value: boolean
+  off: string
+  on: string
+  onChange: (next: boolean) => void
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Caption>{label}</Caption>
+      <Segmented
+        label={label}
+        value={value}
+        options={[
+          { value: false, label: off },
+          { value: true, label: on },
+        ]}
+        onChange={onChange}
+      />
+    </div>
   )
 }
 
 export default function SectionTemplatesPage() {
   return (
-    <PageShell title="Section templates" tab="Sections" wide>
-      {user => <TemplatesBody userId={user.uid} />}
+    <PageShell title="Study sections" tab="Sections" header={false}>
+      {user => (
+        <Suspense fallback={<Skeleton rows={6} />}>
+          <TemplatesBody userId={user.uid} />
+        </Suspense>
+      )}
     </PageShell>
   )
 }

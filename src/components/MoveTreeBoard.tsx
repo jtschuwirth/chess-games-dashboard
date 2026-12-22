@@ -17,7 +17,7 @@ import {
   type MoveTree,
   type Path,
 } from '@/lib/movetree'
-import StepIcon from '@/components/StepIcon'
+import Button from '@/components/Button'
 import type { Color } from '@/types/chess'
 
 /** How a branch is drawn. The caller says what each node is; this only colours it. */
@@ -27,8 +27,6 @@ export interface BranchStyle {
   /** What it is, for the title attribute. */
   label: string
 }
-
-const NAV = 'h-11 min-w-12 sm:h-7 sm:min-w-9 rounded border border-zinc-700 text-zinc-300 hover:border-zinc-500 transition-colors disabled:opacity-30 disabled:hover:border-zinc-700'
 
 /**
  * A board you can play on, with the whole tree of moves beside it.
@@ -57,7 +55,7 @@ export default function MoveTreeBoard({
   badge,
   engine = true,
   onOpen,
-  /** Where `⏮` goes, for a line that does not start at move one. */
+  /** Where the start button goes, for a line that does not start at move one. */
   home = [],
   footer,
 }: {
@@ -109,7 +107,7 @@ export default function MoveTreeBoard({
   const editable = onTree !== undefined
   const shapes = shapesAt(tree, path)
 
-  /** The next move along the line you are standing on, for `▶`. */
+  /** The next move along the line you are standing on, for the forward button. */
   const forward = useMemo(() => {
     const children = path.length === 0 ? tree.children : (nodeAt(tree, path)?.children ?? [])
     return children[0] ?? null
@@ -138,88 +136,76 @@ export default function MoveTreeBoard({
         onPlay={editable ? play : undefined}
       />
 
-      <div className="flex items-center gap-1.5 text-xs flex-wrap">
-        <button
-          type="button"
+      <div className="flex items-center gap-1.5 text-sm">
+        <Button
+          kind="default"
+          icon="start"
           onClick={() => onPath(home)}
           disabled={path.length === home.length}
           title={home.length > 0 ? 'Back to where this line starts' : 'Start'}
           aria-label={home.length > 0 ? 'Back to where this line starts' : 'Start'}
-          className={NAV}
-        >
-          <StepIcon name="start" />
-        </button>
-        <button
-          type="button"
+        />
+        <Button
+          kind="default"
+          icon="back"
           onClick={() => onPath(path.slice(0, -1))}
           disabled={path.length === 0}
           title="Back one move"
           aria-label="Back one move"
-          className={NAV}
-        >
-          <StepIcon name="back" />
-        </button>
-
-        <span className="flex-1 min-w-0 text-center font-mono text-zinc-400 truncate">
-          {current ? moveLabel(tree.startFen, path.length - 1, current.san, true) : 'start'}
+        />
+        <span className="flex-1 min-w-0 text-center truncate">
+          {current ? moveLabel(tree.startFen, path.length - 1, current.san, true) : 'Start'}
         </span>
-
-        <button
-          type="button"
+        <Button
+          kind="default"
+          icon="forward"
           onClick={() => forward && onPath([...path, forward.id])}
           disabled={!forward}
           title="Forward one move"
           aria-label="Forward one move"
-          className={NAV}
-        >
-          <StepIcon name="forward" />
-        </button>
-
+        />
         {onFlip && (
-          <button type="button" onClick={onFlip} title="Flip the board" aria-label="Flip the board" className={NAV}>
-            <StepIcon name="flip" />
-          </button>
+          <Button kind="quiet" icon="flip" onClick={onFlip} title="Flip the board" aria-label="Flip the board" />
         )}
-
         {engine && <AnalysisSettingsButton />}
       </div>
 
       {footer}
 
       {editable && edits && (path.length > 0 || shapes.length > 0) && (
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex items-center gap-1 flex-wrap -ml-2.5">
           {path.length > 0 && (
             <>
-              <button
-                type="button"
+              <Button
+                kind="quiet"
+                size="sm"
                 onClick={() => {
                   onTree(removeAt(tree, path), path.slice(0, -1))
                   onPath(path.slice(0, -1))
                 }}
                 title="Remove this move and everything after it"
-                className="py-2 sm:py-0 text-zinc-600 hover:text-red-400 transition-colors"
               >
-                remove this move
-              </button>
-              <button
-                type="button"
+                Remove this move
+              </Button>
+              <Button
+                kind="quiet"
+                size="sm"
                 onClick={() => onTree(promoteAt(tree, path), path)}
                 title="Move this line ahead of the one beside it"
-                className="py-2 sm:py-0 text-zinc-600 hover:text-zinc-200 transition-colors"
               >
-                promote the line
-              </button>
+                Promote the line
+              </Button>
             </>
           )}
           {shapes.length > 0 && (
-            <button
-              type="button"
+            <Button
+              kind="quiet"
+              size="sm"
               onClick={() => onTree(drawAt(tree, path, []), path)}
               title="Right-click draws: a press is a circle, a drag an arrow. Shift is red, Alt blue, both yellow"
-              className="py-2 sm:py-0 text-zinc-600 hover:text-zinc-200 transition-colors"
             >
-              clear the drawings
-            </button>
+              Clear the drawings
+            </Button>
           )}
         </div>
       )}
@@ -252,13 +238,13 @@ export default function MoveTreeBoard({
  * a rule you cannot see is worse than one that repeats.
  */
 const BRANCH = [
-  'border-zinc-500 bg-zinc-800/50',
-  'border-zinc-600 bg-zinc-800/30',
-  'border-zinc-700 bg-zinc-800/20',
+  'border-ink-3 bg-raised',
+  'border-line-strong bg-raised',
+  'border-line-strong bg-raised',
 ] as const
 
 /** The main line is read and the side lines are scanned, so they are not the same ink. */
-const MOVE_INK = ['text-zinc-200', 'text-zinc-400', 'text-zinc-500'] as const
+const MOVE_INK = ['text-ink', 'text-ink-2', 'text-ink-3'] as const
 
 /**
  * One run of moves: the first child each time, its siblings branching under it.
@@ -313,22 +299,22 @@ export function MoveRun({
         type="button"
         onClick={() => onPath(here)}
         onDoubleClick={onOpen && (() => onOpen(here))}
-        title={[style?.label, onOpen && 'Double-click to add this line to the review'].filter(Boolean).join(' · ') || undefined}
-        className={`px-1 rounded font-mono transition-colors ${
+        title={[style?.label, onOpen && 'Double-click to add this line to the review'].filter(Boolean).join('. ') || undefined}
+        className={`px-1 rounded-tag transition-colors ${
           active
-            ? 'bg-zinc-200 text-zinc-900'
-            : `${style?.text ?? MOVE_INK[Math.min(depth, MOVE_INK.length - 1)]} hover:bg-zinc-800`
+            ? 'bg-you text-action-ink font-medium'
+            : `${style?.text ?? MOVE_INK[Math.min(depth, MOVE_INK.length - 1)]} hover:bg-raised`
         }`}
       >
         {moveLabel(tree.startFen, ply, main.san, numberNext)}
       </button>
       {main.comment?.trim() && (
-        <span className="text-zinc-500 italic px-1">{main.comment.trim()}</span>
+        <span className="text-ink-3 italic px-1">{main.comment.trim()}</span>
       )}{' '}
       {variations.map(variation => (
         <span
           key={variation.id}
-          className={`block pl-2.5 pr-1 my-1 rounded-r border-l-2 leading-relaxed ${
+          className={`block pl-2.5 pr-1 my-1 rounded-r-tag border-l-2 ${
             BRANCH[Math.min(depth, BRANCH.length - 1)]
           }`}
         >
@@ -381,19 +367,19 @@ export function MoveTreeText({
   styleOf?: (node: MoveNode, path: Path) => BranchStyle | null
 }) {
   if (tree.children.length === 0) {
-    return <p className="text-xs text-zinc-600">No moves yet — play one on the board.</p>
+    return <p className="text-sm text-ink-3">No moves yet. Play one on the board.</p>
   }
 
   return (
-    <div className="text-sm leading-8 sm:text-xs sm:leading-relaxed max-h-60 overflow-y-auto pr-1">
+    <div className="text-sm leading-7 max-h-60 overflow-y-auto pr-1">
       <button
         type="button"
         onClick={() => onPath([])}
-        className={`px-1 rounded font-mono transition-colors ${
-          path.length === 0 ? 'bg-zinc-200 text-zinc-900' : 'text-zinc-600 hover:bg-zinc-800'
+        className={`px-1 rounded-tag transition-colors ${
+          path.length === 0 ? 'bg-you text-action-ink font-medium' : 'text-ink-3 hover:bg-raised'
         }`}
       >
-        start
+        Start
       </button>{' '}
       <MoveRun
         tree={tree}

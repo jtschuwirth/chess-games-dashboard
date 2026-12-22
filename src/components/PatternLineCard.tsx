@@ -1,7 +1,10 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import Button from '@/components/Button'
 import MoveTreeBoard from '@/components/MoveTreeBoard'
+import Panel from '@/components/Section'
+import { Notice } from '@/components/ui/States'
 import { playLabel, sideToMove } from '@/lib/board'
 import { fenAt, mainPath, sansAlong, treeFromMoves, type MoveTree, type Path } from '@/lib/movetree'
 import { yoursAt, type LineCard } from '@/lib/pattern-drill'
@@ -92,90 +95,53 @@ export default function PatternLineCard({
   const found = card.moves.slice(0, played).filter((_, at) => yoursAt(card, at)).length
 
   return (
-    <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold text-zinc-100">{card.patternName}</h2>
-        <p className="text-sm text-zinc-500">
-          {over ? 'The line as you wrote it.' : 'Play the line from here, a move at a time.'}
-        </p>
-        {openings.length > 0 && (
-          <p className="text-xs text-zinc-500">
-            <span className="text-zinc-600">in </span>
-            {openings.join(' · ')}
-          </p>
+    <div className="grid nav:grid-cols-2 gap-6 items-start">
+      <MoveTreeBoard
+        key={card.key}
+        tree={tree}
+        path={path}
+        onPath={() => {}}
+        onTree={onTree}
+        // the tree is the question: `remove this move` would delete what is being asked
+        edits={false}
+        orientation={card.orientation}
+      />
+
+      <Panel title={card.patternName} meta={`${found} of ${asked}`}>
+        {openings.length > 0 && <p className="text-sm text-ink-3">In {openings.join(', ')}</p>}
+        {over ? (
+          <>
+            <Notice tone={outcome === 'right' ? 'good' : outcome === 'shown' ? 'neutral' : 'bad'}>
+              {outcome === 'right'
+                ? 'Right. That is the line.'
+                : missed
+                  ? `You played ${missed}. The line goes ${card.moves[played]}.`
+                  : 'This is the line, counted as missed.'}
+            </Notice>
+            {/* kept back until now: they usually say what the line is for */}
+            {(card.title || card.note) && (
+              <div className="flex flex-col gap-1">
+                {card.title && <span className="text-base font-medium text-ink">{card.title}</span>}
+                {card.note && <p className="text-base text-ink-2">{card.note}</p>}
+              </div>
+            )}
+            {children(true)}
+          </>
+        ) : (
+          <>
+            {/* read off the board, so it keeps telling the truth as the line is played */}
+            <p className="text-base text-ink-2">
+              {playLabel(sideToMove(fenAt(tree, path)))}. Play the line from here, a move at a time.
+            </p>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button kind="default" onClick={() => finish('shown')}>
+                Show answer
+              </Button>
+              {children(false)}
+            </div>
+          </>
         )}
-      </div>
-
-      <div className="w-full max-w-[26rem] flex flex-col gap-2">
-        <div className="flex items-baseline justify-between gap-2">
-          {/* a position out of its game is unreadable without this, and it is read off
-              the board so it keeps telling the truth as the line is played out */}
-          <span className="text-xs text-zinc-400">
-            {playLabel(sideToMove(fenAt(tree, path)))}
-          </span>
-          <span className="text-xs text-zinc-600 tabular-nums">
-            {found} of {asked}
-          </span>
-        </div>
-
-        <MoveTreeBoard
-          key={card.key}
-          tree={tree}
-          path={path}
-          onPath={() => {}}
-          onTree={onTree}
-          // the tree is the question: `remove this move` would delete what is being asked
-          edits={false}
-          orientation={card.orientation}
-        />
-      </div>
-
-      {over ? (
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span
-              className={`text-sm font-medium ${
-                outcome === 'right' ? 'text-emerald-400' : 'text-rose-400'
-              }`}
-            >
-              {outcome === 'right' ? 'Right' : outcome === 'shown' ? 'Shown' : 'No'}
-            </span>
-            {missed && (
-              <span className="text-sm text-zinc-400">
-                you played {missed}, the line goes {card.moves[played]}
-              </span>
-            )}
-          </div>
-
-          {/*
-            The title and the note say what the line is *for*, which is why they are
-            held back until it has been played or given up on. The moves themselves are
-            not printed again: the board's own strip is already the whole line, and it
-            is the clickable one.
-          */}
-          <div className="flex flex-col gap-1">
-            <span className="text-[11px] uppercase tracking-wide text-zinc-600">
-              {card.title || 'The line'}
-            </span>
-            {card.note && (
-              <p className="text-[15px] leading-relaxed text-zinc-300">{card.note}</p>
-            )}
-          </div>
-
-          {children(true)}
-        </div>
-      ) : (
-        <div className="flex items-center gap-3 flex-wrap">
-          <button
-            type="button"
-            onClick={() => finish('shown')}
-            className="px-4 py-2 text-sm rounded-lg border border-zinc-700 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors"
-          >
-            Show me
-          </button>
-          {children(false)}
-        </div>
-      )}
+      </Panel>
     </div>
   )
 }

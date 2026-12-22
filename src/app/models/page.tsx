@@ -1,11 +1,14 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import Link from 'next/link'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
+import Chip from '@/components/Chip'
+import ColorDot from '@/components/ColorDot'
+import FormDialog from '@/components/FormDialog'
+import { Field } from '@/components/Label'
+import PageShell, { errorText } from '@/components/PageShell'
 import { getModelGames, saveModelGame } from '@/lib/firestore'
 import { modelDrill, recallLine, recallOf } from '@/lib/model-drill'
-import { commentedPlies } from '@/lib/pattern'
+import { lineOrientation } from '@/lib/pattern'
 import {
   emptyModelGame,
   lineFromPgn,
@@ -14,8 +17,9 @@ import {
   modelGameMeta,
   sortModelGames,
 } from '@/lib/model-game'
-import type { ModelGame } from '@/types/chess'
-import { INPUT } from '@/components/ui'
+import { COLOR_LABEL, type Color, type ModelGame } from '@/types/chess'
+import { TEXTAREA } from '@/components/ui'
+import Library, { List, ListRow } from '@/components/ui/Library'
 import Button from '@/components/Button'
 
 
@@ -25,6 +29,8 @@ function ModelsBody({ userId }: { userId: string }) {
   const [adding, setAdding] = useState(false)
   const [pgn, setPgn] = useState('')
   const [busy, setBusy] = useState(false)
+  const [text, setText] = useState('')
+  const [side, setSide] = useState<Color | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(
@@ -75,129 +81,105 @@ function ModelsBody({ userId }: { userId: string }) {
     }
   }
 
-  if (loadError) return <LoadError message={loadError} onRetry={load} />
-  if (!games) return <Spinner />
-
-  const shown = sortModelGames(games)
+  const list = sortModelGames(games ?? [])
+  const needle = text.trim().toLowerCase()
+  const shown = list.filter(
+    game =>
+      (!side || lineOrientation(game.line) === side) &&
+      [game.white, game.black, game.event, String(game.year ?? ''), game.description]
+        .join(' ')
+        .toLowerCase()
+        .includes(needle),
+  )
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <p className="text-sm text-zinc-500 max-w-xl">
-          Games somebody else played, kept to study. Comment them move by move, say what
-          each one was about, and cite them from a study pointed at the move the idea
-          appears on. They are reference material, so they stay out of your own results.
-        </p>
-        {!adding && (
-          <Button
-            onClick={() => setAdding(true)}
-            className="shrink-0"
+    <Library
+      title="Model games"
+      sub="Games by other players, kept to study. They never count in your results."
+      actions={
+        <Button icon="plus" onClick={() => setAdding(true)}>
+          Add a game
+        </Button>
+      }
+      search={{ value: text, onChange: setText, placeholder: 'Player, event or note' }}
+      filters={(['white', 'black'] as Color[]).map(color => {
+        const count = list.filter(game => lineOrientation(game.line) === color).length
+        return (
+          <Chip
+            key={color}
+            active={side === color}
+            disabled={side !== color && count === 0}
+            count={count}
+            onClick={() => setSide(current => (current === color ? null : color))}
           >
-            Add a game
-          </Button>
-        )}
-      </div>
-
-      {adding && (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-3">
-          <label className="text-xs uppercase tracking-wide text-zinc-500">
-            PGN{' '}
-            <span className="normal-case tracking-normal text-zinc-600">
-              — headers and all, as you copied it
-            </span>
-          </label>
-          <textarea
-            value={pgn}
-            onChange={event => setPgn(event.target.value)}
-            rows={6}
-            placeholder={'[White "Karpov, Anatoly"]\n[Black "Spassky, Boris"]\n\n1. e4 c6 2. d4 d5 …'}
-            className={`${INPUT} font-mono text-xs resize-y`}
-          />
-
-          {error && <p className="text-xs text-red-400">{error}</p>}
-
-          <div className="flex items-center gap-3">
-            <Button
-              busy={busy}
-              onClick={create}
-              disabled={busy || pgn.trim().length === 0}
+            {COLOR_LABEL[color]}
+          </Chip>
+        )
+      })}
+      error={adding ? null : loadError}
+      onRetry={load}
+      loading={games === null}
+      count={list.length}
+      shown={shown.length}
+      onClear={() => {
+        setText('')
+        setSide(null)
+      }}
+      empty={{ title: 'No model games yet', text: 'Paste in the game your book spends four pages on.' }}
+      before={
+        <FormDialog
+          open={adding}
+          onClose={() => setAdding(false)}
+          title="Add a game"
+          submit="Add game"
+          busy={busy}
+          disabled={pgn.trim().length === 0}
+          error={error}
+          onSubmit={create}
+        >
+          <Field label="PGN" hint="The players, event, year and result are read from it.">
+            <textarea
+              data-autofocus
+              value={pgn}
+              onChange={event => setPgn(event.target.value)}
+              rows={8}
+              placeholder={'[White "Karpov, Anatoly"]\n[Black "Spassky, Boris"]\n\n1. e4 c6 2. d4 d5'}
+              className={TEXTAREA}
+            />
+          </Field>
+        </FormDialog>
+      }
+    >
+      <List>
+        {shown.map(game => {
+          const drill = modelDrill(game)
+          const recall = drill ? recallLine(recallOf(game, drill)) : undefined
+          return (
+            <ListRow
+              key={game.id}
+              href={`/models/${game.id}`}
+              lead={<ColorDot color={lineOrientation(game.line)} size="w-2.5 h-2.5" />}
+              title={modelGameLabel(game)}
+              sub={[modelGameMeta(game), game.description].filter(Boolean).join('. ')}
             >
-              Bring it in
-            </Button>
-            <button
-              onClick={() => setAdding(false)}
-              className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {games.length === 0 ? (
-        <p className="py-12 text-center text-sm text-zinc-500">
-          Nothing here yet — paste in the game your book spends four pages on.
-        </p>
-      ) : (
-        <div className="border border-zinc-800 rounded-xl overflow-hidden divide-y divide-zinc-800">
-          {shown.map(game => {
-            const comments = commentedPlies(game.line).size
-            const moves = game.line.moves.length
-            const drill = modelDrill(game)
-            const recall = drill ? recallLine(recallOf(game, drill)) : undefined
-
-            return (
-              <div
-                key={game.id}
-                className="flex items-center gap-3 px-4 py-3 bg-zinc-900 hover:bg-zinc-800 transition-colors"
-              >
-                <Link href={`/models/${game.id}`} className="min-w-0 flex-1 flex flex-col gap-0.5">
-                  <span className="text-sm font-medium text-zinc-100">
-                    {modelGameLabel(game)}
-                  </span>
-                  <span className="text-xs text-zinc-500 truncate">
-                    {[modelGameMeta(game), game.description].filter(Boolean).join(' — ')}
-                  </span>
-                </Link>
-
-                <span className="shrink-0 text-xs text-zinc-600 text-right">
-                  {moves > 0 ? `${Math.ceil(moves / 2)} moves` : 'no moves'}
-                  {comments > 0 ? ` · ${comments} commented` : ''}
-                  {/*
-                    Absent until the game has been drilled: a `0 of 18` on a game nobody
-                    has opened reads as a game you cannot remember, where the truth is
-                    that nobody has asked.
-                  */}
-                  {recall ? ` · ${recall}` : ''}
-                </span>
-
-                {/*
-                  The row is a div with two links in it rather than one link with a link
-                  inside it, which is not a thing a browser will draw. Guessing the moves
-                  is the other thing you do with a model game, so it is on the row where
-                  they are side by side.
-                */}
-                {drill && (
-                  <Link
-                    href={`/models/${game.id}/drill`}
-                    title="Guess the moves from where the game is marked to start"
-                    className="shrink-0 text-xs px-2 py-1 rounded-lg border border-zinc-800 text-zinc-500 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
-                  >
-                    Recall
-                  </Link>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      )}
-    </div>
+              {/* absent until it has been drilled: 0 of 18 would read as a game you cannot remember */}
+              {recall && <span className="max-nav:hidden text-sm text-ink-3 whitespace-nowrap">{recall}</span>}
+              {drill && (
+                <Button kind="default" size="sm" href={`/models/${game.id}/drill`} className="max-nav:hidden">
+                  Drill from move {Math.floor(drill.start / 2) + 1}
+                </Button>
+              )}
+            </ListRow>
+          )
+        })}
+      </List>
+    </Library>
   )
 }
 
 export default function ModelsPage() {
   return (
-    <PageShell title="Model games" tab="Models" wide>
+    <PageShell title="Model games" header={false}>
       {user => <ModelsBody userId={user.uid} />}
     </PageShell>
   )

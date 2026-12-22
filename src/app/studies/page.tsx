@@ -1,25 +1,27 @@
 'use client'
 
 import { Suspense, useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import Chip from '@/components/Chip'
 import ColorDot from '@/components/ColorDot'
-import { FilterFrame, FilterGrid, FilterRow } from '@/components/FilterPanel'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
+import FormDialog from '@/components/FormDialog'
+import { Field } from '@/components/Label'
+import PageShell, { errorText } from '@/components/PageShell'
+import TagPills from '@/components/TagPills'
+import Library, { List, ListRow } from '@/components/ui/Library'
+import { Skeleton } from '@/components/ui/States'
+import Tabs from '@/components/ui/Tabs'
+import Tag from '@/components/ui/Tag'
 import { getStudies, getStudyTags, saveStudyRecord } from '@/lib/firestore'
 import { sectionCount } from '@/lib/study-sections'
 import {
   offeredStudyTags,
-  orderedStudyTags,
   studyTagName,
-  studyTagPill,
   type StudyTag,
 } from '@/lib/study-tags'
 import {
   NO_STUDY_FILTERS,
   STUDY_KINDS,
-  STUDY_KIND_BADGE,
   STUDY_KIND_LABEL,
   matchesStudy,
   newStudy,
@@ -28,11 +30,11 @@ import {
   readTags,
   sortStudies,
   sortStudiesByName,
-  studyFiltersActive,
   studyRecordBody,
   studySize,
   type StudyFilters,
 } from '@/lib/studies'
+import { answersTwice } from '@/lib/changed-reads'
 import type { StudyRecord } from '@/types/chess'
 import { INPUT } from '@/components/ui'
 import Button from '@/components/Button'
@@ -87,7 +89,7 @@ function sizeLine(study: StudyRecord): string {
       size.studies > 0 ? `${size.studies} linked` : '',
     ]
       .filter(part => part.length > 0)
-      .join(' · ') || 'nothing written yet'
+      .join(', ') || 'Nothing written yet'
   )
 }
 
@@ -100,9 +102,9 @@ function sizeLine(study: StudyRecord): string {
  */
 function sectionLine(study: StudyRecord): string {
   const total = study.sections.length
-  if (total === 0) return 'no sections yet'
+  if (total === 0) return 'No sections yet'
   const filled = study.sections.filter(section => sectionCount(section) > 0).length
-  return `${total} section${total === 1 ? '' : 's'}${filled < total ? ` · ${filled} written` : ''}`
+  return `${total} section${total === 1 ? '' : 's'}${filled < total ? `, ${filled} written` : ''}`
 }
 
 function StudiesBody({ userId }: { userId: string }) {
@@ -131,15 +133,17 @@ function StudiesBody({ userId }: { userId: string }) {
   useEffect(() => {
     let live = true
 
+    const studiesRead = answersTwice<StudyRecord[]>(fresh => live && setStudies(fresh))
+    const vocabularyRead = answersTwice<StudyTag[]>(fresh => live && setVocabulary(fresh))
     // the device's copy first, the server's behind it — see `readLive`
     Promise.all([
-      getStudies(userId, { onFresh: fresh => live && setStudies(fresh) }),
-      getStudyTags(userId, { onFresh: fresh => live && setVocabulary(fresh) }),
+      getStudies(userId, studiesRead),
+      getStudyTags(userId, vocabularyRead),
     ])
       .then(([loaded, tags]) => {
         if (!live) return
-        setStudies(loaded)
-        setVocabulary(tags)
+        studiesRead.first(loaded)
+        vocabularyRead.first(tags)
         setError(null)
       })
       .catch(caught => {
@@ -245,282 +249,148 @@ function StudiesBody({ userId }: { userId: string }) {
     [kinds, legacy, filters],
   )
 
-  if (error && studies === null) {
-    return <LoadError message={error} onRetry={() => setReload(count => count + 1)} />
-  }
-
-  const narrowed = studyFiltersActive(filters) > 0
+  const toggleTag = (tag: string) =>
+    setFilters(current => ({
+      ...current,
+      tags: current.tags.includes(tag) ? current.tags.filter(entry => entry !== tag) : [...current.tags, tag],
+    }))
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <p className="text-sm text-zinc-500 max-w-xl">
-          What you know, written up once and pointed at from everywhere else. A study is a
-          name and the sections you give it, so it holds what it is actually about — and a
-          section improved once is improved on every study carrying it.
-        </p>
-        <div className="flex items-center gap-3 shrink-0">
-          <Link
-            href="/tags?tab=studies"
-            className="px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
-          >
-            Tags
-          </Link>
-          <Link
-            href="/studies/templates"
-            className="px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
-          >
-            Section templates
-          </Link>
-          {!adding && (
-            <Button
-              onClick={() => setAdding(true)}
-              
-            >
-              New study
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {adding && (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-4">
-          <input
-            value={name}
-            onChange={event => setName(event.target.value)}
-            placeholder="Panov Attack, Isolated queen’s pawn, Rook and pawn"
-            className={INPUT}
-          />
-
-          <textarea
-            value={description}
-            onChange={event => setDescription(event.target.value)}
-            rows={2}
-            placeholder="What this study is for, in one line"
-            className={`${INPUT} resize-y`}
-          />
-
-          <p className="text-xs text-zinc-600">
-            It starts blank. The tags and the sections are added on the study itself, once
-            you know what it turned out to be.
-          </p>
-
-          {error && <p className="text-xs text-red-400">{error}</p>}
-
-          <div className="flex items-center gap-3">
-            <Button
-              busy={busy}
-              onClick={create}
-              disabled={busy || name.trim().length === 0}
-            >
-              Create study
-            </Button>
-            <button
-              onClick={() => setAdding(false)}
-              className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {error && studies !== null && !adding && <p className="text-xs text-red-400">{error}</p>}
-
-      {studies === null ? (
-        <div className="py-16 flex justify-center">
-          <Spinner size="w-6 h-6" />
-        </div>
-      ) : (
+    <Library
+      title="Studies"
+      sub="What you know, written once and linked from everywhere else."
+      actions={
         <>
-          {/*
-            The two generations, side by side. The tab only appears once there is
-            something in the other one: a tab that is always empty is a tab you stop
-            reading, and on a new account the legacy list never fills.
-          */}
-          {legacy.length > 0 && (
-            <div className="flex items-center gap-1.5">
-              <Chip active={tab === 'sections'} onClick={() => setTab('sections')}>
-                Studies ({composed.length})
-              </Chip>
-              <Chip
-                active={tab === 'legacy'}
-                onClick={() => setTab('legacy')}
-                title="Studies written against the fixed panels, kept as they were"
-              >
-                Legacy ({legacy.length})
-              </Chip>
-            </div>
-          )}
-
-          {rows.length === 0 ? (
-            <p className="py-12 text-center text-sm text-zinc-500">
-              {tab === 'sections'
-                ? 'Nothing yet — start with the opening you play most, or the structure it reaches.'
-                : 'Nothing was written against the old panels.'}
-            </p>
-          ) : (
-            <>
-              <FilterFrame
- id="studies-filters"
- title="Find"
- icon="search"
- subtitle={`${shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`}` +
-                  ` stud${rows.length === 1 ? 'y' : 'ies'}` +
-                  (narrowed ? ' · narrowed' : '')}
- onReset={narrowed ? () => setFilters(NO_STUDY_FILTERS) : undefined}
- >
-                <FilterGrid>
-                  <FilterRow label="Find">
-                    <input
-                      value={filters.search}
-                      onChange={event =>
-                        setFilters(current => ({ ...current, search: event.target.value }))
-                      }
-                      placeholder="Name, what it is for, or a tag"
-                      className="w-full sm:max-w-sm bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-1.5 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600"
-                    />
-                  </FilterRow>
-
-                  {/*
-                    Tags on the composed list, kinds on the legacy one: they are the same
-                    question asked by two generations, and offering both would be two
-                    answers to what a study is filed under.
-                  */}
-                  {tab === 'sections'
-                    ? tags.length > 0 && (
-                        <FilterRow
-                          label="Tags"
-                          title="All of them, not any: two tags is how a list is narrowed."
-                        >
-                          {tags.map(tag => (
-                            <Chip
-                              key={tag}
-                              active={filters.tags.includes(tag)}
-                              disabled={
-                                !filters.tags.includes(tag) && (tagCounts.get(tag) ?? 0) === 0
-                              }
-                              onClick={() =>
-                                setFilters(current => ({
-                                  ...current,
-                                  tags: current.tags.includes(tag)
-                                    ? current.tags.filter(entry => entry !== tag)
-                                    : [...current.tags, tag],
-                                }))
-                              }
-                              title={`${tagCounts.get(tag) ?? 0} of them`}
-                            >
-                              {studyTagName(tag, vocabulary)}
-                            </Chip>
-                          ))}
-                        </FilterRow>
-                      )
-                    : kinds.length > 0 && (
-                        <FilterRow label="Kind">
-                          <Chip
-                            active={filters.kind === null}
-                            onClick={() => setFilters(current => ({ ...current, kind: null }))}
-                          >
-                            any
-                          </Chip>
-                          {kinds.map(entry => (
-                            <Chip
-                              key={entry}
-                              active={filters.kind === entry}
-                              disabled={
-                                filters.kind !== entry && (kindCounts.get(entry) ?? 0) === 0
-                              }
-                              onClick={() =>
-                                setFilters(current => ({
-                                  ...current,
-                                  kind: current.kind === entry ? null : entry,
-                                }))
-                              }
-                              title={`${kindCounts.get(entry) ?? 0} of them`}
-                            >
-                              {STUDY_KIND_LABEL[entry]}
-                            </Chip>
-                          ))}
-                        </FilterRow>
-                      )}
-                </FilterGrid>
-              </FilterFrame>
-
-              {shown.length === 0 ? (
-                <p className="py-10 text-center text-sm text-zinc-500">
-                  Nothing matches that.{' '}
-                  <button
-                    onClick={() => setFilters(NO_STUDY_FILTERS)}
-                    className="text-zinc-300 underline hover:text-zinc-100"
-                  >
-                    Clear the finder
-                  </button>
-                  .
-                </p>
-              ) : (
-                <div className="border border-zinc-800 rounded-xl overflow-hidden divide-y divide-zinc-800">
-                  {shown.map(study => (
-                    <Link
-                      key={study.id}
-                      href={`/studies/${study.id}`}
-                      className="flex items-center gap-3 px-4 py-3 bg-zinc-900 hover:bg-zinc-800 transition-colors"
-                    >
-                      <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {study.format === 'fixed' && <ColorDot color={study.color} />}
-                          <span className="text-sm font-medium text-zinc-100">{study.name}</span>
-                          {study.format === 'fixed' ? (
-                            <span
-                              className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${
-                                STUDY_KIND_BADGE[study.kind]
-                              }`}
-                            >
-                              {STUDY_KIND_LABEL[study.kind]}
-                            </span>
-                          ) : (
-                            orderedStudyTags(study.tags, vocabulary).map(tag => (
-                              <span
-                                key={tag}
-                                className={`text-[11px] px-2 py-0.5 rounded-full border ${studyTagPill(tag, vocabulary)}`}
-                              >
-                                {studyTagName(tag, vocabulary)}
-                              </span>
-                            ))
-                          )}
-                        </div>
-                        {study.description.length > 0 && (
-                          <span className="text-xs text-zinc-500 truncate">
-                            {study.description}
-                          </span>
-                        )}
-                      </div>
-
-                      <span className="shrink-0 text-xs text-zinc-600 text-right">
-                        {study.format === 'sections' ? sectionLine(study) : sizeLine(study)}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
+          <Button kind="default" href="/settings?tab=tags&kind=studies">
+            Manage tags
+          </Button>
+          <Button kind="default" href="/studies/templates">
+            Edit sections
+          </Button>
+          <Button icon="plus" onClick={() => setAdding(true)}>
+            New study
+          </Button>
         </>
-      )}
-    </div>
+      }
+      search={{
+        value: filters.search,
+        onChange: text => setFilters(current => ({ ...current, search: text })),
+        placeholder: 'Name, purpose or tag',
+      }}
+      // tags on the composed list, kinds on the older one: the same question asked by two
+      // generations. Several tags narrow together.
+      filters={
+        tab === 'sections'
+          ? tags.map(tag => (
+              <Chip
+                key={tag}
+                active={filters.tags.includes(tag)}
+                disabled={!filters.tags.includes(tag) && (tagCounts.get(tag) ?? 0) === 0}
+                count={tagCounts.get(tag) ?? 0}
+                onClick={() => toggleTag(tag)}
+              >
+                {studyTagName(tag, vocabulary)}
+              </Chip>
+            ))
+          : kinds.map(entry => (
+              <Chip
+                key={entry}
+                active={filters.kind === entry}
+                disabled={filters.kind !== entry && (kindCounts.get(entry) ?? 0) === 0}
+                count={kindCounts.get(entry) ?? 0}
+                onClick={() => setFilters(current => ({ ...current, kind: current.kind === entry ? null : entry }))}
+              >
+                {STUDY_KIND_LABEL[entry]}
+              </Chip>
+            ))
+      }
+      error={adding ? null : error}
+      onRetry={() => setReload(count => count + 1)}
+      loading={studies === null}
+      count={rows.length}
+      shown={shown.length}
+      onClear={() => setFilters(NO_STUDY_FILTERS)}
+      empty={
+        tab === 'sections'
+          ? { title: 'No studies yet', text: 'Start with the opening you play most, or the structure it reaches.' }
+          : { title: 'Nothing here', text: 'No study was written on the older page.' }
+      }
+      before={
+        <>
+          {/* only once there is something in the other one: a tab that is always empty is not read */}
+          {legacy.length > 0 && (
+            <Tabs
+              label="Which studies"
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { value: 'sections', label: 'Studies', count: composed.length },
+                { value: 'legacy', label: 'Older studies', count: legacy.length },
+              ]}
+            />
+          )}
+          <FormDialog
+            open={adding}
+            onClose={() => setAdding(false)}
+            title="New study"
+            submit="Create study"
+            busy={busy}
+            disabled={name.trim().length === 0}
+            error={error}
+            onSubmit={create}
+          >
+            <Field label="Name">
+              <input
+                data-autofocus
+                value={name}
+                onChange={event => setName(event.target.value)}
+                placeholder="Isolated queen’s pawn"
+                className={INPUT}
+              />
+            </Field>
+            <Field label="What it is for" hint="It starts blank. You add tags and sections on the study.">
+              <input
+                value={description}
+                onChange={event => setDescription(event.target.value)}
+                placeholder="Playing with it and against it"
+                className={INPUT}
+              />
+            </Field>
+          </FormDialog>
+        </>
+      }
+    >
+      <List>
+        {shown.map(study => (
+          <ListRow
+            key={study.id}
+            href={`/studies/${study.id}`}
+            lead={study.format === 'fixed' && <ColorDot color={study.color} size="w-2.5 h-2.5" />}
+            title={study.name}
+            tags={
+              study.format === 'fixed' ? (
+                <Tag>{STUDY_KIND_LABEL[study.kind]}</Tag>
+              ) : (
+                <TagPills tags={study.tags} vocabulary={vocabulary} />
+              )
+            }
+            sub={study.description}
+          >
+            <span className="max-nav:hidden text-sm text-ink-3 whitespace-nowrap">
+              {study.format === 'sections' ? sectionLine(study) : sizeLine(study)}
+            </span>
+          </ListRow>
+        ))}
+      </List>
+    </Library>
   )
 }
 
 export default function StudiesPage() {
   return (
-    <PageShell title="Studies" wide>
+    <PageShell title="Studies" header={false}>
       {user => (
-        <Suspense
-          fallback={
-            <div className="py-16 flex justify-center">
-              <Spinner size="w-6 h-6" />
-            </div>
-          }
-        >
+        <Suspense fallback={<Skeleton rows={8} />}>
           <StudiesBody userId={user.uid} />
         </Suspense>
       )}

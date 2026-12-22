@@ -60,9 +60,6 @@ export function breadthOf(holds: number, looked: number, config = settings()): B
   return holds >= Math.min(looked, config.lines) ? 'stable' : 'tight'
 }
 
-/** The figurines, solid-black only — one colour renders the same in every font. */
-const GLYPH: Record<string, string> = { q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
-
 /** What the pieces are called, so a count can say what it is counting. */
 const PIECE_NAME: Record<string, [string, string]> = {
   p: ['pawn', 'pawns'],
@@ -178,30 +175,6 @@ export function imbalanceAt(verdict: {
   materialBy?: Record<string, number>
 }): Record<string, number> | undefined {
   return verdict.pieces ? imbalanceOf(verdict.pieces) : verdict.materialBy
-}
-
-/**
- * The imbalance as figurines — "♟♟" two pawns up, "♟♟ / ♝" two pawns for a bishop.
- *
- * Pieces rather than a sentence because this sits on a row you scan rather than read,
- * and because the words are a tooltip away. Only the side that is up is drawn, which is
- * what a captured-piece strip shows and is the only part that carries information.
- */
-export function materialGlyphs(by: Record<string, number> | undefined): string {
-  if (!by) return '?'
-
-  const run = (sign: number) =>
-    PIECE_ORDER.filter(type => Math.sign(by[type] ?? 0) === sign)
-      .map(type => GLYPH[type].repeat(Math.abs(by[type])))
-      .join('')
-
-  const up = run(1)
-  const down = run(-1)
-
-  if (!up && !down) return '='
-  if (!down) return up
-  if (!up) return `– ${down}`
-  return `${up} / ${down}`
 }
 
 /**
@@ -391,7 +364,7 @@ export const VERDICT_LABEL: Record<VerdictKind, string> = {
 
 export const BREADTH_HINT: Record<Breadth, string> = {
   sharp: 'Only a move or two were good, so this was a line to find.',
-  tight: 'A few moves were good, so there was room — but not much.',
+  tight: 'A few moves were good, so there was room, but not much.',
   stable: 'Every move looked at was good, so anything reasonable would have done.',
 }
 
@@ -447,7 +420,7 @@ export function recipesFor(kind: VerdictKind): Recipe[] {
 }
 
 /**
- * What a descriptor is the name of, written out: `sharp · level → worse`.
+ * What a descriptor is the name of, written out: `sharp: level to worse`.
  *
  * It belongs in a tooltip rather than on the row. Nearly every descriptor has one
  * recipe, but `walked into mate` has five, and a list that printed them all would be
@@ -459,84 +432,16 @@ function recipeLine(recipe: Recipe): string {
       ? 'any'
       : recipe.breadths.map(entry => BREADTH_LABEL[entry]).join(' or ')
   const landed = recipe.to.map(entry => STANDING_LABEL[entry]).join(' or ')
-  return `${breadth} · ${STANDING_LABEL[recipe.from]} → ${landed}`
+  return `${breadth}: ${STANDING_LABEL[recipe.from]} to ${landed}`
 }
 
 export function verdictRecipe(kind: VerdictKind): string {
   return recipesFor(kind).map(recipeLine).join('\n')
 }
 
-/**
- * The recipe, with your own count against each band where that is not ambiguous.
- *
- * A descriptor that spans two bands — `gave it away` is said of a stable fall from
- * better and of one from level — raises the question the recipe alone cannot answer:
- * which of them were yours. The tally knows, so the line says so. Where a single band
- * covers two of the lines, as `missed the line` does for level, the count is left off
- * rather than printed twice: the row's own figure already covers both.
- */
-export function verdictTooltip(
-  kind: VerdictKind,
-  byStanding: Partial<Record<Standing, number>> = {},
-): string {
-  const recipes = recipesFor(kind)
-  const bands = new Set(recipes.map(recipe => recipe.from))
-  const countable = bands.size === recipes.length && bands.size > 1
-
-  const lines = recipes.map(recipe => {
-    // a band you have no readings from keeps its line and loses the figure: the recipe
-    // is what the descriptor is, and "— 0" five times over is not worth reading
-    const count = countable ? (byStanding[recipe.from] ?? 0) : 0
-    return `${recipeLine(recipe)}${count > 0 ? ` — ${count}` : ''}`
-  })
-
-  return `${VERDICT_LABEL[kind]}\n${lines.join('\n')}`
-}
-
 /** The sentence behind a badge: the fall it names, then what the position asked for. */
 export function verdictHint(from: Standing, to: Standing, breadth: Breadth): string {
-  return `${STANDING_LABEL[from]} → ${STANDING_LABEL[to]}. ${BREADTH_HINT[breadth]}`
-}
-
-/**
- * Coloured by where you fell FROM, which is the axis that says how much was at stake.
- * Where you landed and what the position asked for are words beside it - three hues
- * would be three things to decode on a row you scan.
- */
-export const STANDING_BADGE: Record<Standing, string> = {
-  winning: 'bg-red-500/15 text-red-300 border-red-500/30',
-  better: 'bg-amber-500/15 text-amber-200 border-amber-500/30',
-  level: 'bg-zinc-700/30 text-zinc-400 border-zinc-700',
-  worse: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-  losing: 'bg-zinc-800 text-zinc-500 border-zinc-700',
-  mate: 'bg-zinc-800 text-zinc-500 border-zinc-700',
-}
-
-/**
-  * The same scale as plain ink, for the places a pill would be a pill inside a pill.
-  *
-  * A filter chip is already a bordered pill, and putting `STANDING_BADGE` inside one gave
-  * two borders round three words of 10px uppercase — and on an *active* chip, which is
-  * light, a `bg-red-500/15 text-red-300` badge is very nearly invisible. The hues are the
-  * badge's own, so a chip and the row it filters to still read as the same thing.
-  */
-export const STANDING_INK: Record<Standing, string> = {
-  winning: 'text-red-300',
-  better: 'text-amber-200',
-  level: 'text-zinc-400',
-  worse: 'text-sky-300',
-  losing: 'text-zinc-500',
-  mate: 'text-zinc-500',
-}
-
-/** A bar in the same hue as that badge, so the two halves of the panel read as one. */
-export const STANDING_BAR: Record<Standing, string> = {
-  winning: 'bg-red-500/50',
-  better: 'bg-amber-500/50',
-  level: 'bg-zinc-400/40',
-  worse: 'bg-sky-500/50',
-  losing: 'bg-zinc-600',
-  mate: 'bg-zinc-600',
+  return `${STANDING_LABEL[from]} to ${STANDING_LABEL[to]}. ${BREADTH_HINT[breadth]}`
 }
 
 export interface VerdictTally {

@@ -2,11 +2,12 @@
 
 import { useMemo, useState } from 'react'
 import Chip from '@/components/Chip'
-import { FilterRow, Segmented } from '@/components/FilterPanel'
-import { PieceIcon } from '@/components/PieceSprites'
-import { INPUT_SM } from '@/components/ui'
+import Button from '@/components/Button'
+import FilterRow from '@/components/FilterRow'
+import Segmented from '@/components/ui/Segmented'
+import { INPUT } from '@/components/ui'
 import { endingOfBoard, endingParts, parseEnding } from '@/lib/endgame'
-import { except, matchesMistake, toggleIn, type MistakeFilter, type MoveFacts, type Piece, type Tri } from '@/lib/mistakes'
+import { except, matchesMistake, toggleIn, type MistakeFilter, type MoveFacts, type Tri } from '@/lib/mistakes'
 
 /** How many of the endings you reach are offered; any other can be typed. */
 const OFFERED = 12
@@ -73,7 +74,7 @@ export default function EndingRow({
   return (
     <FilterRow
       label="Endgame"
-      title="What each side had left besides the kings, stronger side first — whichever of the two was yours"
+      title="What each side had left besides the kings, stronger side first, whichever of the two was yours"
     >
       <Segmented<Size>
         label="Pawns"
@@ -93,10 +94,9 @@ export default function EndingRow({
             active={on}
             disabled={count === 0 && !on}
             onClick={() => toggle(key)}
-            title={`${endingName(key)} — ${count} ${noun}${count === 1 ? '' : 's'}`}
+            title={`${endingName(key)}: ${count} ${noun}${count === 1 ? '' : 's'}`}
           >
-            <EndingIcons ending={key} />
-            <span className="text-zinc-500 tabular-nums">{count}</span>
+            {endingName(key)} <span className="text-ink-3">{count}</span>
           </Chip>
         )
       })}
@@ -118,15 +118,11 @@ export default function EndingRow({
           aria-invalid={typed !== '' && !read}
           autoCapitalize="characters"
           autoComplete="off"
-          className={`${INPUT_SM} w-28`}
+          className={`${INPUT} w-28`}
         />
-        <button
-          type="submit"
-          disabled={!read}
-          className="px-3 text-[13px] font-medium rounded-lg border border-zinc-800 text-zinc-300 hover:border-zinc-600 transition-colors disabled:opacity-40"
-        >
+        <Button type="submit" kind="default" disabled={!read}>
           Add
-        </button>
+        </Button>
       </form>
       {filter.endings.length > 0 && (
         <Segmented<Tri>
@@ -151,28 +147,4 @@ export function endingName(key: string): string {
   const difference =
     pawns === null ? '' : pawns === 0 ? ', same pawns' : `, ${Math.abs(pawns)} pawn${Math.abs(pawns) === 1 ? '' : 's'} ${pawns > 0 ? 'more' : 'fewer'}`
   return `${side(strong)} v ${side(weak)}${difference}`
-}
-
-function EndingIcons({ ending }: { ending: string }) {
-  const { strong, weak, pawns } = endingParts(ending)
-  const side = (men: string) => (
-    <span className="inline-flex -space-x-1">
-      {[...(men || 'k')].map((piece, index) => (
-        <PieceIcon key={index} piece={piece as Piece} color="white" size="w-4 h-4" />
-      ))}
-    </span>
-  )
-  return (
-    <span className="inline-flex items-center gap-1" aria-hidden="true">
-      {side(strong)}
-      <span className="text-zinc-500 text-[11px]">v</span>
-      {side(weak)}
-      {pawns !== null && (
-        <span className="inline-flex items-center ml-0.5 tabular-nums">
-          {pawns > 0 ? `+${pawns}` : pawns < 0 ? `−${-pawns}` : '='}
-          <PieceIcon piece="p" color="white" size="w-3.5 h-3.5" />
-        </span>
-      )}
-    </span>
-  )
 }

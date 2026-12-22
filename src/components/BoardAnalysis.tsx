@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useState, useSyncExternalStore, type ComponentProps } from 'react'
+import { useEffect, useId, useState, useSyncExternalStore, type ComponentProps } from 'react'
 import Board from '@/components/Board'
+import Icon from '@/components/ui/Icon'
 import { sansFromUcis } from '@/lib/board'
 import { ENGINE_DEPTH } from '@/lib/analysis'
 import { MATE_SCORE, search, type Candidates } from '@/lib/engine'
@@ -85,11 +86,11 @@ export function EvalBar({ cp, flipped }: { cp: number | null; flipped: boolean }
 
   return (
     <div
-      className="w-3 shrink-0 rounded bg-[#ebecd0] overflow-hidden relative"
-      title={cp === null ? 'not read yet' : writeEval(cp)}
+      className="w-3 shrink-0 rounded-tag bg-board-light overflow-hidden relative"
+      title={cp === null ? 'Not read yet' : writeEval(cp)}
     >
       <div
-        className="absolute inset-x-0 top-0 bg-zinc-900 transition-[height] duration-300"
+        className="absolute inset-x-0 top-0 bg-inset transition-[height] duration-300"
         style={{ height: `${dark * 100}%` }}
       />
     </div>
@@ -136,39 +137,39 @@ export function EngineLines({
   const depth = candidates?.depth ?? 0
 
   return (
-    <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 px-2.5 py-1.5 text-xs">
-      <div className="flex items-center gap-2 text-zinc-500">
-        <span className="uppercase tracking-wide">Engine</span>
-        <span className="font-mono tabular-nums text-zinc-400">
+    <div className="rounded-control bg-inset px-3 py-2 text-sm">
+      <div className="flex items-center gap-2 text-ink-3">
+        <span className="text-engine">Engine</span>
+        <span>
           depth {depth}
           {depth > 0 && depth < ENGINE_DEPTH ? '…' : ''}
         </span>
-        {depth === 0 && <span className="text-zinc-600">reading…</span>}
+        {depth === 0 && <span>reading…</span>}
       </div>
 
       {/* room for every line asked for, so a new search does not shrink the box and move the page */}
       <div
         className="flex flex-col gap-0.5 mt-1"
-        style={{ minHeight: `calc(${lines}rem + ${lines - 1} * 0.125rem)` }}
+        style={{ minHeight: `calc(${lines} * 1.21875rem + ${lines - 1} * 0.125rem)` }}
       >
         {(candidates?.moves ?? []).slice(0, lines).map(move => (
           <p key={move.rank} className="flex gap-2 min-w-0">
-            <span className="font-mono tabular-nums text-zinc-300 w-12 shrink-0 text-right">
+            <span className="tabular-nums text-ink-2 w-12 shrink-0 text-right">
               {writeEval(forWhite(move.cp, fen))}
             </span>
-            <span className="font-mono text-zinc-400 truncate" title={writeLine(fen, move.line ?? [move.uci])}>
+            <span className="text-ink-2 truncate" title={writeLine(fen, move.line ?? [move.uci])}>
               {writeLine(fen, move.line ?? [move.uci])}
             </span>
           </p>
         ))}
-        {!candidates && <p className="text-zinc-600">nothing yet</p>}
+        {!candidates && <p className="text-ink-3">Nothing yet</p>}
       </div>
     </div>
   )
 }
 
 /**
- * The gear on a board: whether it is read, and how many lines.
+ * The engine control on a board: whether it is read, and how many lines.
  *
  * Every board in the app carries it, because the question it answers — do I want the
  * engine over my shoulder here — is one you change as you work rather than one a screen
@@ -176,65 +177,52 @@ export function EngineLines({
  */
 export function AnalysisSettingsButton() {
   const settings = useAnalysisSettings()
-  const [open, setOpen] = useState(false)
+  const id = useId()
 
   return (
-    <div className="relative flex">
+    <>
       <button
         type="button"
-        onClick={() => setOpen(!open)}
+        popoverTarget={id}
         title="Engine on this board"
         aria-label="Engine on this board"
-        className={`h-11 min-w-12 sm:h-7 sm:min-w-9 rounded border transition-colors ${
-          settings.on
-            ? 'border-violet-500/40 text-violet-300'
-            : 'border-zinc-700 text-zinc-500 hover:border-zinc-500'
+        className={`inline-flex items-center justify-center w-[34px] h-[34px] max-nav:w-10 max-nav:h-10 rounded-control border transition-colors ${
+          settings.on ? 'border-engine text-engine bg-fill-engine' : 'border-transparent text-ink-2 hover:bg-raised hover:text-ink'
         }`}
       >
-        {/* drawn rather than set as a glyph, the board's own lesson about characters */}
-        <svg viewBox="0 0 16 16" className="w-4 h-4 sm:w-3.5 sm:h-3.5 mx-auto" aria-hidden>
-          <circle cx="8" cy="8" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.2 1.8" />
-        </svg>
+        <Icon name="sliders" />
       </button>
-
-      {open && (
-        <>
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={() => setOpen(false)}
-            className="fixed inset-0 z-10 cursor-default"
-          />
-          <div className="absolute right-0 top-full mt-1 z-20 w-56 rounded-lg border border-zinc-700 bg-zinc-900 p-3 flex flex-col gap-2 text-xs shadow-xl">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={settings.on}
-                onChange={event => setAnalysis({ on: event.target.checked })}
-                className="accent-violet-500"
-              />
-              <span className="text-zinc-200">Evaluate this position</span>
-            </label>
-            <label className="flex items-center gap-2">
-              <span className="text-zinc-500">Lines</span>
-              <input
-                type="range"
-                min={1}
-                max={MAX_LINES}
-                value={settings.lines}
-                onChange={event => setAnalysis({ lines: Number(event.target.value) })}
-                className="flex-1 accent-violet-500"
-              />
-              <span className="font-mono tabular-nums text-zinc-300 w-3">{settings.lines}</span>
-            </label>
-            <p className="text-zinc-600">
-              On every board, on this device.
-            </p>
-          </div>
-        </>
-      )}
-    </div>
+      <div
+        id={id}
+        popover="auto"
+        className="m-auto w-[min(19rem,calc(100vw-2rem))] p-5 rounded-card border border-line-strong bg-surface text-sm text-ink-2 shadow-[0_18px_50px_#0009]"
+      >
+        <div className="flex flex-col gap-4">
+          <label className="flex items-center gap-2.5 cursor-pointer text-ink">
+            <input
+              type="checkbox"
+              checked={settings.on}
+              onChange={event => setAnalysis({ on: event.target.checked })}
+              className="w-4 h-4 accent-engine"
+            />
+            Show the engine on boards
+          </label>
+          <label className="flex items-center gap-3">
+            <span>Lines</span>
+            <input
+              type="range"
+              min={1}
+              max={MAX_LINES}
+              value={settings.lines}
+              onChange={event => setAnalysis({ lines: Number(event.target.value) })}
+              className="flex-1 min-w-0 accent-engine"
+            />
+            <span className="w-3 text-ink">{settings.lines}</span>
+          </label>
+          <p className="text-ink-3">For every board, on this device.</p>
+        </div>
+      </div>
+    </>
   )
 }
 

@@ -89,7 +89,7 @@ export function lineFromPgn(line: PatternLine, pgn: string): PatternLine {
 export function modelGameLabel(game: ModelGame | NewModelGame): string {
   const white = game.white.trim() || 'White'
   const black = game.black.trim() || 'Black'
-  return `${white} – ${black}`
+  return `${white} against ${black}`
 }
 
 /**
@@ -105,7 +105,7 @@ export function modelGameMeta(game: ModelGame | NewModelGame): string {
     game.result === '*' ? '' : game.result,
   ]
     .filter(part => part.length > 0)
-    .join(' · ')
+    .join(', ')
 }
 
 /**

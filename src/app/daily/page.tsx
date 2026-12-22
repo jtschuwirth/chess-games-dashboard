@@ -1,19 +1,27 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import Link from 'next/link'
 import Chip from '@/components/Chip'
 import ColorDot from '@/components/ColorDot'
 import MethodCard from '@/components/MethodCard'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
+import FormDialog from '@/components/FormDialog'
+import { Field, Label } from '@/components/Label'
+import PageShell, { errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
-import { dailyProgress } from '@/lib/daily'
+import { dailyProgress, isYourMove } from '@/lib/daily'
 import { allLogs, failureTally } from '@/lib/daily-review'
 import { getDailyGames, getMoveSteps, saveDailyGame } from '@/lib/firestore'
 import { withFrom } from '@/lib/nav'
 import type { Color, DailyGame, MoveStep } from '@/types/chess'
 import { INPUT } from '@/components/ui'
 import Button from '@/components/Button'
+import { Meter } from '@/components/ui/Figures'
+import Library, { List, ListRow } from '@/components/ui/Library'
+import Segmented from '@/components/ui/Segmented'
+import Tag from '@/components/ui/Tag'
+
+type State = 'yours' | 'theirs' | 'finished'
+const STATE_LABEL: Record<State, string> = { yours: 'Your move', theirs: 'Their move', finished: 'Finished' }
 
 
 function DailyBody({ userId }: { userId: string }) {
@@ -26,6 +34,8 @@ function DailyBody({ userId }: { userId: string }) {
   const [color, setColor] = useState<Color>('white')
   const [url, setUrl] = useState('')
   const [busy, setBusy] = useState(false)
+  const [text, setText] = useState('')
+  const [picked, setPicked] = useState<State | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(
@@ -72,187 +82,163 @@ function DailyBody({ userId }: { userId: string }) {
     }
   }
 
-  if (loadError) return <LoadError message={loadError} onRetry={load} />
-  if (!games || !steps) return <Spinner />
-
-  const playing = games.filter(game => !game.finished)
-  const tally = failureTally(steps, allLogs(games))
+  const list = games ?? []
+  const states = new Map(
+    list.map(game => [
+      game.id,
+      (game.finished ? 'finished' : isYourMove(game.color, game.moves.length) ? 'yours' : 'theirs') as State,
+    ]),
+  )
+  const needle = text.trim().toLowerCase()
+  const shown = list.filter(
+    game => (!picked || states.get(game.id) === picked) && game.opponent.toLowerCase().includes(needle),
+  )
+  const tally = failureTally(steps ?? [], allLogs(list))
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <p className="text-sm text-zinc-500 max-w-xl">
-          A game played at three days a move, so there is time to run the whole loop and
-          write down what each step found. The record is the point: when the engine
-          disagrees afterwards, the answer says which step missed it.
-        </p>
-        {!adding && (
-          <Button
-            onClick={() => setAdding(true)}
-            className="shrink-0"
+    <>
+      <Library
+        title="Daily games"
+        sub="Slow games, with your thinking written down at every move."
+        actions={
+          <>
+            <Button kind="default" href={withFrom('/daily/steps', '/daily')}>
+              Edit move steps
+            </Button>
+            <Button icon="plus" onClick={() => setAdding(true)}>
+              New game
+            </Button>
+          </>
+        }
+        search={{ value: text, onChange: setText, placeholder: 'Opponent' }}
+        filters={(Object.keys(STATE_LABEL) as State[]).map(state => {
+          const count = list.filter(game => states.get(game.id) === state).length
+          return (
+            <Chip
+              key={state}
+              active={picked === state}
+              disabled={picked !== state && count === 0}
+              count={count}
+              onClick={() => setPicked(current => (current === state ? null : state))}
+            >
+              {STATE_LABEL[state]}
+            </Chip>
+          )
+        })}
+        error={adding ? null : loadError}
+        onRetry={load}
+        loading={games === null || steps === null}
+        count={list.length}
+        shown={shown.length}
+        onClear={() => {
+          setText('')
+          setPicked(null)
+        }}
+        empty={{ title: 'No daily games yet', text: 'Start one when you have a game to play at a few days a move.' }}
+        before={
+          <FormDialog
+            open={adding}
+            onClose={() => setAdding(false)}
+            title="New game"
+            submit="Start game"
+            busy={busy}
+            disabled={opponent.trim().length === 0}
+            error={error}
+            onSubmit={create}
           >
-            New game
-          </Button>
-        )}
-      </div>
-
-      {adding && (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs uppercase tracking-wide text-zinc-500">Opponent</label>
-            <input
-              value={opponent}
-              onChange={event => setOpponent(event.target.value)}
-              placeholder="their username"
-              className={INPUT}
-              autoFocus
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs uppercase tracking-wide text-zinc-500">
-              I am playing
-            </label>
-            <div className="flex items-center gap-2">
-              <Chip active={color === 'white'} onClick={() => setColor('white')}>
-                White
-              </Chip>
-              <Chip active={color === 'black'} onClick={() => setColor('black')}>
-                Black
-              </Chip>
+            <Field label="Opponent">
+              <input
+                data-autofocus
+                value={opponent}
+                onChange={event => setOpponent(event.target.value)}
+                placeholder="Their username"
+                className={INPUT}
+              />
+            </Field>
+            <div className="flex flex-col gap-1.5">
+              <Label>You play</Label>
+              <Segmented
+                label="You play"
+                value={color}
+                onChange={setColor}
+                options={[
+                  { value: 'white' as Color, label: 'White' },
+                  { value: 'black' as Color, label: 'Black' },
+                ]}
+              />
             </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs uppercase tracking-wide text-zinc-500">
-              Where it is being played
-            </label>
-            <input
-              value={url}
-              onChange={event => setUrl(event.target.value)}
-              placeholder="https://… — so the game is one press away"
-              className={INPUT}
-            />
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={create}
-              disabled={busy || opponent.trim().length === 0}
-              className="px-4 py-2 text-xs rounded-lg bg-zinc-100 text-zinc-900 font-medium hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {busy ? 'Saving…' : 'Start'}
-            </button>
-            <button
-              onClick={() => setAdding(false)}
-              className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-            >
-              Cancel
-            </button>
-            {error && <span className="text-xs text-red-400">{error}</span>}
-          </div>
-        </div>
-      )}
-
-      {games.length === 0 && !adding ? (
-        <p className="text-sm text-zinc-600">
-          No games yet. Start one when you have a daily game to play, and write the loop
-          down as each move comes round.
-        </p>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {games.map(game => {
+            <Field label="Link to the game" hint="Optional.">
+              <input
+                value={url}
+                onChange={event => setUrl(event.target.value)}
+                placeholder="https://"
+                className={INPUT}
+              />
+            </Field>
+          </FormDialog>
+        }
+      >
+        <List>
+          {shown.map(game => {
             const progress = dailyProgress(game)
-
+            const state = states.get(game.id)
+            const move = Math.floor(Math.max(0, game.moves.length - (game.finished ? 1 : 0)) / 2) + 1
             return (
-              <Link
+              <ListRow
                 key={game.id}
                 href={`/daily/${game.id}`}
-                className="flex flex-col gap-1 px-4 py-3 bg-zinc-900 border border-zinc-800 rounded-xl hover:border-zinc-700 transition-colors"
+                lead={<ColorDot color={game.color} size="w-2.5 h-2.5" />}
+                title={`Against ${game.opponent || 'an unnamed player'}`}
+                sub={[
+                  game.finished ? `Finished at move ${move}` : `Move ${move}`,
+                  progress.moves > 0 ? `${progress.logged} of ${progress.moves} of your moves written up` : '',
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
               >
-                <div className="flex items-baseline gap-2 flex-wrap">
-                  <ColorDot color={game.color} />
-                  <span className="text-sm font-medium text-zinc-100">
-                    {game.opponent || 'unnamed'}
-                  </span>
-                  <span className="text-xs text-zinc-500">
-                    {progress.moves === 0
-                      ? 'no moves yet'
-                      : `${progress.logged} of ${progress.moves} of your moves written up`}
-                  </span>
-                  {game.finished && (
-                    <span className="text-[10px] uppercase tracking-wide text-zinc-500 border border-zinc-700 rounded-full px-2 py-0.5">
-                      finished
-                    </span>
-                  )}
-                </div>
-                <span className="text-xs text-zinc-600 font-mono truncate">
-                  {game.moves.length > 0
-                    ? game.moves.slice(0, 12).join(' ')
-                    : 'nothing played yet'}
-                </span>
-              </Link>
+                {state === 'yours' && <Tag tone="warn">Your move</Tag>}
+                {state === 'finished' && <Tag>Finished</Tag>}
+              </ListRow>
             )
           })}
-        </div>
-      )}
+        </List>
+      </Library>
 
-      {/*
-        The tally is the whole point of the exercise, so it sits on the section rather
-        than only inside the game it came from: one game says you missed their bishop
-        once, and six say which step of the loop you do not actually run.
-      */}
+      {/* one game says you missed their bishop once; six say which step you do not run */}
       {tally.rows.length > 0 && (
         <Panel
-          id="daily-tally"
-          title="Which step is failing"
+          title="Steps that failed"
           meta={`${tally.filed} move${tally.filed === 1 ? '' : 's'} filed`}
         >
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-2.5">
             {tally.rows.map(row => (
-              <div key={row.id} className="flex items-center gap-2 text-xs">
-                <span className="w-6 text-right font-mono text-zinc-100">{row.count}</span>
-                <span className="text-zinc-400 min-w-0">{row.label}</span>
+              <div key={row.id} className="grid grid-cols-[minmax(0,1fr)_minmax(60px,180px)_2rem] items-center gap-3 text-sm">
+                <span className="text-ink">{row.label}</span>
+                <Meter share={row.count / Math.max(...tally.rows.map(entry => entry.count))} tone="mistake" />
+                <span className="text-right font-semibold text-ink">{row.count}</span>
               </div>
             ))}
-            {tally.unavoidable > 0 && (
-              <p className="text-[11px] text-zinc-600 pt-1">
-                {tally.unavoidable} more filed as nothing the loop would have caught, left
-                out of the table on purpose.
-              </p>
-            )}
           </div>
+          {tally.unavoidable > 0 && (
+            <p className="text-sm text-ink-3">
+              {tally.unavoidable} more filed as nothing the steps would have caught.
+            </p>
+          )}
         </Panel>
       )}
 
-      {/*
-        The method sits on the section that uses it, open while there is nothing else
-        here to read: a procedure you are trying to internalise is worth meeting every
-        time you come to play, and it folds away once it is in your head.
-      */}
-      <Panel
-        id="daily-method"
-        title="The move loop"
-        meta={`${steps.length} step${steps.length === 1 ? '' : 's'}`}
-        startFolded={playing.length > 0}
-        actions={
-          <Link
-            href={withFrom('/daily/steps', '/daily')}
-            className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-          >
-            Edit the steps →
-          </Link>
-        }
-      >
-        <MethodCard steps={steps} editHref={withFrom('/daily/steps', '/daily')} />
-      </Panel>
-    </div>
+      {steps && (
+        <Panel title="Move steps" meta={`${steps.length} step${steps.length === 1 ? '' : 's'}`}>
+          <MethodCard steps={steps} editHref={withFrom('/daily/steps', '/daily')} />
+        </Panel>
+      )}
+    </>
   )
 }
 
 export default function DailyPage() {
   return (
-    <PageShell title="Daily games" tab="Daily" wide>
+    <PageShell title="Daily games" header={false}>
       {user => <DailyBody userId={user.uid} />}
     </PageShell>
   )

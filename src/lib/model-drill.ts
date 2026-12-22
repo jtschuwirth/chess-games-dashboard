@@ -257,7 +257,7 @@ export function recallLine(
   recall: ReturnType<typeof recallOf> | null,
 ): string | undefined {
   if (!recall || recall.runs === 0) return undefined
-  return `${recall.lastFound} of ${recall.asked} · ${recall.runs} run${
+  return `${recall.lastFound} of ${recall.asked} found last time, ${recall.runs} run${
     recall.runs === 1 ? '' : 's'
   }`
 }

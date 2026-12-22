@@ -1,11 +1,9 @@
 'use client'
 
 import { useRef } from 'react'
+import Button from '@/components/Button'
 import { TEXTAREA } from '@/components/ui'
 import { continueBullet, indentBullets, toggleLines, type TextEdit } from '@/lib/outline'
-
-const TOOL =
-  'h-9 sm:h-7 px-2.5 text-xs rounded-md border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors'
 
 /** The box an outline is written in: one text, where Enter and Tab know about bullets. */
 export default function OutlineEditor({
@@ -45,30 +43,18 @@ export default function OutlineEditor({
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex gap-1.5 flex-wrap">
-        <button type="button" className={TOOL} onClick={() => act((v, a, b) => toggleLines(v, a, b, '# '))}>
+        <Button kind="default" size="sm" onClick={() => act((v, a, b) => toggleLines(v, a, b, '# '))}>
           Heading
-        </button>
-        <button type="button" className={TOOL} onClick={() => act((v, a, b) => toggleLines(v, a, b, '- '))}>
+        </Button>
+        <Button kind="default" size="sm" onClick={() => act((v, a, b) => toggleLines(v, a, b, '- '))}>
           List
-        </button>
-        <button
-          type="button"
-          className={TOOL}
-          title="Put this bullet under the one above (Tab)"
-          aria-label="Move the bullet in"
-          onClick={() => act((v, a, b) => indentBullets(v, a, b, 1))}
-        >
-          →
-        </button>
-        <button
-          type="button"
-          className={TOOL}
-          title="Bring this bullet back out (Shift+Tab)"
-          aria-label="Move the bullet out"
-          onClick={() => act((v, a, b) => indentBullets(v, a, b, -1))}
-        >
-          ←
-        </button>
+        </Button>
+        <Button kind="default" size="sm" title="Tab" onClick={() => act((v, a, b) => indentBullets(v, a, b, 1))}>
+          Indent
+        </Button>
+        <Button kind="default" size="sm" title="Shift and Tab" onClick={() => act((v, a, b) => indentBullets(v, a, b, -1))}>
+          Outdent
+        </Button>
       </div>
       <textarea
         ref={box}

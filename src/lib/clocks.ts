@@ -342,28 +342,6 @@ export function thinkStep(seconds: number, longest: number): number {
   return 3
 }
 
-/**
- * The ink a ranked think is written in, strongest for the longest.
- *
- * Cyan because every other colour here already means something — red a blunder, amber
- * a mistake, violet the engine, sky a review, emerald a move that held — and a fourth
- * meaning on a hue already carrying one is how a move list stops being readable. The
- * gradient is within the three: the longest think of the game is the one you want to
- * find first, and the third is worth seeing without competing with it.
- */
-export const THINK_INK: Record<number, string> = {
-  1: 'text-cyan-300',
-  2: 'text-cyan-400/80',
-  3: 'text-cyan-500/70',
-}
-
-/** The same scale behind the move, so the run of them can be found without reading. */
-export const THINK_TINT: Record<number, string> = {
-  1: 'bg-cyan-500/20',
-  2: 'bg-cyan-500/10',
-  3: 'bg-cyan-500/[0.06]',
-}
-
 export interface GamePhase {
   name: string
   label: string
@@ -391,6 +369,12 @@ export function gamePhases(config: AnalysisSettings = settings()): GamePhase[] {
       to,
     }
   })
+}
+
+/** `11 to 15`, `51 on`; the first of a row says what is being counted. */
+export function phaseRange(phase: Pick<GamePhase, 'from' | 'to'>, first = false): string {
+  const range = Number.isFinite(phase.to) ? `${phase.from} to ${phase.to}` : `${phase.from} on`
+  return first ? `Moves ${range}` : range
 }
 
 /** How many moves the user themselves made, which is what the phase ranges count. */

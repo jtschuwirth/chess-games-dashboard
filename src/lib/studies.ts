@@ -27,6 +27,8 @@ import type {
   StudyRecord,
   StudyRef,
   StudySection,
+  StudySectionKind,
+  StudySectionTemplate,
 } from '@/types/chess'
 
 export const STUDY_KINDS: StudyKind[] = ['opening', 'structure', 'endgame', 'theme']
@@ -51,17 +53,6 @@ export const STUDY_KIND_HINT: Record<StudyKind, string> = {
     'A position type several openings run into: an isolated queen’s pawn, a Carlsbad',
   endgame: 'An ending: rook and pawn, two bishops, a theoretical draw',
   theme: 'An idea that is neither a move order nor a structure — attacking a castled king',
-}
-
-/**
- * A kind's colour, drawn from families the analysis has not already spent: red is a
- * blunder, amber a mistake, violet the engine, sky a review, emerald a move that held.
- */
-export const STUDY_KIND_BADGE: Record<StudyKind, string> = {
-  opening: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
-  structure: 'bg-teal-500/15 text-teal-300 border-teal-500/30',
-  endgame: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
-  theme: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30',
 }
 
 /**
@@ -249,58 +240,6 @@ export function normalizeStudyRecord(raw: StudyRecord): StudyRecord {
 
 /* ------------------------------------------------------------------- linking */
 
-/** The study with another one added to what it runs into, or left alone if it is there. */
-export function withRelated(study: NewStudyRecord, studyId: string): NewStudyRecord {
-  if (study.related.some(ref => ref.studyId === studyId)) return study
-  return { ...study, related: [...study.related, { studyId }] }
-}
-
-export function withoutRelated(study: NewStudyRecord, studyId: string): NewStudyRecord {
-  return { ...study, related: study.related.filter(ref => ref.studyId !== studyId) }
-}
-
-export function withRelatedNote(
-  study: NewStudyRecord,
-  studyId: string,
-  note: string,
-): NewStudyRecord {
-  return {
-    ...study,
-    related: study.related.map(ref => (ref.studyId === studyId ? { ...ref, note } : ref)),
-  }
-}
-
-/** A model game cited, pointed where its author pointed it until you say otherwise. */
-export function withGame(study: NewStudyRecord, gameId: string, ply?: number): NewStudyRecord {
-  if (study.games.some(ref => ref.gameId === gameId)) return study
-  return {
-    ...study,
-    games: [...study.games, { gameId, ...(typeof ply === 'number' ? { ply } : {}) }],
-  }
-}
-
-export function withoutGame(study: NewStudyRecord, gameId: string): NewStudyRecord {
-  return { ...study, games: study.games.filter(ref => ref.gameId !== gameId) }
-}
-
-/**
- * One citation changed — where the board opens, or why the game is here.
- *
- * A patch rather than two setters, because both are edited in the same row and a `ply` of
- * `undefined` has to be expressible: clearing the box means "wherever the game itself
- * opens", which is not the same thing as ply 0.
- */
-export function withGameRef(
-  study: NewStudyRecord,
-  gameId: string,
-  patch: Partial<Omit<ModelGameRef, 'gameId'>>,
-): NewStudyRecord {
-  return {
-    ...study,
-    games: study.games.map(ref => (ref.gameId === gameId ? { ...ref, ...patch, gameId } : ref)),
-  }
-}
-
 /** A toggle for anything held as a flat list of ids — the openings and the patterns. */
 export function toggleId(list: string[], id: string): string[] {
   return list.includes(id) ? list.filter(entry => entry !== id) : [...list, id]
@@ -341,12 +280,6 @@ export interface StudyFilters {
 }
 
 export const NO_STUDY_FILTERS: StudyFilters = { search: '', kind: null, tags: [] }
-
-export function studyFiltersActive(filters: StudyFilters): number {
-  return (
-    (filters.search.trim().length > 0 ? 1 : 0) + (filters.kind ? 1 : 0) + filters.tags.length
-  )
-}
 
 /**
  * Whether a study is in the slice. The search reads the name, the description and the
@@ -412,9 +345,9 @@ export function studySize(study: StudyRecord): {
   }
 }
 
-/* ------------------------------------------------------------------ sections */
+/* --------------------------------------------------------- the fixed panels */
 
-export type StudyPanelId =
+type FixedPanelId =
   | 'overview'
   | 'boards'
   | 'plans'
@@ -426,92 +359,84 @@ export type StudyPanelId =
   | 'lines'
   | 'references'
 
-export interface StudyPanel {
-  id: StudyPanelId
-  title: string
-  /** What belongs here, shown where the panel is empty. Its own prompt. */
-  hint: string
-}
+const panel = (
+  id: FixedPanelId,
+  kind: StudySectionKind,
+  title: string,
+  hint: string,
+  options: Partial<StudySectionTemplate> = {},
+): StudySectionTemplate & { id: FixedPanelId } => ({ ...options, id, kind, title, hint, createdAt: 0 })
 
 /**
- * Every panel of a study, in the order they read.
- *
- * Three groups, the order the opening write-up settled on: what you know (overview,
- * plans, patterns), what it connects to (studies, model games, openings and what your own
- * games did there), and where it is written up elsewhere (lines, references). A table
- * rather than prose on the page, for the reason `TRANSITIONS` and `ESSENTIALS_SECTIONS`
- * are tables: a panel's empty state is the one place that says what it is for, and a
- * screen describing a rule separately describes what the rule used to be.
+ * The panels every study had before a study was made of sections, in the order they read,
+ * said as sections so that one page draws both.
  */
-export const STUDY_PANELS: StudyPanel[] = [
-  {
-    id: 'overview',
-    title: 'Overview',
-    hint: 'What this is, and what it is trying to get.',
-  },
-  {
-    /*
-      The board, directly under the overview and above the plans, because that is the
-      order you read in: what this is, the position it is about, then what to do in it.
-      A plan written about a structure is a sentence you nod at until you can see the
-      structure, which is the whole reason this panel exists.
-    */
-    id: 'boards',
-    title: 'Boards',
-    hint: 'A line or a position to read the rest of this against — pasted as a PGN or a FEN.',
-  },
-  {
-    id: 'plans',
-    title: 'Plans and ideas',
-    hint: 'What each side is trying to do, and what to punish when they get it wrong.',
-  },
-  {
-    id: 'patterns',
-    title: 'Patterns here',
-    hint: 'Ideas written up on the patterns page. Link one and it can be drilled there.',
-  },
-  {
-    id: 'leads',
-    title: 'Related studies',
-    hint: 'Other studies worth opening from here — say how they connect.',
-  },
-  {
-    id: 'models',
-    title: 'Model games',
-    hint: 'Games showing it played, each opened on the move it is here for.',
-  },
-  {
-    id: 'openings',
-    title: 'Openings',
-    hint: 'The saved lines this covers. Link one and your own games here are read off it.',
-  },
-  {
-    id: 'results',
-    title: 'Your games here',
-    hint: 'How the games that reached these lines have gone.',
-  },
-  {
-    id: 'lines',
-    title: 'Line studies',
-    hint: 'A lichess study of these lines. Paste a chapter and it plays here on a board.',
-  },
-  {
-    id: 'references',
-    title: 'References',
-    hint: 'Where else this is written up — a video, a book, an article.',
-  },
+export const FIXED_PANELS = [
+  panel('overview', 'prose', 'Overview', 'What this is, and what it is trying to get.', {
+    placeholder: 'White gives up the centre pawn for pieces and an initiative',
+  }),
+  panel('boards', 'boards', 'Boards', 'A line or a position to read the rest of this against, pasted as a PGN or a FEN.'),
+  panel('plans', 'prose', 'Plans and ideas', 'What each side is trying to do, and what to punish when they get it wrong.', {
+    sides: true,
+    ranks: true,
+    placeholder: 'Push the isolani to d5 at the right moment, or sit on it with Nd4',
+  }),
+  panel('patterns', 'patterns', 'Patterns here', 'Ideas you have written up as patterns. Link one and it can be drilled there.'),
+  panel('leads', 'studies', 'Related studies', 'Other studies worth opening from here, and how they connect.'),
+  panel('models', 'models', 'Model games', 'Games showing it played, each opened on the move it is here for.'),
+  panel('openings', 'openings', 'Openings', 'The saved lines this covers. Link one and your own games here are read off it.'),
+  panel('results', 'results', 'Your games here', 'How the games that reached these lines have gone.'),
+  panel('lines', 'links', 'Line studies', 'A lichess study of these lines. Paste a chapter and it plays here on a board.', {
+    embed: true,
+  }),
+  panel('references', 'links', 'References', 'Where else this is written up: a video, a book, an article.'),
 ]
 
-export const PANEL_BY_ID = new Map(STUDY_PANELS.map(panel => [panel.id, panel]))
+/** A study written against the fixed panels, read as sections. Nothing about it is stored. */
+export function fixedSections(study: NewStudyRecord): StudySection[] {
+  const { ideas, links } = study.body
+  const content: Record<FixedPanelId, Partial<StudySection>> = {
+    overview: { ideas: ideas.filter(idea => idea.section === 'overview') },
+    boards: { boards: study.examples },
+    plans: { ideas: ideas.filter(idea => idea.section === 'plans') },
+    patterns: { patternIds: study.patternIds },
+    leads: { studies: study.related },
+    models: { games: study.games },
+    openings: { openingIds: study.openingIds },
+    results: {},
+    lines: { links: links.filter(link => link.section === 'lines') },
+    references: { links: links.filter(link => link.section === 'references') },
+  }
+  return FIXED_PANELS.map(({ id }) => ({ id, templateId: id, ...content[id] }))
+}
 
-/**
- * The key a panel remembers its fold state under.
- *
- * Prefixed, because `useFolded` keeps one record for the whole app and `games`,
- * `patterns` and `results` already belong to other pages — sharing a key would fold two
- * unrelated panels together. Deliberately *not* keyed by study: folding Model games away
- * says you do not want that panel, not that you do not want it on this one study.
- */
-export function studyPanelId(panel: StudyPanelId): string {
-  return `studydoc-${panel}`
+/** One of those sections edited, written back into the fields the study keeps it in. */
+export function withFixedSection(study: NewStudyRecord, section: StudySection): NewStudyRecord {
+  const { body } = study
+  switch (section.id as FixedPanelId) {
+    case 'overview':
+    case 'plans': {
+      const where = section.id as 'overview' | 'plans'
+      const mine = (section.ideas ?? []).map(idea => ({ ...idea, section: where }))
+      return { ...study, body: { ...body, ideas: [...body.ideas.filter(idea => idea.section !== where), ...mine] } }
+    }
+    case 'lines':
+    case 'references': {
+      const where = section.id as 'lines' | 'references'
+      const mine = (section.links ?? []).map(link => ({ ...link, section: where }))
+      return { ...study, body: { ...body, links: [...body.links.filter(link => link.section !== where), ...mine] } }
+    }
+    case 'boards':
+      return { ...study, examples: section.boards ?? [] }
+    case 'patterns':
+      return { ...study, patternIds: section.patternIds ?? [] }
+    case 'leads':
+      return { ...study, related: section.studies ?? [] }
+    case 'models':
+      return { ...study, games: section.games ?? [] }
+    case 'openings':
+      return { ...study, openingIds: section.openingIds ?? [] }
+    default:
+      return study
+  }
 }

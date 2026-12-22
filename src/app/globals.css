@@ -1,35 +1,113 @@
 @import "tailwindcss";
+/* the mockups are a reference, not a source of classes */
+@source not "../../design";
 
 /* the app is dark whatever the device is set to, native pickers and scrollbars included */
-:root {
-  color-scheme: dark;
-  --background: #09090b;
-  --foreground: #ededed;
-}
+:root { color-scheme: dark; }
 
-/* no double-tap zoom: two quick taps on a board are a move */
-html {
-  touch-action: manipulation;
+/* The only place a colour, size or radius is defined. See design/README.md for each one's job. */
+@theme {
+  --color-inset: #121411;
+  --color-page: #171916;
+  --color-surface: #1f221d;
+  --color-raised: #292d26;
+  --color-line: #33382f;
+  --color-line-strong: #4b5246;
+  --color-ink: #ecede4;
+  --color-ink-2: #bcc0b3;
+  --color-ink-3: #979d8f;
+  --color-action: #ebecd0;
+  --color-action-hover: #f7f8e4;
+  --color-action-ink: #171916;
+  --color-you: #86bbee;
+  --color-engine: #bba8f2;
+  --color-win: #86c785;
+  --color-draw: #979d8f;
+  --color-loss: #ee7f74;
+  --color-blunder: #f4776b;
+  --color-mistake: #ecb756;
+
+  --color-fill-win: #5f9f5f;
+  --color-fill-draw: #6d7366;
+  --color-fill-loss: #c5564c;
+  --color-fill-you: #86bbee24;
+  --color-fill-engine: #bba8f221;
+  --color-fill-mistake: #ecb75621;
+  --color-fill-loss-soft: #ee7f741f;
+  --color-fill-win-soft: #86c7851f;
+
+  --color-board-light: #ebecd0;
+  --color-board-dark: #7b9a5e;
+
+  --radius-tag: 3px;
+  --radius-control: 5px;
+  --radius-card: 7px;
+
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-sm--line-height: 1.5;
+  --text-base: 14px;
+  --text-base--line-height: 1.5;
+  --text-md: 16px;
+  --text-md--line-height: 1.35;
+  --text-lg: 20px;
+  --text-lg--line-height: 1.25;
+  --text-xl: 26px;
+  --text-xl--line-height: 1.2;
+  --text-2xl: 34px;
+  --text-2xl--line-height: 1.1;
+
+  /* where the sidebar takes over from the phone tabs */
+  --breakpoint-nav: 900px;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-fira), "Segoe UI", system-ui, sans-serif;
 }
 
+/* no double-tap zoom: two quick taps on a board are a move */
+html { touch-action: manipulation; }
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-page);
+  color: var(--color-ink-2);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+@layer base {
+  button:not(:disabled), [role="button"], select, summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-you); outline-offset: 2px; }
+  code { font-family: inherit; color: var(--color-ink); }
+}
+
+@layer components {
+  /* one table, drawn the same everywhere; `hide-m` columns drop out on a phone */
+  .tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+  .tbl th { text-align: left; font-weight: 500; }
+  .tbl thead th { font-size: 12px; color: var(--color-ink-3); padding: 8px 10px; border-bottom: 1px solid var(--color-line); white-space: nowrap; }
+  .tbl td, .tbl tbody th { padding: 10px; border-bottom: 1px solid var(--color-line); vertical-align: middle; }
+  .tbl tbody th { color: var(--color-ink); }
+  .tbl tbody tr:last-child > * { border-bottom: 0; }
+  .tbl tr > :first-child { padding-left: 20px; }
+  .tbl tr > :last-child { padding-right: 20px; }
+  .tbl tbody tr:hover > * { background: #252922; }
+  .tbl tbody tr.on > * { background: var(--color-fill-you); }
+  .tbl .r { text-align: right; }
+  .tbl .c { text-align: center; }
+  @media (max-width: 899px) {
+    .tbl .hide-m { display: none; }
+    .tbl tr > :first-child { padding-left: 16px; }
+    .tbl tr > :last-child { padding-right: 16px; }
+  }
 }
 
 /* iOS zooms the page into any box written smaller than this, and does not zoom back out */
 @media (max-width: 639px) {
-  input,
-  select,
-  textarea {
-    font-size: 16px;
-  }
+  input, select, textarea { font-size: 16px !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
 }

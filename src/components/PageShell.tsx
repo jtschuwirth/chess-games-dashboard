@@ -3,10 +3,13 @@
 import Link from 'next/link'
 import type { User } from 'firebase/auth'
 import { useAuth } from '@/context/AuthContext'
-import { signOut } from '@/lib/auth'
 import { isFirebaseConfigured } from '@/lib/firebase'
 import ConfigNotice from '@/components/ConfigNotice'
-import NavMenu from '@/components/NavMenu'
+import Button from '@/components/Button'
+import Sidebar from '@/components/Sidebar'
+import PageHeader from '@/components/ui/PageHeader'
+import { Notice } from '@/components/ui/States'
+import { LINK } from '@/components/ui'
 
 /**
  * A span, not a div, because half its uses sit inside a sentence — "elapsed", "reading
@@ -17,7 +20,7 @@ import NavMenu from '@/components/NavMenu'
 export function Spinner({ size = 'w-8 h-8' }: { size?: string }) {
   return (
     <span
-      className={`${size} inline-block border-2 border-zinc-600 border-t-zinc-200 rounded-full animate-spin`}
+      className={`${size} inline-block border-2 border-line-strong border-t-ink-3 rounded-full animate-spin`}
     />
   )
 }
@@ -28,24 +31,23 @@ export function errorText(caught: unknown, fallback: string): string {
 }
 
 /**
- * A load that failed, rather than a spinner that never stops. Firestore reads can fail
- * for reasons that have nothing to do with the code — the daily quota, a dropped
- * connection, rules — and an uncaught one leaves the page spinning forever while the
- * only trace is an unhandled rejection in the console.
+ * A load that failed, rather than a spinner that never stops: Firestore reads fail for
+ * reasons that have nothing to do with the code — the daily quota, a dropped connection.
  */
 export function LoadError({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="py-16 flex flex-col items-center gap-3 text-center">
-      <p className="text-sm text-red-400">{message}</p>
-      {onRetry && (
-        <button
-          onClick={onRetry}
-          className="px-3 py-1.5 text-xs font-medium bg-zinc-800 text-zinc-100 rounded-lg hover:bg-zinc-700 transition-colors"
-        >
-          Try again
-        </button>
-      )}
-    </div>
+    <Notice
+      tone="bad"
+      action={
+        onRetry && (
+          <Button kind="default" size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        )
+      }
+    >
+      {message}
+    </Notice>
   )
 }
 
@@ -84,20 +86,14 @@ function TabTitle({ tab }: { tab: string }) {
 export default function PageShell({
   title,
   tab,
-  wide = false,
+  header = true,
   children,
 }: {
   title: string
-  /**
-   * What the tab calls this, when the heading is too long or too alike for one.
-   *
-   * The heading has the width of a page and the tab has a dozen characters, so they are
-   * not always the same words: `Learn from your mistakes` is a good heading and truncates
-   * to nothing useful, and `Exercise guides` and `Exercise guide` are indistinguishable
-   * at that width. Defaults to the heading, which is right for most of them.
-   */
+  /** What the browser tab calls this, when the heading is too long or too alike for one. */
   tab?: string
-  wide?: boolean
+  /** Off on a page whose heading is what it is about, which draws its own `PageHeader`. */
+  header?: boolean
   children: (user: User) => React.ReactNode
 }) {
   const { user, loading } = useAuth()
@@ -109,7 +105,7 @@ export default function PageShell({
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-screen bg-zinc-950">
+      <div className="flex items-center justify-center h-dvh bg-page">
         {named}
         <Spinner />
       </div>
@@ -118,11 +114,11 @@ export default function PageShell({
 
   if (!user) {
     return (
-      <div className="flex items-center justify-center h-screen bg-zinc-950 text-zinc-400">
+      <div className="flex items-center justify-center h-dvh bg-page text-ink-2">
         {named}
         <p>
           Please{' '}
-          <Link href="/" className="underline text-zinc-200">
+          <Link href="/" className={LINK}>
             sign in
           </Link>{' '}
           to continue.
@@ -132,25 +128,12 @@ export default function PageShell({
   }
 
   return (
-    /* dvh, not vh: a phone's 100vh runs under its own address bar and hides the foot of the page */
-    <main className="flex flex-col h-dvh bg-zinc-950 text-zinc-100">
+    <Sidebar userId={user.uid}>
       {named}
-      {/*
-        The menu replaces `← Home`, which was the only way out of any page and was not a
-        way back: Home is a list of the sections, so reaching one from another meant
-        going through a page whose whole job is to be left again. The menu is that list
-        where you already are, and Home is still in it.
-      */}
-      <header className="px-4 py-2.5 sm:px-6 sm:py-4 border-b border-zinc-800 flex items-center gap-3 shrink-0">
-        <NavMenu onSignOut={() => signOut()} />
-        <h1 className="text-lg sm:text-xl font-semibold flex-1 min-w-0 truncate">{title}</h1>
-      </header>
-
-      <div className="flex-1 overflow-y-auto">
-        <div className={`${wide ? 'max-w-5xl' : 'max-w-3xl'} mx-auto px-4 py-4 sm:py-6 flex flex-col gap-4 sm:gap-6`}>
-          {children(user)}
-        </div>
+      <div className="w-full max-w-[1240px] mx-auto px-4 pt-5 pb-8 gap-5 nav:px-8 nav:pt-7 nav:pb-12 nav:gap-6 flex flex-col">
+        {header && <PageHeader title={title} />}
+        {children(user)}
       </div>
-    </main>
+    </Sidebar>
   )
 }

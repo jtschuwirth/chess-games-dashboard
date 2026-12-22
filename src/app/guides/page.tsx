@@ -1,11 +1,13 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { FilterFrame, FilterGrid } from '@/components/FilterPanel'
+import Chip from '@/components/Chip'
+import FormDialog from '@/components/FormDialog'
+import { Field } from '@/components/Label'
+import Modal from '@/components/Modal'
 import TagFilterRows from '@/components/TagFilterRows'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
+import PageShell, { errorText } from '@/components/PageShell'
 import StarToggle from '@/components/StarToggle'
 import { getGuides, getTagGroups, saveGuide, setGuideStarred } from '@/lib/firestore'
 import { playLabel } from '@/lib/board'
@@ -13,7 +15,11 @@ import { readAbout } from '@/lib/drill'
 import { exerciseTitle, guideProgress, toPlay } from '@/lib/exercise'
 import { carriesTag } from '@/lib/mistakes'
 import type { ExerciseGuide } from '@/types/chess'
-import { INPUT } from '@/components/ui'
+import { INPUT, TEXTAREA } from '@/components/ui'
+import { Progress } from '@/components/ui/Figures'
+import Library, { List, ListRow } from '@/components/ui/Library'
+import { Skeleton } from '@/components/ui/States'
+import Tag from '@/components/ui/Tag'
 import Button from '@/components/Button'
 
 
@@ -31,6 +37,11 @@ function GuidesBody({ userId }: { userId: string }) {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [busy, setBusy] = useState(false)
+  const [text, setText] = useState('')
+  const [starred, setStarred] = useState(false)
+  const [going, setGoing] = useState(false)
+  /** Whether the dialog to find exercises by tag is open. */
+  const [picking, setPicking] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(
@@ -41,7 +52,7 @@ function GuidesBody({ userId }: { userId: string }) {
           setGuides(loaded)
           setLoadError(null)
         })
-        .catch(caught => setLoadError(errorText(caught, 'Could not load your guides.'))),
+        .catch(caught => setLoadError(errorText(caught, 'Could not load your sheets.'))),
     [userId],
   )
 
@@ -63,7 +74,7 @@ function GuidesBody({ userId }: { userId: string }) {
     try {
       await setGuideStarred(userId, guide.id, next)
     } catch (caught) {
-      setError(errorText(caught, 'Could not star that guide.'))
+      setError(errorText(caught, 'Could not star that sheet.'))
       setGuides(current =>
         (current ?? []).map(entry =>
           entry.id === guide.id ? { ...entry, starred: !next } : entry,
@@ -89,7 +100,7 @@ function GuidesBody({ userId }: { userId: string }) {
       setAdding(false)
       await load()
     } catch (caught) {
-      setError(errorText(caught, 'Could not save that guide.'))
+      setError(errorText(caught, 'Could not save that sheet.'))
     } finally {
       setBusy(false)
     }
@@ -105,162 +116,161 @@ function GuidesBody({ userId }: { userId: string }) {
   const tagged = useMemo(() => exercises.map(entry => entry.tags), [exercises])
   const found = exercises.filter(entry => carriesTag(entry.tags, about))
 
-  if (loadError) return <LoadError message={loadError} onRetry={load} />
-  if (!guides) return <Spinner />
+  const needle = text.trim().toLowerCase()
+  const has = (words: string) => words.toLowerCase().includes(needle)
+  const sheets = (guides ?? []).filter(guide => {
+    const { solved, attempted, total } = guideProgress(guide)
+    if (starred && !guide.starred) return false
+    if (going && !(solved + attempted > 0 && solved < total)) return false
+    return (
+      has(guide.name) ||
+      has(guide.description) ||
+      guide.exercises.some((exercise, index) => has(exerciseTitle(exercise, index)))
+    )
+  })
+  const shownExercises = found.filter(
+    ({ guide, exercise, index }) => has(guide.name) || has(exerciseTitle(exercise, index)),
+  )
+  const count = (test: (guide: ExerciseGuide) => boolean) => (guides ?? []).filter(test).length
+  const goingCount = count(guide => {
+    const { solved, attempted, total } = guideProgress(guide)
+    return solved + attempted > 0 && solved < total
+  })
+  const starredCount = count(guide => guide.starred === true)
+  const hasTags = about.length > 0 || tagged.some(tags => tags.length > 0)
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <p className="text-sm text-zinc-500 max-w-xl">
-          A sheet of positions to solve — a handout, a chapter, a set your coach gave you.
-          Paste each diagram in as a FEN, play the answer out on the board and write down
-          what each move is for.
-        </p>
-        {!adding && (
-          <Button
-            onClick={() => setAdding(true)}
-            className="shrink-0"
+    <Library
+      title="Exercises"
+      sub="Sheets of positions to solve on a board."
+      actions={
+        <Button icon="plus" onClick={() => setAdding(true)}>
+          New sheet
+        </Button>
+      }
+      search={{ value: text, onChange: setText, placeholder: 'Sheet or exercise' }}
+      filters={
+        <>
+          <Chip active={starred} disabled={!starred && starredCount === 0} count={starredCount} onClick={() => setStarred(on => !on)}>
+            Starred
+          </Chip>
+          <Chip active={going} disabled={!going && goingCount === 0} count={goingCount} onClick={() => setGoing(on => !on)}>
+            In progress
+          </Chip>
+          {hasTags && (
+            <Chip active={about.length > 0} onClick={() => setPicking(true)}>
+              {about.length > 0 ? `Tags, ${about.length}` : 'Tags'}
+            </Chip>
+          )}
+        </>
+      }
+      error={adding ? null : (loadError ?? error)}
+      onRetry={load}
+      loading={guides === null}
+      count={guides?.length ?? 0}
+      shown={about.length > 0 ? shownExercises.length : sheets.length}
+      onClear={() => {
+        setText('')
+        setStarred(false)
+        setGoing(false)
+        setAbout([])
+      }}
+      empty={{ title: 'No sheets yet', text: 'Make one from a handout, a chapter, or a set your coach gave you.' }}
+      before={
+        <>
+          <FormDialog
+            open={adding}
+            onClose={() => setAdding(false)}
+            title="New sheet"
+            submit="Create sheet"
+            busy={busy}
+            disabled={name.trim().length === 0}
+            error={error}
+            onSubmit={create}
           >
-            New guide
-          </Button>
-        )}
-      </div>
-
-      {/* the form has its own copy; a star failure happens with the form closed */}
-      {error && !adding && <p className="text-xs text-red-400">{error}</p>}
-
-      {adding && (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs uppercase tracking-wide text-zinc-500">Name</label>
-            <input
-              value={name}
-              onChange={event => setName(event.target.value)}
-              placeholder="Sacrificios simulados"
-              className={INPUT}
-              autoFocus
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs uppercase tracking-wide text-zinc-500">
-              What these are about
-            </label>
-            <textarea
-              value={description}
-              onChange={event => setDescription(event.target.value)}
-              rows={2}
-              placeholder="Sacrifices that look like sacrifices and are not — the material comes straight back."
-              className={`${INPUT} resize-y`}
-            />
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={create}
-              disabled={busy || name.trim().length === 0}
-              className="px-4 py-2 text-xs rounded-lg bg-zinc-100 text-zinc-900 font-medium hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {busy ? 'Saving…' : 'Create'}
-            </button>
-            <button
-              onClick={() => setAdding(false)}
-              className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-            >
-              Cancel
-            </button>
-            {error && <span className="text-xs text-red-400">{error}</span>}
-          </div>
-        </div>
-      )}
-
-      {(about.length > 0 || tagged.some(tags => tags.length > 0)) && (
-        <FilterFrame
-          id="guides-tags"
-          title="Find by tag"
-          icon="search"
-          subtitle={`${about.length > 0 ? `${found.length} of ` : ''}${exercises.length} exercises`}
-          onReset={about.length > 0 ? () => setAbout([]) : undefined}
-        >
-          <FilterGrid>
-            <TagFilterRows tagged={tagged} picked={about} onChange={setAbout} noun="exercise" />
-          </FilterGrid>
-        </FilterFrame>
-      )}
-
-      {about.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          {found.length === 0 && <p className="text-sm text-zinc-600">No exercise carries that.</p>}
-          {found.map(({ guide, exercise, index }) => (
-            <Link
-              key={`${guide.id}:${exercise.id}`}
-              href={`/guides/${guide.id}${search}&open=${encodeURIComponent(exercise.id)}`}
-              className="flex items-baseline gap-x-3 gap-y-1 flex-wrap px-4 py-3 bg-zinc-900 border border-zinc-800 rounded-xl hover:border-zinc-700 transition-colors"
-            >
-              <span className="text-sm font-medium text-zinc-100">{exerciseTitle(exercise, index)}</span>
-              <span className="text-xs text-zinc-500">{playLabel(toPlay(exercise))}</span>
-              {exercise.solved && <span className="text-xs text-emerald-400">solved</span>}
-              <span className="text-xs text-zinc-600 ml-auto">{guide.name}</span>
-            </Link>
-          ))}
-        </div>
-      ) : guides.length === 0 && !adding ? (
-        <p className="text-sm text-zinc-600">
-          No guides yet. The first one is a name and a line about what it trains.
-        </p>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {guides.map(guide => {
-            const progress = guideProgress(guide)
-
-            return (
-              /*
-                The star sits beside the link rather than inside it: a button within an
-                anchor is a press that has to cancel the navigation it is already part of,
-                and the row is the thing you open.
-              */
-              <div
-                key={guide.id}
-                className="flex items-start gap-3 px-4 py-3 bg-zinc-900 border border-zinc-800 rounded-xl hover:border-zinc-700 transition-colors"
-              >
-                <Link href={`/guides/${guide.id}`} className="flex flex-col gap-1 min-w-0 flex-1">
-                  <div className="flex items-baseline gap-3 flex-wrap">
-                    <span className="text-sm font-medium text-zinc-100">{guide.name}</span>
-                    <span className="text-xs text-zinc-500">
-                      {progress.total === 0
-                        ? 'no positions yet'
-                        : `${progress.solved} of ${progress.total} solved`}
-                      {progress.attempted > 0 && (
-                        <span className="text-zinc-600"> · {progress.attempted} started</span>
-                      )}
-                    </span>
-                  </div>
-                  {guide.description.trim().length > 0 && (
-                    <span className="text-xs text-zinc-500 line-clamp-2">{guide.description}</span>
-                  )}
-                </Link>
-                <StarToggle
-                  on={guide.starred === true}
-                  onToggle={() => void star(guide)}
-                  label="Star this sheet to drill it on its own"
-                  title={
-                    guide.starred
-                      ? 'Starred — drilled by “from my starred sheets”'
-                      : 'Star this sheet to drill it on its own'
+            <Field label="Name">
+              <input
+                data-autofocus
+                value={name}
+                onChange={event => setName(event.target.value)}
+                placeholder="Yusupov 13: Double attacks"
+                className={INPUT}
+              />
+            </Field>
+            <Field label="What it trains">
+              <textarea
+                value={description}
+                onChange={event => setDescription(event.target.value)}
+                rows={2}
+                placeholder="Sacrifices that give the material straight back"
+                className={TEXTAREA}
+              />
+            </Field>
+          </FormDialog>
+          <Modal open={picking} onClose={() => setPicking(false)} title="Exercises by tag" width="40rem">
+            <div className="p-5 flex flex-col gap-4">
+              <TagFilterRows tagged={tagged} picked={about} onChange={setAbout} noun="exercise" />
+            </div>
+            <div className="sticky bottom-0 flex items-center gap-2 px-5 py-3.5 bg-surface border-t border-line">
+              <Button kind="quiet" disabled={about.length === 0} onClick={() => setAbout([])}>
+                Clear
+              </Button>
+              <Button className="ml-auto" onClick={() => setPicking(false)}>
+                {about.length > 0 ? `Show ${found.length} exercise${found.length === 1 ? '' : 's'}` : 'Done'}
+              </Button>
+            </div>
+          </Modal>
+        </>
+      }
+    >
+      <List>
+        {about.length > 0
+          ? shownExercises.map(({ guide, exercise, index }) => (
+              <ListRow
+                key={`${guide.id}:${exercise.id}`}
+                href={`/guides/${guide.id}${search}&open=${encodeURIComponent(exercise.id)}`}
+                title={exerciseTitle(exercise, index)}
+                tags={exercise.solved && <Tag tone="win">Solved</Tag>}
+                sub={`${playLabel(toPlay(exercise))}, from ${guide.name}`}
+              />
+            ))
+          : sheets.map(guide => {
+              const progress = guideProgress(guide)
+              return (
+                <ListRow
+                  key={guide.id}
+                  href={`/guides/${guide.id}`}
+                  lead={
+                    <StarToggle
+                      on={guide.starred === true}
+                      onToggle={() => void star(guide)}
+                      label="Star this sheet to drill it on its own"
+                    />
                   }
-                  size="w-[1.1rem] h-[1.1rem]"
-                />
-              </div>
-            )
-          })}
-        </div>
-      )}
-    </div>
+                  title={guide.name}
+                  sub={guide.description}
+                >
+                  {progress.total === 0 ? (
+                    <span className="text-sm text-ink-3 whitespace-nowrap">No positions yet</span>
+                  ) : (
+                    <Progress done={progress.solved} total={progress.total} />
+                  )}
+                </ListRow>
+              )
+            })}
+      </List>
+    </Library>
   )
 }
 
 export default function GuidesPage() {
   return (
-    <PageShell title="Exercise guides" tab="Guides">{user => <GuidesBody userId={user.uid} />}</PageShell>
+    <PageShell title="Exercises" header={false}>
+      {user => (
+        <Suspense fallback={<Skeleton rows={8} />}>
+          <GuidesBody userId={user.uid} />
+        </Suspense>
+      )}
+    </PageShell>
   )
 }

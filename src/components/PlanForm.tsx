@@ -1,13 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import Chip from '@/components/Chip'
+import FormDialog from '@/components/FormDialog'
+import { Field, Label } from '@/components/Label'
 import TemplateEditor from '@/components/TemplateEditor'
 import { formatDay } from '@/lib/days'
 import { buildPlan, dateAt, parseTaskLine, startOfDay } from '@/lib/plan'
 import type { PlanTask, PlanTemplateDay } from '@/types/chess'
 import { INPUT } from '@/components/ui'
-import Button from '@/components/Button'
+import Segmented from '@/components/ui/Segmented'
 
 
 const LENGTHS = [1, 2, 4, 8, 12]
@@ -45,11 +46,14 @@ function startingWeek(): PlanTemplateDay[] {
 export default function PlanForm({
   busy,
   onCreate,
-  onCancel,
+  onClose,
+  error: failed,
 }: {
   busy: boolean
   onCreate: (plan: ReturnType<typeof buildPlan>) => void
-  onCancel: () => void
+  onClose: () => void
+  /** What went wrong saving it. */
+  error?: string | null
 }) {
   const [name, setName] = useState('')
   const [start, setStart] = useState(() => dateValue(Date.now()))
@@ -60,7 +64,7 @@ export default function PlanForm({
   function submit() {
     const trimmed = name.trim()
     if (trimmed.length === 0) {
-      setError('Give the plan a name — whatever you are working through.')
+      setError('Give the plan a name.')
       return
     }
 
@@ -98,74 +102,50 @@ export default function PlanForm({
   }
 
   return (
-    <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col gap-4">
-      <div className="grid sm:grid-cols-[minmax(0,1fr)_auto] gap-3 items-end">
-        <div className="flex flex-col gap-1.5 min-w-0">
-          <span className="text-xs uppercase tracking-wide text-zinc-500">Name</span>
+    <FormDialog
+      open
+      onClose={onClose}
+      title="New plan"
+      submit="Create plan"
+      busy={busy}
+      error={error ?? failed}
+      width="44rem"
+      onSubmit={submit}
+    >
+      <div className="grid sm:grid-cols-[minmax(0,1fr)_11rem] gap-4">
+        <Field label="Name">
           <input
+            data-autofocus
             value={name}
             onChange={event => setName(event.target.value)}
             placeholder="Yusupov intermediate"
             className={INPUT}
           />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs uppercase tracking-wide text-zinc-500">Starts</span>
+        </Field>
+        <Field label="Starts">
           <input
             type="date"
             value={start}
             onChange={event => setStart(event.target.value)}
             className={`${INPUT} [color-scheme:dark]`}
           />
-        </div>
+        </Field>
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs uppercase tracking-wide text-zinc-500">
-          How many weeks
-          <span className="normal-case tracking-normal text-zinc-700">
-            {' '}
-            — from the start date, not from a Monday
-          </span>
-        </span>
-        <div className="flex gap-1 flex-wrap">
-          {LENGTHS.map(value => (
-            <Chip key={value} active={weeks === value} onClick={() => setWeeks(value)}>
-              {value} week{value === 1 ? '' : 's'}
-            </Chip>
-          ))}
-        </div>
+        <Label>Length</Label>
+        <Segmented
+          label="Length"
+          value={weeks}
+          onChange={setWeeks}
+          options={LENGTHS.map(value => ({ value, label: `${value} week${value === 1 ? '' : 's'}` }))}
+        />
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs uppercase tracking-wide text-zinc-500">
-          The template week
-          <span className="normal-case tracking-normal text-zinc-700">
-            {' '}
-            — what each day asks for, on every week
-          </span>
-        </span>
+      <div className="flex flex-col gap-2">
+        <Label hint="What each day asks for, on every week. A day can still be changed on its own.">Normal week</Label>
         <TemplateEditor template={template} labelFor={labelFor} onChange={setTemplate} />
       </div>
-
-      {error && <p className="text-xs text-red-400">{error}</p>}
-
-      <div className="flex items-center gap-2">
-        <Button
-          onClick={submit}
-          disabled={busy}
-          size="md"
-        >
-          {busy ? 'Creating…' : 'Create plan'}
-        </Button>
-        <button
-          onClick={onCancel}
-          className="text-sm text-zinc-500 hover:text-zinc-200 transition-colors"
-        >
-          Cancel
-        </button>
-      </div>
-    </div>
+    </FormDialog>
   )
 }

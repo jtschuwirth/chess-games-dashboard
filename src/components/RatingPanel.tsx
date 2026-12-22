@@ -1,144 +1,137 @@
 'use client'
 
 import { useState } from 'react'
-import Chip from '@/components/Chip'
 import Panel from '@/components/Section'
-import { formatRange, formatShortDay } from '@/lib/days'
+import { Delta } from '@/components/ui/Figures'
+import { INPUT } from '@/components/ui'
+import { DAY_MS, formatDate, formatRange } from '@/lib/days'
 import {
   TRACKED_POOLS,
   historyRange,
   seriesInRange,
   type PoolSeries,
   type RatingHistory,
-  type TrackedPool,
 } from '@/lib/rating-history'
-import type { Source } from '@/types/chess'
+import type { Source, TimeClass } from '@/types/chess'
 
-function Change({ value }: { value: number | null }) {
-  if (value === null) return <span className="text-zinc-700">—</span>
-
-  return (
-    <span className={value > 0 ? 'text-emerald-400' : value < 0 ? 'text-red-400' : 'text-zinc-500'}>
-      {value > 0 ? '+' : value < 0 ? '−' : ''}
-      {Math.abs(value)}
-    </span>
-  )
+/** Round numbers inside a range, two to four of them. */
+export function ticks(low: number, high: number): number[] {
+  const step = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].find(size => (high - low) / size <= 4) ?? 2000
+  const found: number[] = []
+  for (let at = Math.ceil(low / step) * step; at <= high; at += step) found.push(at)
+  return found
 }
 
-/** One pool, the full height of the panel, with its own scale. */
-function Chart({ series, from, to }: { series: PoolSeries; from: number; to: number }) {
+export function RatingChart({ series, from, to }: { series: PoolSeries; from: number; to: number }) {
   const low = series.low ?? 0
   const high = series.high ?? 0
-  const pad = Math.max(5, Math.round((high - low) * 0.08))
-  const floor = low - pad
-  const ceiling = high + pad
-  const span = ceiling - floor || 1
-  const days = Math.max(1, Math.round((to - from) / 86400000))
-
-  const path = series.points
-    .map((point, index) => {
-      const x = ((point.at - from) / 86400000 / days) * 100
-      const y = 100 - ((point.rating - floor) / span) * 100
-      return `${index === 0 ? 'M' : 'L'}${x.toFixed(2)},${y.toFixed(2)}`
-    })
+  const pad = Math.max(5, (high - low) * 0.08)
+  const y = (rating: number) => 100 - ((rating - low + pad) / (high - low + 2 * pad)) * 100
+  const span = Math.max(DAY_MS, to - from)
+  const line = series.points
+    .map((point, i) => `${i === 0 ? 'M' : 'L'}${(((point.at - from) / span) * 100).toFixed(2)},${y(point.rating).toFixed(2)}`)
     .join(' ')
+  const marks = ticks(low - pad, high + pad)
 
   return (
-    <div className="flex gap-3">
-      <div className="flex flex-col justify-between text-[10px] font-mono text-zinc-600 tabular-nums shrink-0 py-0.5">
-        <span>{high}</span>
-        <span>{low}</span>
-      </div>
-
-      <div className="flex-1 min-w-0 flex flex-col gap-1">
+    <div>
+      <div className="relative h-44 mr-10">
         <svg
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
-          className="w-full h-64 text-sky-400"
+          className="absolute inset-0 w-full h-full overflow-visible"
           role="img"
-          aria-label={`${series.pool.label}, ${formatRange(from, to)}`}
+          aria-label={`${series.pool.label}, ${formatRange(from, to)}: from ${series.first} to ${series.last}`}
         >
-          <path
-            d={path}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke"
-          />
+          {marks.map(mark => (
+            <path key={mark} d={`M0,${y(mark)} H100`} className="stroke-line" vectorEffect="non-scaling-stroke" />
+          ))}
+          <path d={line} fill="none" className="stroke-you" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         </svg>
-
-        <div className="flex justify-between text-[10px] text-zinc-600">
-          <span>{formatShortDay(from)}</span>
-          <span>{formatShortDay(to)}</span>
-        </div>
+        {marks.map(mark => (
+          <span
+            key={mark}
+            className="absolute left-full ml-2 -translate-y-1/2 text-xs text-ink-3"
+            style={{ top: `${y(mark)}%` }}
+          >
+            {mark}
+          </span>
+        ))}
+      </div>
+      <div className="flex justify-between text-xs text-ink-3 mt-2 mr-10">
+        {[0, 1 / 3, 2 / 3, 1].map(share => (
+          <span key={share} className={share === 1 / 3 || share === 2 / 3 ? 'max-nav:hidden' : ''}>
+            {formatDate(from + span * share)}
+          </span>
+        ))}
       </div>
     </div>
   )
 }
 
+/**
+ * One rating over the window. It follows the period, the site and the time class, and
+ * nothing else: there is no such thing as your rating in one opening.
+ */
 export default function RatingPanel({
   history,
   from,
   source,
+  timeClass,
+  title,
 }: {
   history: RatingHistory
-  /** The filtered window's start, or null for everything the history knows. */
+  /** The window's start, or null for everything the history knows. */
   from: number | null
   source: Source | 'both'
+  /** The one class the slice covers, which picks the rating shown first. */
+  timeClass?: TimeClass
+  title?: string
 }) {
   const [picked, setPicked] = useState<string | null>(null)
 
-  /*
-    Ends on the last day the history knows rather than on today: it is the honest end of
-    the data, and it keeps the clock out of render, which the purity rule forbids.
-  */
+  // ends on the last day the history knows: today is not known without reading the clock
   const known = historyRange(history)
-  const to = known?.to ?? 0
-  const start = known === null ? null : Math.max(from ?? known.from, known.from)
-
-  const pools: TrackedPool[] =
-    source === 'both' ? TRACKED_POOLS : TRACKED_POOLS.filter(pool => pool.source === source)
-
-  const series =
-    start === null ? [] : seriesInRange(history, start, to, pools).filter(e => e.points.length > 0)
-
-  const shown = series.find(entry => entry.pool.id === picked) ?? series[0]
+  const start = known === null ? 0 : Math.max(from ?? known.from, known.from)
+  const pools = source === 'both' ? TRACKED_POOLS : TRACKED_POOLS.filter(pool => pool.source === source)
+  const series = known === null ? [] : seriesInRange(history, start, known.to, pools).filter(e => e.points.length > 0)
+  const shown =
+    series.find(entry => entry.pool.id === picked) ??
+    series.find(entry => entry.pool.timeClass === timeClass) ??
+    series[0]
 
   return (
     <Panel
-      id="rating"
-      title="Rating"
-      meta={start !== null && shown ? formatRange(start, to) : undefined}
+      title={title ?? 'Rating'}
       actions={
-        shown ? (
-          <span className="font-mono text-sm tabular-nums text-zinc-200">
-            {shown.last} <Change value={shown.change} />
-          </span>
-        ) : undefined
+        series.length > 1 ? (
+          <select
+            aria-label="Which rating"
+            value={shown.pool.id}
+            onChange={event => setPicked(event.target.value)}
+            className={INPUT}
+          >
+            {series.map(entry => (
+              <option key={entry.pool.id} value={entry.pool.id}>
+                {entry.pool.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          shown && <span className="text-sm text-ink-3">{shown.pool.label}</span>
+        )
       }
     >
       {!shown ? (
-        <p className="text-sm text-zinc-500">
-          Nothing recorded yet — this fills in as games are synced.
-        </p>
+        <p className="text-sm text-ink-3">Nothing recorded for this site and period. It fills in as games are synced.</p>
       ) : (
         <>
-          {series.length > 1 && (
-            <div className="flex gap-1 flex-wrap">
-              {series.map(entry => (
-                <Chip
-                  key={entry.pool.id}
-                  active={entry.pool.id === shown.pool.id}
-                  onClick={() => setPicked(entry.pool.id)}
-                >
-                  {entry.pool.label}
-                </Chip>
-              ))}
-            </div>
-          )}
-
-          <Chart series={shown} from={start as number} to={to} />
+          <div className="flex items-baseline gap-2.5 flex-wrap">
+            <span className="text-2xl font-semibold text-ink">{shown.last}</span>
+            {shown.change !== null && <Delta value={shown.change} className="font-semibold" />}
+            <span className="text-sm text-ink-3">since {formatDate(start)}</span>
+          </div>
+          <RatingChart series={shown} from={start} to={known!.to} />
         </>
       )}
     </Panel>

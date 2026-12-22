@@ -1,25 +1,19 @@
+import type { IconName } from '@/components/ui/Icon'
+
 /**
- * The sections of the app, in one list, because three screens were naming them.
- *
- * The home page had a table of nine cards; the back link at the top of every detail page
- * was a hardcoded `← All patterns`; and nothing anywhere knew what the other sections
- * were called. So a game opened from `/uploads` said `← Dashboard`, which is not where
- * you came from, and getting from a plan to the mistakes dashboard was two steps through
- * Home.
- *
- * One table serves all three: the menu that hangs off every header, the home page's own
- * cards, and the rule that works out what `← Back` should say.
+ * The sections of the app, in one list: the sidebar, the phone's tabs, the "Everything"
+ * page and the rule that works out what Back should say are all drawn from it.
  */
+
+export const NAV_GROUPS = ['Start', 'Review', 'Train', 'Library', 'Account'] as const
+export type NavGroup = (typeof NAV_GROUPS)[number]
 
 export interface NavSection {
   /** The section's own page, and the prefix every page inside it starts with. */
   href: string
-  /** What the home page calls it. */
   title: string
-  /** What a back link and the menu call it, where the full title is too long. */
-  short: string
-  icon: string
-  description: string
+  group: NavGroup
+  icon: IconName
   /**
    * Whether this section reads the dashboard filter query string.
    *
@@ -30,100 +24,28 @@ export interface NavSection {
 }
 
 export const NAV_SECTIONS: NavSection[] = [
-  {
-    href: '/dashboard',
-    title: 'Dashboard',
-    short: 'Dashboard',
-    icon: '📊',
-    description: 'Win / draw / loss splits, overall or per saved line',
-    filtered: true,
-  },
-  {
-    href: '/mistakes',
-    title: 'Mistakes',
-    short: 'Mistakes',
-    icon: '⚠️',
-    description: 'Every marked move, what kind it was, and where on the board they land',
-    filtered: true,
-  },
-  {
-    href: '/openings',
-    title: 'Openings',
-    short: 'Openings',
-    icon: '📖',
-    description: 'Save the lines you play and name them',
-  },
-  {
-    href: '/studies',
-    title: 'Studies',
-    short: 'Studies',
-    icon: '📚',
-    description: 'Write up an opening, a structure, an ending — and link the rest to it',
-  },
-  {
-    href: '/patterns',
-    title: 'Patterns',
-    short: 'Patterns',
-    icon: '🧩',
-    description: 'Write up the ideas you keep missing, and tag mistakes with them',
-  },
-  {
-    href: '/tags',
-    title: 'Tags',
-    short: 'Tags',
-    icon: '🏷️',
-    description: 'The words your mistakes and exercises carry, and what to study for each',
-  },
-  {
-    href: '/models',
-    title: 'Model games',
-    short: 'Models',
-    icon: '♟️',
-    description: 'Games somebody else played, commented move by move and cited from a study',
-  },
-  {
-    href: '/guides',
-    title: 'Exercise guides',
-    short: 'Guides',
-    icon: '📄',
-    description: 'A coach’s sheet of positions, solved on a board and written up',
-  },
-  {
-    href: '/plans',
-    title: 'Study plans',
-    short: 'Plans',
-    icon: '🗓️',
-    description: 'Weeks of practice, counted off, with that day’s games beside them',
-  },
-  {
-    href: '/learn',
-    title: 'Learn from your mistakes',
-    short: 'Learn',
-    icon: '🎯',
-    description: 'Find the move again in the positions you got wrong',
-    filtered: true,
-  },
-  {
-    href: '/daily',
-    title: 'Daily games',
-    short: 'Daily',
-    icon: '🧠',
-    description: 'Run the move loop move by move, written down as you go',
-  },
-  {
-    href: '/uploads',
-    title: 'Uploaded games',
-    short: 'Uploads',
-    icon: '📥',
-    description: 'Paste a PGN in, and set the clock a brought-in game was played at',
-  },
-  {
-    href: '/profile',
-    title: 'Profile',
-    short: 'Profile',
-    icon: '🔗',
-    description: 'Link your chess.com and lichess accounts, and set how games are read',
-  },
+  { href: '/', title: 'Home', group: 'Start', icon: 'home' },
+  { href: '/dashboard', title: 'Dashboard', group: 'Review', icon: 'chart', filtered: true },
+  { href: '/games', title: 'Games', group: 'Review', icon: 'list', filtered: true },
+  { href: '/mistakes', title: 'Mistakes', group: 'Review', icon: 'warning', filtered: true },
+  { href: '/learn', title: 'Practice', group: 'Train', icon: 'target', filtered: true },
+  { href: '/patterns', title: 'Patterns', group: 'Train', icon: 'puzzle' },
+  { href: '/guides', title: 'Exercises', group: 'Train', icon: 'sheet' },
+  { href: '/plans', title: 'Plans', group: 'Train', icon: 'calendar' },
+  { href: '/openings', title: 'Openings', group: 'Library', icon: 'book' },
+  { href: '/studies', title: 'Studies', group: 'Library', icon: 'study' },
+  { href: '/models', title: 'Model games', group: 'Library', icon: 'crown' },
+  { href: '/daily', title: 'Daily games', group: 'Library', icon: 'clock' },
+  { href: '/settings', title: 'Settings', group: 'Account', icon: 'sliders' },
+]
+
+/** The phone's tabs: one per group, opening on that group's first section. */
+export const PHONE_TABS: { href: string; title: string; group: NavGroup; icon: IconName }[] = [
+  { href: '/', title: 'Home', group: 'Start', icon: 'home' },
+  { href: '/dashboard', title: 'Review', group: 'Review', icon: 'chart' },
+  { href: '/learn', title: 'Train', group: 'Train', icon: 'target' },
+  { href: '/openings', title: 'Library', group: 'Library', icon: 'book' },
+  { href: '/menu', title: 'More', group: 'Account', icon: 'menu' },
 ]
 
 /**
@@ -133,10 +55,11 @@ export const NAV_SECTIONS: NavSection[] = [
  * come earlier in the list. A path that matches nothing belongs to no section, which is
  * how a `from` nobody wrote is told from one that was.
  */
-export function sectionOf(path: string): NavSection | null {
+export function sectionOf(raw: string): NavSection | null {
+  const path = raw.split('?')[0]
   let best: NavSection | null = null
   for (const section of NAV_SECTIONS) {
-    if (path === section.href || path.startsWith(`${section.href}/`)) {
+    if (path === section.href || (section.href !== '/' && path.startsWith(`${section.href}/`))) {
       if (!best || section.href.length > best.href.length) best = section
     }
   }
@@ -146,8 +69,8 @@ export function sectionOf(path: string): NavSection | null {
 /**
  * Where a link says it came from, as one query parameter.
  *
- * A path and nothing else — no host, no query, no `//` that a browser would read as a
- * host. What comes back out is checked against the table rather than trusted, so a
+ * A path on this site and nothing else — no host, no `//` that a browser would read as
+ * one. What comes back out is checked against the table rather than trusted, so a
  * hand-typed `?from=https://elsewhere` names no section and the page falls back to where
  * it would have gone anyway.
  */
@@ -172,10 +95,10 @@ export interface BackTarget {
 }
 
 /**
- * What `← Back` should say and where it should go.
+ * What the first breadcrumb should say and where it should go.
  *
  * `from` wins when it names a real section, because that is the page you were actually
- * on; the fallback is what the page would have said on its own — `All patterns` from a
+ * on; the fallback is what the page would have said on its own — `Patterns` from a
  * write-up — for a link somebody typed or an old one somebody saved.
  *
  * `search` is the dashboard's filter query, handed back only to the sections that read
@@ -192,5 +115,5 @@ export function backTarget(
 
   const section = sectionOf(path)!
   const href = section.filtered && path === section.href ? `${path}${search}` : path
-  return { href, label: section.short }
+  return { href, label: section.title }
 }

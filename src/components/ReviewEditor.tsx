@@ -6,7 +6,7 @@ import { EMPTY_ROW, type ProposedRow } from '@/components/ProposedMoves'
 import AddLineDialog from '@/components/AddLineDialog'
 import MistakeEntryCard, { blankEntry, entryDraft, entryOf, toProposed, type EntryDraft } from '@/components/MistakeEntryCard'
 import { parseLine, plyLabel, type Ply } from '@/lib/board'
-import { THINK_INK, formatDuration, longestThinks, type LongThink } from '@/lib/clocks'
+import { formatDuration, longestThinks, type LongThink } from '@/lib/clocks'
 import { terminateEngine } from '@/lib/engine'
 import { queueBusy } from '@/lib/analysis-queue'
 import { deleteReview, saveReview } from '@/lib/firestore'
@@ -29,7 +29,12 @@ import type {
   MoveNote,
   ReviewedMistake,
 } from '@/types/chess'
-import { DIALOG_CHOICE, INPUT as FIELD } from '@/components/ui'
+import { DIALOG_CHOICE, INPUT, TEXTAREA } from '@/components/ui'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import Panel from '@/components/Section'
+import Tag from '@/components/ui/Tag'
+import { formatDate } from '@/lib/days'
+import { VERDICT_LABEL, verdictsOf } from '@/lib/verdict'
 import Button from '@/components/Button'
 import { Label } from '@/components/Label'
 import { SaveOne, UnsavedDot } from '@/components/Unsaved'
@@ -65,54 +70,15 @@ function blankNote(
 type Draft = EntryDraft
 const draftFrom = entryDraft
 
+/** One move of the review, divided from the next by a hairline. */
+const ROW = 'px-4 nav:px-5 py-4'
+
 
 /**
- * Root-cause analysis of one game: pick the moves that decided it, say why each went
- * wrong, what was there to see, and what you would play instead. The tags are what
- * accumulate — one game's review is a note, two hundred of them are a training plan.
+ * The review of one game: the moves that decided it, four questions each, and notes on
+ * any move worth remembering. The moves the engine marked and nobody has written up are
+ * rows of the same list, so what is left is read off it.
  */
-/**
- * One half of the review, set off from the other.
- *
- * The form held both halves in one column under a single **Root cause analysis**
- * heading, which named only half of what was in it. A post-mortem of the two or three
- * moves that decided the game and a pile of notes about moves that merely wanted
- * remembering are different kinds of writing — one answers four fixed questions and is
- * capped at three, the other asks nothing and has no limit — and running them together
- * in one list is what made the form hard to read and the heading a lie about its own
- * contents.
- *
- * A rule and a count rather than a box: a bordered box inside a bordered box reads as a
- * mistake, which is the panel rule the dashboard already follows. The count is in the
- * heading because it is the thing you look up to check — two of three taken apart, four
- * moves noted.
- */
-function Group({
-  title,
-  line,
-  meta,
-  children,
-}: {
-  title: string
-  /** What this half is for, in the words that tell it from the other half. */
-  line: string
-  meta: string
-  children: React.ReactNode
-}) {
-  return (
-    <section className="flex flex-col gap-3">
-      <div className="flex items-baseline gap-3 border-b border-zinc-800 pb-1.5">
-        <h3 className="text-xs uppercase tracking-wide text-zinc-300 font-medium shrink-0">
-          {title}
-        </h3>
-        <span className="text-xs text-zinc-600 min-w-0 truncate">{line}</span>
-        <span className="text-xs text-zinc-500 ml-auto shrink-0 tabular-nums">{meta}</span>
-      </div>
-      {children}
-    </section>
-  )
-}
-
 export default function ReviewEditor({
   userId,
   game,
@@ -612,66 +578,85 @@ export default function ReviewEditor({
     )
   }
 
+  function choosePly(ply: number, kind: 'entry' | 'note' | 'open') {
+    const analysed = game.analysis?.moves.find(entry => entry.ply === ply)
+    if (kind === 'entry') add(ply, analysed?.cpBefore ?? null, analysed?.cpAfter ?? null)
+    if (kind === 'note') addNote(ply, analysed?.cpBefore ?? null, analysed?.cpAfter ?? null)
+    reveal(ply)
+  }
+
   function choose(kind: 'entry' | 'note' | 'open') {
     if (asked === null) return
-    const analysed = game.analysis?.moves.find(entry => entry.ply === asked)
-    if (kind === 'entry') add(asked, analysed?.cpBefore ?? null, analysed?.cpAfter ?? null)
-    if (kind === 'note') addNote(asked, analysed?.cpBefore ?? null, analysed?.cpAfter ?? null)
-    reveal(asked)
+    choosePly(asked, kind)
     onAsked?.(null)
   }
 
+  const moveName = (ply: number, san: string, tag?: string) => (
+    <button
+      type="button"
+      onClick={() => onShowPly(ply)}
+      title="Show this position on the board"
+      className="font-semibold text-ink hover:underline"
+    >
+      {plyLabel(ply, san)}
+      {tag && <span className={markColor(tag)}>{tag}</span>}
+    </button>
+  )
+
   return (
-    <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-4">
-      <Modal open={asked !== null} onClose={() => onAsked?.(null)}>
+    <Panel
+      flush
+      title="Your review"
+      meta={
+        candidates.length + drafts.length === 0
+          ? stored?.reviewedAt && `Reviewed ${formatDate(stored.reviewedAt)}`
+          : `${drafts.length} of ${candidates.length + drafts.length} moves written up`
+      }
+      actions={
+        <Button
+          onClick={save}
+          busy={saving}
+          disabled={savingPly !== null || !saveable || !dirty}
+        >
+          {dirty || !stored ? 'Save review' : 'Saved'}
+        </Button>
+      }
+    >
+      <Modal
+        open={asked !== null}
+        onClose={() => onAsked?.(null)}
+        title={askedMove && plyLabel(askedMove.index, askedMove.san)}
+      >
         {askedMove && (
-          <div className="flex flex-col gap-4 p-5">
-            <div className="flex flex-col gap-0.5">
-              <h2 className="text-[15px] font-semibold">{plyLabel(askedMove.index, askedMove.san)}</h2>
-              <p className="text-[13px] text-zinc-400">
-                {askedMove.color === game.color ? 'Your move' : 'Their move'}
-              </p>
-            </div>
-            <div className="flex flex-col gap-2">
-              {askedEntry && (
-                <button type="button" onClick={() => choose('open')} className={DIALOG_CHOICE}>
-                  Open the write-up
-                </button>
-              )}
-              {askedNote && (
-                <button type="button" onClick={() => choose('open')} className={DIALOG_CHOICE}>
-                  Open the note
-                </button>
-              )}
-              {askedRepeat && (
-                <p className="text-[13px] text-zinc-400">
-                  Already covered as a repeat of another write-up.
-                </p>
-              )}
-              {!taken.has(askedMove.index) && askedMove.color === game.color && (
-                <button type="button" onClick={() => choose('entry')} className={DIALOG_CHOICE}>
-                  Write it up
-                  <span className="block text-xs font-normal text-zinc-500">
-                    Why you played it, why it is a mistake, what you would play instead
-                  </span>
-                </button>
-              )}
-              {!taken.has(askedMove.index) && (
-                <button type="button" onClick={() => choose('note')} className={DIALOG_CHOICE}>
-                  Note it
-                  <span className="block text-xs font-normal text-zinc-500">
-                    A move worth remembering, either side&apos;s
-                  </span>
-                </button>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => onAsked?.(null)}
-              className="self-end text-[13px] text-zinc-400 hover:text-zinc-100 transition-colors"
-            >
-              Cancel
-            </button>
+          <div className="flex flex-col gap-3 p-5">
+            <p>{askedMove.color === game.color ? 'Your move.' : 'Their move.'}</p>
+            {askedEntry && (
+              <button type="button" onClick={() => choose('open')} className={DIALOG_CHOICE}>
+                Open the write-up
+              </button>
+            )}
+            {askedNote && (
+              <button type="button" onClick={() => choose('open')} className={DIALOG_CHOICE}>
+                Open the note
+              </button>
+            )}
+            {askedRepeat && <p>It is already covered as a repeat of another write-up.</p>}
+            {!taken.has(askedMove.index) && askedMove.color === game.color && (
+              <button type="button" onClick={() => choose('entry')} className={DIALOG_CHOICE}>
+                Write it up
+                <span className="block text-sm font-normal text-ink-2">
+                  Why you played it, why it is a mistake, what you would play instead
+                </span>
+              </button>
+            )}
+            {!taken.has(askedMove.index) && (
+              <button type="button" onClick={() => choose('note')} className={DIALOG_CHOICE}>
+                Add a note
+                <span className="block text-sm font-normal text-ink-2">
+                  A move worth remembering, yours or theirs
+                </span>
+              </button>
+            )}
           </div>
         )}
       </Modal>
@@ -689,113 +674,12 @@ export default function ReviewEditor({
         onClose={() => onAskedLine?.(null)}
       />
 
-      <div>
-        <h2 className="font-semibold text-sm">Your review</h2>
-      </div>
-
-      <Group
-        title="Root cause analysis"
-        line="the moves that decided it, four questions each"
-        meta={`${drafts.length} ${drafts.length === 1 ? 'move' : 'moves'}`}
-      >
-        <div className="flex flex-col gap-2">
-          {/*
-            The engine is no longer the only thing with suggestions, so the hint says so
-            only when there are none at all: on an unanalysed game that carries clocks,
-            the longest thinks are offered and telling you to run the engine would be
-            pointing past the chips already on the row.
-          */}
-          <Label
-            hint={
-              game.analysis || thinks.size > 0
-                ? undefined
-                : 'Run the engine above to get suggestions.'
-            }
-          >
-            Moves to take apart
-          </Label>
-
-          <div className="flex gap-1.5 flex-wrap items-center">
-            {candidates.map(move => (
-              <button
-                key={move.ply}
-                type="button"
-                onClick={() => add(move.ply, move.cpBefore, move.cpAfter)}
-                title={`Take this move apart${
-                  game.analysis ? ` — from the stored analysis at depth ${game.analysis.depth}` : ''
-                }`}
-                className="px-3 py-1 text-xs rounded-full border border-zinc-700 text-zinc-300 hover:border-zinc-500 transition-colors disabled:opacity-40 disabled:cursor-not-allowed font-mono"
-              >
-                {plyLabel(move.ply, move.san)}
-                <span className={markColor(move.tag)}> {move.tag}</span>
-                {/* both ends: where the move left you is meaningless without where it started */}
-                <span className="text-zinc-500">
-                  {' '}
-                  {formatEval(move.cpBefore, game.color)} → {formatEval(move.cpAfter, game.color)}
-                </span>
-                {/* one chip per move: a blunder you also spent two minutes on is one
-                    thing to take apart, not two */}
-                {thinks.has(move.ply) && (
-                  <span className={THINK_INK[thinks.get(move.ply)!.step]}>
-                    {' '}
-                    {formatDuration(thinks.get(move.ply)!.seconds)}
-                  </span>
-                )}
-              </button>
-            ))}
-
-            {/*
-              The clock's own candidates. They carry no evaluation beside the duration
-              because there is usually nothing wrong with the move — that is the point
-              of offering it: the question is what the time bought, not what it cost.
-            */}
-            {slowMoves.map(think => {
-              const move = plyByIndex.get(think.ply)
-              const analysed = game.analysis?.moves.find(entry => entry.ply === think.ply)
-
-              return (
-                <button
-                  key={`think-${think.ply}`}
-                  type="button"
-                  onClick={() =>
-                    add(think.ply, analysed?.cpBefore ?? null, analysed?.cpAfter ?? null)
-                  }
-                  title={`Your ${
-                    think.rank === 1 ? 'longest' : think.rank === 2 ? 'second longest' : 'third longest'
-                  } think of the game`}
-                  className="px-3 py-1 text-xs rounded-full border border-cyan-500/40 text-zinc-300 hover:border-cyan-400 transition-colors font-mono"
-                >
-                  {move ? plyLabel(think.ply, move.san) : `ply ${think.ply}`}
-                  <span className={THINK_INK[think.step]}> {formatDuration(think.seconds)}</span>
-                </button>
-              )
-            })}
-
-            <select
-              value=""
-              onChange={event => {
-                if (event.target.value) add(Number(event.target.value))
-              }}
-              className="bg-zinc-950 border border-zinc-800 rounded-full px-3 py-1 text-xs text-zinc-400 outline-none focus:border-zinc-600 disabled:opacity-40"
-            >
-              <option value="">+ another line…</option>
-              {yourPlies
-                .filter(ply => !taken.has(ply.index))
-                .map(ply => (
-                  <option key={ply.index} value={ply.index}>
-                    {plyLabel(ply.index, ply.san)}
-                  </option>
-                ))}
-            </select>
-
-          </div>
-        </div>
-
+      <div className="divide-y divide-line">
         {drafts.map(draft => {
           const move = plyByIndex.get(draft.ply)
           return (
+            <div key={draft.ply} className={ROW}>
             <MistakeEntryCard
-              key={draft.ply}
               userId={userId}
               draft={draft}
               onChange={changes => patch(draft.ply, changes)}
@@ -811,68 +695,78 @@ export default function ReviewEditor({
               actions={
                 <>
                   {moveSave(draft.ply, 'mistake', mistakeChanged(draft))}
-                  <button
-                    type="button"
+                  <Button
+                    kind="quiet"
+                    size="sm"
                     onClick={() => setDrafts(prev => prev.filter(entry => entry.ply !== draft.ply))}
-                    className="text-xs text-zinc-500 hover:text-red-400 transition-colors"
                   >
                     Remove
-                  </button>
+                  </Button>
                 </>
               }
             />
+            </div>
           )
         })}
 
-        {drafts.length === 0 && (
-          <p className="text-sm text-zinc-500">
-            Nothing taken apart yet — the engine&apos;s own objections are offered first, worst
-            loss leading. A game that needed no post-mortem can go straight to the notes.
-          </p>
-        )}
-      </Group>
-
-      {/*
-        The other way to write about a move. Its own picker rather than a second button
-        on each candidate chip: those are the engine's objections, and most moves worth
-        a note are ones it had nothing to say about. Any move of either side — what your
-        opponent did is half the game, and the reason you played what you played.
-      */}
-      <Group
-        title="Notes"
-        line="anything worth remembering, yours or theirs — nothing asked"
-        meta={`${noteDrafts.length} ${noteDrafts.length === 1 ? 'move' : 'moves'}`}
-      >
-        <div className="flex flex-col gap-2">
-          {/* the section line above already says whose moves and that nothing is asked */}
-          <Label>Moves worth noting</Label>
-
-          <div className="flex gap-1.5 flex-wrap items-center">
-            <select
-              value=""
-              onChange={event => {
-                if (event.target.value) addNote(Number(event.target.value))
-              }}
-              className="bg-zinc-950 border border-zinc-800 rounded-full px-3 py-1 text-xs text-zinc-400 outline-none focus:border-zinc-600"
-            >
-              <option value="">+ a move to note…</option>
-              {plies
-                .filter(ply => !taken.has(ply.index))
-                .map(ply => (
-                  <option key={ply.index} value={ply.index}>
-                    {plyLabel(ply.index, ply.san)}
-                    {ply.color === game.color ? '' : ' — them'}
-                  </option>
-                ))}
-            </select>
-
-            {noteDrafts.length === 0 && (
-              <span className="text-xs text-zinc-600">
-                Nothing noted yet.
+        {/* what the engine marked, then what the clock did, and nobody has written up */}
+        {candidates.map(move => {
+          const verdict = verdictsOf(game)[String(move.ply)]
+          return (
+            <div key={move.ply} className={`${ROW} flex items-center gap-x-3 gap-y-2 flex-wrap`}>
+              {moveName(move.ply, move.san, move.tag)}
+              {/* both ends: where a move left you means nothing without where it started */}
+              <span className="text-sm">
+                {formatEval(move.cpBefore, game.color)} <span className="text-ink-3">to</span>{' '}
+                {formatEval(move.cpAfter, game.color)}
               </span>
-            )}
-          </div>
-        </div>
+              {verdict && !verdict.dismissed && (
+                <Tag tone="engine">
+                  <span className="first-letter:uppercase">{VERDICT_LABEL[verdict.verdict]}</span>
+                </Tag>
+              )}
+              {thinks.has(move.ply) && (
+                <span className="text-sm text-ink-3">{formatDuration(thinks.get(move.ply)!.seconds)}</span>
+              )}
+              <Button
+                kind="default"
+                size="sm"
+                className="ml-auto"
+                onClick={() => {
+                  add(move.ply, move.cpBefore, move.cpAfter)
+                  reveal(move.ply)
+                }}
+              >
+                Write it up
+              </Button>
+            </div>
+          )
+        })}
+        {slowMoves.map(think => {
+          const move = plyByIndex.get(think.ply)
+          const analysed = game.analysis?.moves.find(entry => entry.ply === think.ply)
+          if (!move) return null
+          return (
+            <div key={`think-${think.ply}`} className={`${ROW} flex items-center gap-x-3 gap-y-2 flex-wrap`}>
+              {moveName(think.ply, move.san)}
+              <span className="text-sm text-ink-3">
+                Your {think.rank === 1 ? '' : think.rank === 2 ? 'second ' : 'third '}longest think,{' '}
+                {formatDuration(think.seconds)}
+              </span>
+              <Button
+                kind="quiet"
+                size="sm"
+                className="ml-auto"
+                onClick={() => {
+                  add(think.ply, analysed?.cpBefore ?? null, analysed?.cpAfter ?? null)
+                  reveal(think.ply)
+                }}
+              >
+                Write it up
+              </Button>
+            </div>
+          )
+        })}
 
         {noteDrafts.map(draft => {
           const move = plyByIndex.get(draft.ply)
@@ -880,7 +774,7 @@ export default function ReviewEditor({
           const live = judged && judged !== 'failed' ? judged : null
 
           return (
-            <div key={draft.ply} data-review-ply={draft.ply}>
+            <div key={draft.ply} data-review-ply={draft.ply} className={ROW}>
             <MoveNoteCard
               draft={draft}
               yours={move ? move.color === game.color : true}
@@ -909,53 +803,79 @@ export default function ReviewEditor({
           )
         })}
 
-        <div className="flex flex-col gap-1.5">
-          <Label
-            hint={
-              drafts.length === 0
-                ? 'On its own this marks the game reviewed, for one that needed no post-mortem.'
-                : 'Optional — the thread running through the whole game.'
-            }
-          >
-            Game notes
-          </Label>
-          <textarea
-            value={notes}
-            onChange={event => setNotes(event.target.value)}
-            rows={3}
-            placeholder="Comfortable until the time scramble, then I stopped looking at their threats."
-            className={`${FIELD} resize-y`}
-          />
+        <div className={`${ROW} flex flex-col gap-4`}>
+          <div className="flex items-center gap-2 flex-wrap">
+            <select
+              value=""
+              aria-label="Write up another move"
+              onChange={event => {
+                if (event.target.value) choosePly(Number(event.target.value), 'entry')
+              }}
+              className={`${INPUT} w-auto!`}
+            >
+              <option value="">Write up another move</option>
+              {yourPlies
+                .filter(ply => !taken.has(ply.index))
+                .map(ply => (
+                  <option key={ply.index} value={ply.index}>
+                    {plyLabel(ply.index, ply.san)}
+                  </option>
+                ))}
+            </select>
+            {/* any move of either side: most moves worth a note are ones the engine let be */}
+            <select
+              value=""
+              aria-label="Add a note on a move"
+              onChange={event => {
+                if (event.target.value) choosePly(Number(event.target.value), 'note')
+              }}
+              className={`${INPUT} w-auto!`}
+            >
+              <option value="">Add a note on a move</option>
+              {plies
+                .filter(ply => !taken.has(ply.index))
+                .map(ply => (
+                  <option key={ply.index} value={ply.index}>
+                    {plyLabel(ply.index, ply.san)}
+                    {ply.color === game.color ? '' : ' (them)'}
+                  </option>
+                ))}
+            </select>
+            <span className="text-sm text-ink-3 max-nav:hidden">Or double-click a move in the list above.</span>
+          </div>
+
+          <label className="flex flex-col gap-1.5">
+            <Label
+              hint={
+                drafts.length === 0
+                  ? 'On its own this marks the game as reviewed.'
+                  : undefined
+              }
+            >
+              Notes on the whole game
+            </Label>
+            <textarea
+              value={notes}
+              onChange={event => setNotes(event.target.value)}
+              rows={2}
+              placeholder="Comfortable until the time scramble, then I stopped looking at their threats."
+              className={TEXTAREA}
+            />
+          </label>
+
+          {error && <p className="text-sm text-loss">{error}</p>}
+          {game.review && (
+            <ConfirmDelete
+              label="Delete review"
+              ask="Delete this review?"
+              warning="Every write-up and note on this game goes with it."
+              onConfirm={clear}
+              disabled={saving}
+              className="self-start"
+            />
+          )}
         </div>
-      </Group>
-
-      {error && <p className="text-sm text-red-400">{error}</p>}
-
-      <div className="flex items-center gap-3 flex-wrap">
-        <Button
-          onClick={save}
-          disabled={saving || savingPly !== null || !saveable || !dirty}
-          size="md"
-        >
-          {saving ? 'Saving…' : dirty ? 'Save review' : 'Saved'}
-        </Button>
-
-        {game.review && (
-          <button
-            onClick={clear}
-            disabled={saving}
-            className="text-xs text-zinc-500 hover:text-red-400 transition-colors disabled:opacity-40"
-          >
-            Delete review
-          </button>
-        )}
-
-        {stored?.reviewedAt && (
-          <span className="text-xs text-zinc-600">
-            Reviewed {new Date(stored.reviewedAt).toLocaleString()}
-          </span>
-        )}
       </div>
-    </section>
+    </Panel>
   )
 }

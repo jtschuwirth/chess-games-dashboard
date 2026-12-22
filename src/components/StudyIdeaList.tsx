@@ -1,5 +1,6 @@
 'use client'
 
+import Button from '@/components/Button'
 import StudyIdeaRow from '@/components/StudyIdeaRow'
 import { useReorder } from '@/lib/use-reorder'
 import type { StudyIdea } from '@/types/chess'
@@ -22,7 +23,6 @@ export default function StudyIdeaList({
   onRemove,
   onMove,
   onAdd,
-  renderLinks,
 }: {
   /** Already narrowed to this list — the page owns the flat array. */
   ideas: StudyIdea[]
@@ -35,8 +35,6 @@ export default function StudyIdeaList({
   /** Move an idea to a position in this list. */
   onMove: (id: string, to: number) => void
   onAdd: () => void
-  /** What each bullet points at. Supplied by the page, which holds the patterns and games. */
-  renderLinks?: (idea: StudyIdea) => React.ReactNode
 }) {
   const written = ideas.filter(idea => idea.text.trim().length > 0)
   const reorder = useReorder(
@@ -45,12 +43,12 @@ export default function StudyIdeaList({
   )
 
   if (!editing && written.length === 0) {
-    return <p className="text-sm text-zinc-600">{hint}</p>
+    return <p className="text-sm text-ink-3">{hint}</p>
   }
 
   return (
     <div className="flex flex-col gap-2">
-      <ul className="flex flex-col gap-2">
+      <ul className={editing ? 'flex flex-col gap-2' : 'list-disc pl-5 flex flex-col gap-2 max-w-[64ch]'}>
         {reorder
           .arrange(ideas, idea => idea.id)
           .map(idea => (
@@ -64,20 +62,14 @@ export default function StudyIdeaList({
               placeholder={placeholder}
               onChange={next => onChange(idea.id, next)}
               onRemove={() => onRemove(idea.id)}
-            >
-              {renderLinks?.(idea)}
-            </StudyIdeaRow>
+            />
           ))}
       </ul>
 
       {editing && (
-        <button
-          type="button"
-          onClick={onAdd}
-          className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-        >
+        <Button kind="quiet" size="sm" icon="plus" onClick={onAdd} className="self-start -ml-2.5">
           {addLabel}
-        </button>
+        </Button>
       )}
     </div>
   )

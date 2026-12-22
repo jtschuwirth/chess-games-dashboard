@@ -1,0 +1,173 @@
+'use client'
+
+import { Fragment, useState } from 'react'
+import Button from '@/components/Button'
+import ColorDot from '@/components/ColorDot'
+import Panel from '@/components/Section'
+import { Delta, ResultBar } from '@/components/ui/Figures'
+import Icon from '@/components/ui/Icon'
+import Info from '@/components/ui/Info'
+import Segmented from '@/components/ui/Segmented'
+import type { EloTally } from '@/lib/rating-change'
+import type { StatBlock } from '@/lib/stats'
+import type { OpeningColor } from '@/types/chess'
+
+export interface OpeningRow {
+  key: string
+  name: string
+  color?: OpeningColor
+  note?: string
+  stats: StatBlock
+  /** Average move the analysed games were decided on, the clock's own aside. */
+  decidedAt: number | null
+  tally: EloTally
+  /** The saved lines under this one, worked out when it is unfolded. */
+  children?: () => OpeningRow[]
+  onSelect?: () => void
+}
+
+/**
+ * How each opening has gone, and what it did to your rating. A row unfolds the lines saved
+ * under it; its name narrows the whole dashboard to it.
+ */
+export default function OpeningTable({
+  title,
+  rows,
+  up,
+  rated,
+}: {
+  title: string
+  rows: OpeningRow[]
+  /** Climbs back out of the line that is picked. */
+  up?: { label: string; onSelect: () => void }
+  /** Whether the slice is one site and one class, which is when a rating adds up. */
+  rated: boolean
+}) {
+  const [show, setShow] = useState<'count' | 'percent'>('count')
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+  const percent = show === 'percent'
+
+  function draw(row: OpeningRow, depth: number, trail: string): React.ReactNode {
+    const id = `${trail}/${row.key}`
+    const unfolded = open.has(id)
+    const { stats } = row
+    return (
+      <Fragment key={id}>
+        <tr>
+          <th scope="row">
+            <div className="flex items-center" style={{ paddingLeft: `${depth * 22}px` }}>
+              {row.children ? (
+                <button
+                  type="button"
+                  aria-expanded={unfolded}
+                  aria-label={`${unfolded ? 'Close' : 'Open'} the lines under ${row.name}`}
+                  onClick={() =>
+                    setOpen(current => {
+                      const next = new Set(current)
+                      if (!next.delete(id)) next.add(id)
+                      return next
+                    })
+                  }
+                  className="w-6 h-8 -ml-1 inline-flex items-center justify-center shrink-0 rounded-tag text-ink-3 hover:text-ink"
+                >
+                  <Icon name={unfolded ? 'down' : 'right'} size="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <span className="w-5 shrink-0" />
+              )}
+              <div className="min-w-0">
+                {row.onSelect ? (
+                  <button type="button" onClick={row.onSelect} className="text-left hover:underline">
+                    {row.color && <ColorDot color={row.color} size="w-2.5 h-2.5" className="mr-[7px] -mt-px" />}
+                    {row.name}
+                  </button>
+                ) : (
+                  <span className="text-ink-2">{row.name}</span>
+                )}
+                {row.note && <span className="block text-xs font-normal text-ink-3">{row.note}</span>}
+              </div>
+            </div>
+          </th>
+          <td className="r font-semibold text-ink">{stats.total}</td>
+          <td className="r hide-m text-win">{percent ? `${stats.winPct}%` : stats.wins}</td>
+          <td className="r hide-m">{percent ? `${stats.drawPct}%` : stats.draws}</td>
+          <td className="r hide-m text-loss">{percent ? `${stats.lossPct}%` : stats.losses}</td>
+          <td className="hide-m">
+            <ResultBar wins={stats.wins} draws={stats.draws} losses={stats.losses} />
+          </td>
+          <td className="r font-semibold text-ink">{stats.total > 0 && `${stats.score}%`}</td>
+          <td className="r hide-m whitespace-nowrap">
+            {row.decidedAt !== null && (
+              <>
+                <span className="text-ink-3">move</span> {row.decidedAt}
+              </>
+            )}
+          </td>
+          {rated && (
+            <td
+              className="r"
+              title={row.tally.counted < row.tally.games ? `${row.tally.counted} of ${row.tally.games} games carry a rating change` : undefined}
+            >
+              {row.tally.counted > 0 && <Delta value={Math.round(row.tally.net * 100) / 100} />}
+            </td>
+          )}
+        </tr>
+        {unfolded && row.children?.().map(child => draw(child, depth + 1, id))}
+      </Fragment>
+    )
+  }
+
+  return (
+    <Panel
+      flush
+      title={
+        <>
+          {title}
+          <Info label="How games are counted">
+            A game counts for every line it reached, by any move order, so one game can be in several rows. Decided is the
+            average move the analysed games were won, lost or levelled for good.
+          </Info>
+        </>
+      }
+      actions={
+        <>
+          {up && (
+            <Button kind="default" onClick={up.onSelect}>
+              Back to {up.label}
+            </Button>
+          )}
+          <Segmented
+            label="Show results as"
+            value={show}
+            onChange={setShow}
+            options={[
+              { value: 'count', label: 'Count' },
+              { value: 'percent', label: 'Percent' },
+            ]}
+          />
+        </>
+      }
+    >
+      {rows.length === 0 ? (
+        <p className="px-5 py-8 text-sm text-ink-3">No games here under these filters.</p>
+      ) : (
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th className="nav:w-[32%]">Opening</th>
+              <th className="r">Games</th>
+              <th className="r hide-m">Won</th>
+              <th className="r hide-m">Drawn</th>
+              <th className="r hide-m">Lost</th>
+              <th className="hide-m w-[13%]" aria-label="Results" />
+              <th className="r">Score</th>
+              <th className="r hide-m">Decided</th>
+              {rated && <th className="r">Rating</th>}
+            </tr>
+          </thead>
+          <tbody>{rows.map(row => draw(row, 0, ''))}</tbody>
+        </table>
+      )}
+    </Panel>
+  )
+}

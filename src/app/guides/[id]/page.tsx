@@ -1,16 +1,23 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import ExerciseCard from '@/components/ExerciseCard'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
-import BackLink from '@/components/BackLink'
+import PageShell, { LoadError, errorText } from '@/components/PageShell'
+import Button from '@/components/Button'
+import { Field, Label } from '@/components/Label'
+import Panel from '@/components/Section'
+import { UnsavedDot } from '@/components/Unsaved'
+import PageHeader from '@/components/ui/PageHeader'
+import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
+import { useCrumb } from '@/lib/use-crumb'
 import { clearDraft, readDraft, writeDraft } from '@/lib/draft'
 import {
   MAX_EXERCISES,
   emptyExercise,
   exerciseChanged,
   exerciseHasContent,
+  exerciseTitle,
   guideBody,
   guideProgress,
   moveExercise,
@@ -19,7 +26,7 @@ import { deleteGuide, getGuides, getTagGroups, saveExercisePractice, updateGuide
 import { readAbout } from '@/lib/drill'
 import type { TagGroup } from '@/lib/tags'
 import type { ExerciseGuide } from '@/types/chess'
-import { INPUT } from '@/components/ui'
+import { INPUT, TEXTAREA } from '@/components/ui'
 import ConfirmDelete from '@/components/ConfirmDelete'
 import DraftBanner from '@/components/DraftBanner'
 
@@ -29,17 +36,17 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
   const params = useSearchParams()
   // back to the tags you were looking through, when that is how you got here
   const about = readAbout(new URLSearchParams(params.toString()))
-  const back = {
+  const crumb = useCrumb({
     href: about.length > 0 ? `/guides?${new URLSearchParams({ about: about.join(',') })}` : '/guides',
-    label: 'All guides',
-  }
+    label: 'Exercises',
+  })
   const [guide, setGuide] = useState<ExerciseGuide | null>(null)
   const [missing, setMissing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  /** Which exercise is open. One at a time: twelve boards at once is a page to scroll. */
+  /** Which exercise is on the board. */
   const [openId, setOpenId] = useState<string | null>(() => params.get('open'))
   const [tagGroups, setTagGroups] = useState<TagGroup[]>([])
   /** Beside the guide rather than in it: a draft and a save both replace the guide. */
@@ -85,6 +92,8 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
           // per-exercise save writes around, and the draft is by definition not saved
           setSavedGuide(found)
           setPractice(found.practice)
+          // the first one still to solve, unless the link named one
+          setOpenId(open => open ?? (found.exercises.find(entry => !entry.solved) ?? found.exercises[0])?.id ?? null)
 
           if (draft && (!found.updatedAt || draft.editedAt >= found.updatedAt)) {
             setGuide({ ...draft.body, id: guideId })
@@ -96,7 +105,7 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
           }
           setLoadError(null)
         })
-        .catch(caught => setLoadError(errorText(caught, 'Could not load that guide.'))),
+        .catch(caught => setLoadError(errorText(caught, 'Could not load that sheet.'))),
     [userId, guideId],
   )
 
@@ -117,7 +126,6 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
         writeDraft('guide', userId, guideId, next)
         return next
       })
-      setSaved(false)
       setSavedId(null)
     },
     [userId, guideId],
@@ -158,9 +166,8 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
       setGuide(kept)
       setSavedGuide(kept)
       setRestored(null)
-      setSaved(true)
     } catch (caught) {
-      setError(errorText(caught, 'Could not save that guide.'))
+      setError(errorText(caught, 'Could not save that sheet.'))
     } finally {
       setSaving(false)
     }
@@ -206,7 +213,6 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
       await updateGuide(userId, guideId, guideBody(next))
       setSavedGuide(next)
       setSavedId(id)
-      setSaved(false)
     } catch (caught) {
       setError(errorText(caught, 'Could not save that exercise.'))
     } finally {
@@ -221,7 +227,7 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
       clearDraft('guide', userId, guideId)
       router.push('/guides')
     } catch (caught) {
-      setError(errorText(caught, 'Could not delete that guide.'))
+      setError(errorText(caught, 'Could not delete that sheet.'))
       setSaving(false)
     }
   }
@@ -229,128 +235,205 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
   if (loadError) return <LoadError message={loadError} onRetry={load} />
   if (missing) {
     return (
-      <div className="flex flex-col gap-3">
-        <p className="text-sm text-zinc-400">That guide is not here any more.</p>
-        <BackLink fallback={back} />
-      </div>
+      <EmptyState title="This sheet is gone" action={<Button href="/guides">Back to exercises</Button>}>
+        It was deleted, or the link is wrong.
+      </EmptyState>
     )
   }
-  if (!guide || !progress) return <Spinner />
+  if (!guide || !progress) return <Skeleton rows={8} />
+
+  const at = Math.max(0, guide.exercises.findIndex(entry => entry.id === openId))
+  const current = guide.exercises[at]
+  const full = guide.exercises.length >= MAX_EXERCISES
+
+  function add() {
+    const next = emptyExercise()
+    edit(sheet => ({ ...sheet, exercises: [...sheet.exercises, next] }))
+    // opened straight away: you added it to paste a position into it
+    setOpenId(next.id)
+  }
 
   return (
-    <div className="flex flex-col gap-5">
-      <BackLink fallback={back} />
+    <>
+      <PageHeader
+        title={guide.name.trim() || 'Untitled sheet'}
+        crumb={crumb}
+        tags={dirty && <UnsavedDot title="This sheet has changes that are only on this device" />}
+        sub={
+          progress.total === 0
+            ? 'No positions yet.'
+            : `${progress.solved} of ${progress.total} solved${progress.attempted > 0 ? `, ${progress.attempted} started` : ''}.`
+        }
+        actions={
+          <>
+            <Button kind="default" icon="edit" aria-pressed={editing} onClick={() => setEditing(on => !on)}>
+              {editing ? 'Done editing' : 'Edit sheet'}
+            </Button>
+            {dirty && (
+              <Button kind="default" onClick={save} busy={saving}>
+                Save all changes
+              </Button>
+            )}
+            {progress.solved > 0 && (
+              <Button kind="default" icon="target" href="/learn?drill=exercises">
+                Practise solved
+              </Button>
+            )}
+          </>
+        }
+      />
 
-      <div className="flex flex-col gap-3 border-b border-zinc-800 pb-5">
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <input
-            value={guide.name}
-            onChange={event => edit(current => ({ ...current, name: event.target.value }))}
-            aria-label="Guide name"
-            className="text-xl font-semibold text-zinc-100 bg-transparent outline-none border-b border-transparent focus:border-zinc-700 min-w-0 flex-1"
+      {restored !== null && dirty && <DraftBanner at={restored} what="sheet" />}
+      {error && <Notice tone="bad">{error}</Notice>}
+
+      {editing ? (
+        <Panel title="The sheet">
+          <Field label="Name">
+            <input
+              value={guide.name}
+              onChange={event => edit(sheet => ({ ...sheet, name: event.target.value }))}
+              className={INPUT}
+            />
+          </Field>
+          <Field label="What it trains">
+            <textarea
+              value={guide.description}
+              onChange={event => edit(sheet => ({ ...sheet, description: event.target.value }))}
+              rows={2}
+              className={TEXTAREA}
+            />
+          </Field>
+          {guide.exercises.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <Label>Positions</Label>
+              <ul className="border border-line rounded-control divide-y divide-line">
+                {guide.exercises.map((exercise, index) => (
+                  <li key={exercise.id} className="flex items-center gap-1 pl-3 pr-1 py-1">
+                    <span className="flex-1 min-w-0 truncate text-sm text-ink">{exerciseTitle(exercise, index)}</span>
+                    <Button
+                      kind="quiet"
+                      icon="up"
+                      disabled={index === 0}
+                      aria-label="Move up"
+                      title="Move up"
+                      onClick={() =>
+                        edit(sheet => ({ ...sheet, exercises: moveExercise(sheet.exercises, exercise.id, -1) }))
+                      }
+                    />
+                    <Button
+                      kind="quiet"
+                      icon="down"
+                      disabled={index === guide.exercises.length - 1}
+                      aria-label="Move down"
+                      title="Move down"
+                      onClick={() =>
+                        edit(sheet => ({ ...sheet, exercises: moveExercise(sheet.exercises, exercise.id, 1) }))
+                      }
+                    />
+                    <ConfirmDelete
+                      label={null}
+                      title="Remove this position"
+                      ask={`Remove ${exerciseTitle(exercise, index)}?`}
+                      warning="It goes from the sheet when you save the changes."
+                      confirm="Remove"
+                      onConfirm={() =>
+                        edit(sheet => ({
+                          ...sheet,
+                          exercises: sheet.exercises.filter(entry => entry.id !== exercise.id),
+                        }))
+                      }
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <ConfirmDelete
+            onConfirm={remove}
+            disabled={saving}
+            label="Delete sheet"
+            ask={`Delete ${guide.name.trim() || 'this sheet'}?`}
+            warning="Its positions, your solutions and their practice record go with it."
+            className="self-start"
           />
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="text-xs text-zinc-500">
-              {progress.total === 0
-                ? 'no positions yet'
-                : `${progress.solved} of ${progress.total} solved`}
-              {progress.attempted > 0 && (
-                <span className="text-zinc-600"> · {progress.attempted} started</span>
-              )}
-            </span>
-            <ConfirmDelete onConfirm={remove} disabled={saving} />
-          </div>
-        </div>
+        </Panel>
+      ) : (
+        guide.description.trim().length > 0 && (
+          <p className="max-w-[76ch] text-base text-ink-2 whitespace-pre-wrap">{guide.description}</p>
+        )
+      )}
 
-        <textarea
-          value={guide.description}
-          onChange={event => edit(current => ({ ...current, description: event.target.value }))}
-          rows={2}
-          aria-label="What these exercises are about"
-          placeholder="What these are about — the theme the set is training."
-          className={`${INPUT} resize-y text-zinc-400`}
-        />
-      </div>
+      {current ? (
+        <>
+          <nav aria-label="Positions" className="flex gap-2 flex-wrap">
+            {guide.exercises.map((exercise, index) => {
+              const here = exercise.id === current.id
+              const changed = changedIds.has(exercise.id)
+              return (
+                <button
+                  key={exercise.id}
+                  type="button"
+                  onClick={() => setOpenId(exercise.id)}
+                  aria-current={here || undefined}
+                  aria-label={`${exerciseTitle(exercise, index)}${exercise.solved ? ', solved' : ''}${changed ? ', not saved' : ''}`}
+                  title={exerciseTitle(exercise, index)}
+                  className={`relative w-11 h-11 rounded-control border text-sm font-medium transition-colors ${
+                    exercise.solved ? 'text-win' : 'text-ink-2 hover:text-ink'
+                  } ${
+                    here
+                      ? 'border-you bg-fill-you'
+                      : exercise.solved
+                        ? 'border-transparent bg-fill-win-soft'
+                        : 'border-line-strong hover:bg-raised'
+                  }`}
+                >
+                  {index + 1}
+                  {changed && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-mistake" />}
+                </button>
+              )
+            })}
+            {!full && (
+              <Button kind="default" icon="plus" onClick={add} className="h-11!">
+                Add a position
+              </Button>
+            )}
+          </nav>
 
-      {restored !== null && <DraftBanner at={restored} what="guide" />}
-
-      <div className="flex flex-col gap-3">
-        {guide.exercises.map((exercise, index) => (
           <ExerciseCard
-            key={exercise.id}
-            exercise={exercise}
-            index={index}
-            last={index === guide.exercises.length - 1}
-            open={openId === exercise.id}
-            onToggleOpen={() => setOpenId(current => (current === exercise.id ? null : exercise.id))}
+            key={current.id}
+            exercise={current}
+            index={at}
             onChange={next =>
-              edit(current => ({
-                ...current,
-                exercises: current.exercises.map(entry =>
-                  entry.id === next.id ? next : entry,
-                ),
+              edit(sheet => ({
+                ...sheet,
+                exercises: sheet.exercises.map(entry => (entry.id === next.id ? next : entry)),
               }))
             }
-            onRemove={() =>
-              edit(current => ({
-                ...current,
-                exercises: current.exercises.filter(entry => entry.id !== exercise.id),
-              }))
-            }
-            onMove={direction =>
-              edit(current => ({
-                ...current,
-                exercises: moveExercise(current.exercises, exercise.id, direction),
-              }))
-            }
-            onSave={() => saveExercise(exercise.id)}
-            saving={savingId === exercise.id}
-            unsaved={changedIds.has(exercise.id)}
-            justSaved={savedId === exercise.id}
+            onSave={() => saveExercise(current.id)}
+            saving={savingId === current.id}
+            unsaved={changedIds.has(current.id)}
+            justSaved={savedId === current.id}
             tagGroups={tagGroups}
             practice={practice}
             onPlayed={played => {
-              setPractice(current => ({ ...current, [String(played.at)]: played }))
+              setPractice(games => ({ ...games, [String(played.at)]: played }))
               return saveExercisePractice(userId, guideId, played)
             }}
           />
-        ))}
-
-        {guide.exercises.length < MAX_EXERCISES && (
-          <button
-            type="button"
-            onClick={() => {
-              const next = emptyExercise()
-              edit(current => ({ ...current, exercises: [...current.exercises, next] }))
-              // opened straight away: you added it to paste a position into it
-              setOpenId(next.id)
-            }}
-            className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-          >
-            + Add a position
-          </button>
-        )}
-      </div>
-
-      <div className="flex items-center gap-3 flex-wrap border-t border-zinc-800 pt-4">
-        <button
-          onClick={save}
-          disabled={saving || !dirty}
-          className="px-4 py-2 text-xs rounded-lg bg-zinc-100 text-zinc-900 font-medium hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+        </>
+      ) : (
+        <EmptyState
+          title="No positions yet"
+          action={
+            <Button icon="plus" onClick={add}>
+              Add a position
+            </Button>
+          }
         >
-          {saving ? 'Saving…' : 'Save guide'}
-        </button>
-        {saved && <span className="text-xs text-emerald-400">Saved</span>}
-        {dirty && !saving && (
-          <span className="text-xs text-zinc-600">
-            {changedIds.size > 0
-              ? `${changedIds.size} exercise${changedIds.size === 1 ? '' : 's'} unsaved`
-              : 'unsaved changes'}
-          </span>
-        )}
-        {error && <span className="text-xs text-red-400">{error}</span>}
-      </div>
-    </div>
+          Paste one in as a FEN and solve it on the board.
+        </EmptyState>
+      )}
+    </>
   )
 }
 
@@ -358,8 +441,12 @@ export default function GuidePage() {
   const params = useParams<{ id: string }>()
 
   return (
-    <PageShell title="Exercise guide" tab="Guide" wide>
-      {user => <GuideBody key={params.id} userId={user.uid} guideId={params.id} />}
+    <PageShell title="Exercise sheet" tab="Exercises" header={false}>
+      {user => (
+        <Suspense fallback={<Skeleton rows={8} />}>
+          <GuideBody key={params.id} userId={user.uid} guideId={params.id} />
+        </Suspense>
+      )}
     </PageShell>
   )
 }

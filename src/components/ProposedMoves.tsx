@@ -1,11 +1,13 @@
 'use client'
 
-import Chip from '@/components/Chip'
+import Button from '@/components/Button'
+import { Label } from '@/components/Label'
+import Segmented from '@/components/ui/Segmented'
 import { MAX_LINE_PLIES, lineTokens, parseLine } from '@/lib/board'
 import { type MoveTag } from '@/lib/analysis'
 import { formatEval, isFault, lineSteps, markColor, verdictKey } from '@/lib/review'
 import type { Color } from '@/types/chess'
-import { INPUT as FIELD } from '@/components/ui'
+import { INPUT as FIELD, TEXTAREA } from '@/components/ui'
 
 /**
  * How a proposed move turned out when the engine looked at it.
@@ -79,10 +81,7 @@ export default function ProposedMoves({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-col gap-0.5">
-        <span className="text-xs font-medium text-zinc-300">{label}</span>
-        {hint && <span className="text-xs text-zinc-600">{hint}</span>}
-      </div>
+      <Label hint={hint}>{label}</Label>
 
       {rows.map((row, index) => {
         const parsed = fenBefore ? parseLine(fenBefore, row.input) : null
@@ -92,7 +91,7 @@ export default function ProposedMoves({
         return (
           <div
             key={index}
-            className="border border-zinc-800 rounded-lg p-3 flex flex-col gap-2 bg-zinc-950/30"
+            className="flex flex-col gap-2 border-l-2 border-line-strong pl-3"
           >
             <div className="flex gap-2 items-start max-sm:flex-wrap">
               <input
@@ -100,43 +99,32 @@ export default function ProposedMoves({
                 onChange={event => setRow(index, { input: event.target.value })}
                 placeholder={linePlaceholder}
                 aria-label="Line"
-                className={`${FIELD} font-mono flex-1 min-w-0 ${
-                  parsed?.invalid ? 'border-red-500/60' : ''
-                } ${row.rejected ? 'text-zinc-400 line-through decoration-zinc-700' : ''}`}
+                className={`${FIELD} flex-1 min-w-0 ${
+                  parsed?.invalid ? 'border-loss/40' : ''
+                } ${row.rejected ? 'text-ink-2 line-through decoration-line-strong' : ''}`}
               />
 
-              {/*
-                Which kind of line this is. Two chips rather than a checkbox, because
-                it is a choice between two things you do rather than a box to tick —
-                and the default has to be visible: a row that said nothing would read
-                as a move you are recommending, which is exactly the confusion this is
-                here to end.
-              */}
-              <div className="flex gap-1 shrink-0 sm:pt-1 max-sm:order-last max-sm:basis-full">
-                <Chip
-                  active={!row.rejected}
-                  onClick={() => setRow(index, { rejected: false })}
-                  title="A line you would play"
-                >
-                  would play
-                </Chip>
-                <Chip
-                  active={row.rejected === true}
-                  onClick={() => setRow(index, { rejected: true })}
-                  title="A line you looked at and ruled out — it is kept, and never offered as your answer in a drill"
-                >
-                  ruled out
-                </Chip>
-              </div>
-              <button
-                type="button"
-                onClick={() => onChange(rows.filter((entry, at) => at !== index))}
-                title="Remove this line"
+              {/* the default has to be visible: an unmarked row would read as a move you recommend */}
+              <Segmented
+                label="Which kind of line"
+                value={row.rejected === true}
+                onChange={rejected => setRow(index, { rejected })}
+                options={[
+                  { value: false, label: 'Would play', title: 'A line you would play' },
+                  {
+                    value: true,
+                    label: 'Ruled out',
+                    title: 'A line you looked at and ruled out. It is kept, and never offered as your answer in practice',
+                  },
+                ]}
+              />
+              <Button
+                kind="quiet"
+                icon="trash"
                 aria-label="Remove this line"
-                className="text-xs text-zinc-600 hover:text-red-400 transition-colors px-3 sm:px-1 py-2.5 sm:py-2 shrink-0"
-              >
-                ✕
-              </button>
+                title="Remove this line"
+                onClick={() => onChange(rows.filter((entry, at) => at !== index))}
+              />
             </div>
 
             {/*
@@ -149,21 +137,21 @@ export default function ProposedMoves({
               row of their own so a long line wraps as moves rather than as a sentence.
             */}
             {steps.length > 0 && (
-              <div className="flex gap-x-3 gap-y-1 flex-wrap text-xs font-mono">
+              <div className="flex gap-x-3 gap-y-1 flex-wrap text-sm">
                 {steps.map((step, at) => {
                   const verdict = verdicts?.[verdictKey(step.before, step.san)]
                   const prefix = lineTokens(ply, played!.line)[at].prefix
 
                   return (
                     <span key={at} className="inline-flex items-baseline gap-1">
-                      {prefix && <span className="text-zinc-600">{prefix}</span>}
+                      {prefix && <span className="text-ink-3">{prefix}</span>}
                       <span
                         className={
                           verdict && verdict !== 'failed' && verdict.tag !== null
                             ? isFault(verdict.tag)
                               ? markColor(verdict.tag)
-                              : 'text-emerald-400'
-                            : 'text-zinc-300'
+                              : 'text-win'
+                            : 'text-ink-2'
                         }
                       >
                         {step.san}
@@ -172,7 +160,7 @@ export default function ProposedMoves({
                           : ''}
                       </span>
                       {verdicts && <span
-                        className="text-zinc-500"
+                        className="text-ink-3"
                         title={
                           verdict === undefined
                             ? undefined
@@ -189,7 +177,7 @@ export default function ProposedMoves({
                           ? '…'
                           : verdict === 'failed'
                             ? '—'
-                            : `${formatEval(verdict.cpBefore, color)} → ${formatEval(verdict.cpAfter, color)}`}
+                            : `${formatEval(verdict.cpBefore, color)} to ${formatEval(verdict.cpAfter, color)}`}
                       </span>}
                     </span>
                   )
@@ -197,15 +185,15 @@ export default function ProposedMoves({
               </div>
             )}
 
-            <div className="flex items-center gap-3 flex-wrap text-xs">
+            <div className="flex items-center gap-3 flex-wrap text-sm">
               {parsed?.invalid && (
-                <span className="text-red-400">
-                  {played ? 'the line stops at' : 'not legal here:'} {parsed.invalid}
+                <span className="text-loss">
+                  {played ? 'The line stops at' : 'Not legal here:'} {parsed.invalid}
                 </span>
               )}
               {parsed?.tooLong && (
-                <span className="text-amber-400">
-                  lines stop at {MAX_LINE_PLIES / 2} moves each
+                <span className="text-mistake">
+                  Lines stop at {MAX_LINE_PLIES / 2} moves each
                 </span>
               )}
             </div>
@@ -215,22 +203,22 @@ export default function ProposedMoves({
               onChange={event => setRow(index, { why: event.target.value })}
               rows={2}
               aria-label="Why this line"
-              placeholder={row.rejected ? 'they have Bxd4 and the knight is just lost' : whyPlaceholder}
-              className={`${FIELD} w-full resize-y`}
+              placeholder={row.rejected ? 'They have Bxd4 and the knight is just lost' : whyPlaceholder}
+              className={TEXTAREA}
             />
           </div>
         )
       })}
 
-      <div className="flex items-center gap-3 flex-wrap text-xs">
-        <button
-          type="button"
-          onClick={() => onChange([...rows, EMPTY_ROW])}
-          className="text-zinc-400 hover:text-zinc-100 transition-colors"
-        >
-          {addLabel}
-        </button>
-      </div>
+      <Button
+        kind="default"
+        size="sm"
+        icon="plus"
+        onClick={() => onChange([...rows, EMPTY_ROW])}
+        className="self-start"
+      >
+        {addLabel}
+      </Button>
     </div>
   )
 }

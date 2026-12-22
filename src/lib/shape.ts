@@ -327,18 +327,6 @@ export const TEXTURE_LABEL: Record<Texture, string> = {
 }
 
 /**
- * Coloured by the arc, for the same reason a move's badge is coloured by the band it
- * fell from: it is the axis that says what happened to you. Green kept, red given back.
- */
-export const ARC_BADGE: Record<Arc, string> = {
-  held: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  recovered: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-  threw: 'bg-red-500/15 text-red-300 border-red-500/30',
-  'never-had-it': 'bg-amber-500/15 text-amber-200 border-amber-500/30',
-  shared: 'bg-zinc-700/30 text-zinc-400 border-zinc-700',
-}
-
-/**
  * What each pair is called. Fifteen names, the same shape as `TRANSITIONS` one level up.
  *
  * Two cells cannot happen and are filled anyway: you cannot recover a lost game or give
@@ -557,25 +545,3 @@ export function tellingOf(game: GameRecord, config = settings()): GameTelling | 
   return { arc, texture, offBoard, onClock: !agreed && isFlagged(game), name: offBoard ?? GAME_NAMES[arc][texture], shape }
 }
 
-/** The sentence behind a badge: what became of the lead, and how often it moved. */
-export function tellingHint(telling: GameTelling, config = settings()): string {
-  const { peak, trough } = standingsOf(telling.shape, config)
-  const swings = telling.shape.swings
-
-  const lead =
-    swings === 0
-      ? 'The lead never changed hands.'
-      : `The lead changed hands ${swings === 1 ? 'once' : `${swings} times`}.`
-
-  const board = telling.offBoard
-    ? ` The board was not sending the point this way — ${GAME_NAMES[telling.arc][telling.texture]} on the evaluations alone.`
-    : ''
-
-  const decided = decidedPhrase(telling, config)
-  const where = decided ? ` You ${decided}, ` : ' Settled '
-
-  return (
-    `Best you stood: ${peak}. Worst: ${trough}. ${lead}` +
-    `${where}with ${Math.round((1 - (telling.shape.settledAt ?? 1)) * 100)}% of the game left.${board}`
-  )
-}

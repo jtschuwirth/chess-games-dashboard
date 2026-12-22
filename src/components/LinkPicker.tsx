@@ -1,6 +1,9 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import Button from '@/components/Button'
+import Icon from '@/components/ui/Icon'
+import Search from '@/components/ui/Search'
 
 export interface PickerItem {
   id: string
@@ -35,7 +38,7 @@ export default function LinkPicker({
   items: PickerItem[]
   selected: string[]
   onToggle: (id: string) => void
-  /** What the control that opens it says: `+ Link a pattern`. */
+  /** What the control that opens it says: "Link a pattern". */
   addLabel: string
   placeholder: string
   /** What to say when there is nothing to pick from at all. */
@@ -62,40 +65,27 @@ export default function LinkPicker({
 
   if (!open) {
     return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-      >
+      <Button kind="default" size="sm" icon="plus" onClick={() => setOpen(true)} className="self-start">
         {addLabel}
-      </button>
+      </Button>
     )
   }
 
   return (
-    <div className="flex flex-col gap-2 border border-zinc-800 rounded-lg p-3">
+    <div className="flex flex-col gap-2 border border-line rounded-control p-3">
       <div className="flex items-center gap-2">
-        <input
-          value={find}
-          onChange={event => setFind(event.target.value)}
-          placeholder={placeholder}
-          className="flex-1 min-w-0 bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-1.5 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600"
-        />
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors shrink-0"
-        >
+        <Search value={find} onChange={setFind} placeholder={placeholder} autoFocus />
+        <Button kind="quiet" onClick={() => setOpen(false)}>
           Done
-        </button>
+        </Button>
       </div>
 
       {items.length === 0 ? (
-        <p className="text-xs text-zinc-600">{empty}</p>
+        <p className="text-sm text-ink-3">{empty}</p>
       ) : shown.length === 0 ? (
-        <p className="text-xs text-zinc-600">Nothing matches that.</p>
+        <p className="text-sm text-ink-3">Nothing matches that.</p>
       ) : (
-        <div className="max-h-64 overflow-y-auto flex flex-col divide-y divide-zinc-800/70">
+        <div className="max-h-64 overflow-y-auto flex flex-col divide-y divide-line">
           {shown.map(item => {
             const linked = selected.includes(item.id)
 
@@ -104,22 +94,23 @@ export default function LinkPicker({
                 key={item.id}
                 type="button"
                 onClick={() => onToggle(item.id)}
-                className="text-left px-2 py-2 flex items-center gap-2 hover:bg-zinc-800/50 transition-colors"
+                aria-pressed={linked}
+                className="text-left px-2 py-2 flex items-center gap-2 hover:bg-raised transition-colors"
               >
                 <span
                   aria-hidden
-                  className={`w-4 h-4 shrink-0 rounded border flex items-center justify-center text-[10px] leading-none ${
+                  className={`w-4 h-4 shrink-0 rounded-tag border flex items-center justify-center ${
                     linked
-                      ? 'bg-zinc-200 border-zinc-200 text-zinc-900'
-                      : 'border-zinc-700 text-transparent'
+                      ? 'bg-you border-you text-action-ink'
+                      : 'border-line-strong'
                   }`}
                 >
-                  ✓
+                  {linked && <Icon name="check" size="w-3 h-3" />}
                 </span>
                 <span className="min-w-0 flex-1 flex flex-col">
-                  <span className="text-sm text-zinc-200 truncate">{item.label}</span>
+                  <span className="text-sm text-ink truncate">{item.label}</span>
                   {item.meta && (
-                    <span className="text-[11px] text-zinc-600 truncate">{item.meta}</span>
+                    <span className="text-xs text-ink-3 truncate">{item.meta}</span>
                   )}
                 </span>
                 {item.badge}

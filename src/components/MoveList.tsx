@@ -4,7 +4,8 @@ import { useEffect, useRef } from 'react'
 import { MoveRun, type BranchStyle } from '@/components/MoveTreeBoard'
 import { type Ply } from '@/lib/board'
 import { mainPath, nodeAt, type MoveNode, type MoveTree, type Path } from '@/lib/movetree'
-import { THINK_INK, THINK_TINT, formatDuration, type LongThink } from '@/lib/clocks'
+import { formatDuration, type LongThink } from '@/lib/clocks'
+import Icon from '@/components/ui/Icon'
 import { markColor } from '@/lib/review'
 import type { Color } from '@/types/chess'
 
@@ -120,7 +121,7 @@ export default function MoveList({
   }
 
   return (
-    <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto text-sm font-mono">
+    <div ref={listRef} className="overflow-y-auto h-60 max-nav:h-auto max-nav:max-h-72 px-2 py-1.5">
       {Array.from({ length: rows }, (_, row) => {
         const white = plies[row * 2]
         const black = plies[row * 2 + 1]
@@ -128,8 +129,8 @@ export default function MoveList({
 
         return (
           <div key={row}>
-            <div className="grid grid-cols-[2.25rem_1fr_1fr] border-b border-zinc-800/60">
-              <span className="px-2 py-1 text-xs text-zinc-600 tabular-nums">{row + 1}.</span>
+            <div className="grid grid-cols-[2.5rem_1fr_1fr] items-center">
+              <span className="px-2.5 text-sm text-ink-3">{row + 1}</span>
               {[white, black].map((ply, column) =>
                 ply ? (
                   <button
@@ -144,14 +145,11 @@ export default function MoveList({
                           )}s on this move`
                         : undefined
                     }
-                    className={`px-2 py-1 text-left transition-colors ${
+                    aria-current={ply.index === current && !onBranch ? 'true' : undefined}
+                    className={`px-2.5 py-1 rounded-tag text-left transition-colors ${
                       ply.index === current && !onBranch
-                        ? 'bg-zinc-700 text-zinc-50'
-                        : `text-zinc-300 hover:bg-zinc-800 ${
-                            /* the tint is dropped on the move you are standing on, which
-                               has its own, rather than fighting it for the background */
-                            THINK_TINT[thinks.get(ply.index)?.step ?? 0] ?? ''
-                          }`
+                        ? 'bg-you text-action-ink font-medium [&_*]:text-action-ink'
+                        : 'text-ink hover:bg-raised'
                     }`}
                   >
                     {ply.san}
@@ -161,15 +159,14 @@ export default function MoveList({
                       </span>
                     )}
                     {thinks.has(ply.index) && (
-                      <span
-                        className={`ml-1 text-[11px] ${THINK_INK[thinks.get(ply.index)!.step]}`}
-                      >
+                      <span className="ml-2 text-sm text-ink-3">
                         {formatDuration(thinks.get(ply.index)!.seconds)}
                       </span>
                     )}
                     {reviewed.has(ply.index) && (
-                      <span className="text-sky-400 ml-1" title="In your review">
-                        ◆
+                      <span title="In your review" className="ml-1.5 text-you">
+                        <Icon name="edit" size="w-3 h-3" className="inline-block -mt-0.5" />
+                        <span className="sr-only">In your review</span>
                       </span>
                     )}
                   </button>
@@ -182,12 +179,9 @@ export default function MoveList({
             {branches.map(branch => (
               <div
                 key={branch.node.id}
-                className="border-b border-zinc-800/60 bg-sky-500/5 px-2 py-1.5"
+                className="ml-10 my-1 pl-2.5 border-l-2 border-line-strong"
               >
-                <div className="flex flex-wrap items-baseline gap-x-1 gap-y-0.5 text-xs">
-                  <span className="text-sky-700 shrink-0" aria-hidden="true">
-                    ↳
-                  </span>
+                <div className="flex flex-wrap items-baseline gap-x-1 gap-y-0.5 text-sm">
                   <MoveRun
                     tree={tree}
                     nodes={[branch.node]}

@@ -451,13 +451,13 @@ export function isFault(tag: string, marks = settings().marks): boolean {
  * both hardcodes were wrong in opposite directions.
  */
 const MARK_COLOR: Record<string, string> = {
-  '??': 'text-red-400',
-  '?': 'text-amber-400',
-  '?!': 'text-zinc-500',
+  '??': 'text-loss',
+  '?': 'text-mistake',
+  '?!': 'text-ink-3',
 }
 
 export function markColor(tag: string | null | undefined): string {
-  return (tag && MARK_COLOR[tag]) || 'text-zinc-500'
+  return (tag && MARK_COLOR[tag]) || 'text-ink-3'
 }
 
 /**

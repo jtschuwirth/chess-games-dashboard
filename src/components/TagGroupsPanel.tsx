@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import Link from 'next/link'
 import MoveLinks from '@/components/MoveLinks'
 import DragHandle from '@/components/DragHandle'
-import { LoadError, Spinner, errorText } from '@/components/PageShell'
+import { LoadError, errorText } from '@/components/PageShell'
 import { getVocabulary, saveVocabulary } from '@/lib/firestore'
 import { moveIdTo } from '@/lib/reorder'
 import { LIFTED, useReorder } from '@/lib/use-reorder'
@@ -21,7 +21,10 @@ import {
   type Tag,
   type TagGroup,
 } from '@/lib/tags'
-import { INPUT_SM as INPUT } from '@/components/ui'
+import { INPUT_SM as INPUT, LINK } from '@/components/ui'
+import Button from '@/components/Button'
+import Panel from '@/components/Section'
+import { Notice, Skeleton } from '@/components/ui/States'
 import ConfirmDelete from '@/components/ConfirmDelete'
 
 /**
@@ -179,15 +182,12 @@ export default function TagGroupsPanel<T>({
   useEffect(() => {
     editing.current = dirty
   }, [dirty])
-  const total = draft.reduce((n, group) => n + group.tags.length, 0)
 
   if (saved === null) {
     return error ? (
       <LoadError message={error} onRetry={() => load()} />
     ) : (
-      <div className="py-16 flex justify-center">
-        <Spinner size="w-6 h-6" />
-      </div>
+      <Skeleton />
     )
   }
 
@@ -196,51 +196,41 @@ export default function TagGroupsPanel<T>({
 
   return (
     <>
-      <p className="text-sm text-zinc-500 max-w-prose">
-        {source.intro} {total} tag{total === 1 ? '' : 's'} in {draft.length} group
-        {draft.length === 1 ? '' : 's'}.
-      </p>
-
-      {draft.length > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
-          {draft.map(group => (
-            <GroupCard
-              key={group.id}
-              userId={userId}
-              group={group}
-              groups={draft}
-              source={source}
-              footprint={footprint}
-              onPatch={update => patchGroup(group.id, update)}
-              onPatchTag={(tagId, update) => patchTag(group.id, tagId, update)}
-              onMoveTag={(tag, to) => moveTag(group.id, tag, to)}
-              onRemove={() => edit(draft.filter(entry => entry.id !== group.id))}
-            />
-          ))}
-        </div>
-      )}
-
-      {draft.length < MAX_TAG_GROUPS ? (
-        <button
-          type="button"
+      <div className="flex items-center gap-4 flex-wrap">
+        <p className="flex-1 min-w-60 text-ink-2">{source.intro}</p>
+        <Button
+          kind="default"
+          icon="plus"
+          disabled={draft.length >= MAX_TAG_GROUPS}
+          title={draft.length >= MAX_TAG_GROUPS ? `${MAX_TAG_GROUPS} groups is the most a list can hold` : undefined}
           onClick={() => edit([...draft, { id: newTagId(), name: 'New group', tags: [] }])}
-          className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
         >
-          + Add a group
-        </button>
-      ) : (
-        <p className="text-xs text-zinc-600">{MAX_TAG_GROUPS} groups is the most a list can hold.</p>
-      )}
+          New group
+        </Button>
+      </div>
+
+      {draft.map(group => (
+        <GroupCard
+          key={group.id}
+          userId={userId}
+          group={group}
+          groups={draft}
+          source={source}
+          footprint={footprint}
+          onPatch={update => patchGroup(group.id, update)}
+          onPatchTag={(tagId, update) => patchTag(group.id, tagId, update)}
+          onMoveTag={(tag, to) => moveTag(group.id, tag, to)}
+          onRemove={() => edit(draft.filter(entry => entry.id !== group.id))}
+        />
+      ))}
 
       {/* words on what is tagged that the list does not offer: adopted, they keep their id */}
       {unfiled.length > 0 && (
-        <div className="flex flex-col gap-2 border-t border-zinc-800 pt-4">
-          <div className="flex items-baseline gap-2 flex-wrap">
-            <span className="text-xs uppercase tracking-wide text-zinc-500">
-              In use, not in your list
-            </span>
-            <button
-              type="button"
+        <Panel
+          title="In use, not in your list"
+          actions={
+            <Button
+              kind="default"
               onClick={() => {
                 const adopted = unfiled.map(entry => ({ id: entry.tag, name: entry.tag }))
                 const at = draft.findIndex(group => group.name === ADOPTED_GROUP)
@@ -252,43 +242,43 @@ export default function TagGroupsPanel<T>({
                     : [...draft, { id: newTagId(), name: ADOPTED_GROUP, tags: adopted }],
                 )
               }}
-              className="text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
             >
               Add all to {ADOPTED_GROUP}
-            </button>
-          </div>
+            </Button>
+          }
+        >
           <div className="flex flex-col gap-1">
             {unfiled.map(entry => {
               const gone = dropping.includes(entry.tag)
               const on = footprint(entry.tag).text || `${entry.count}`
               return (
-                <div key={entry.tag} className="flex items-center gap-2 text-xs">
-                  <span className={`truncate ${gone ? 'text-zinc-600 line-through' : 'text-zinc-300'}`}>
+                <div key={entry.tag} className="flex items-center gap-3 flex-wrap text-sm">
+                  <span className={`truncate ${gone ? 'text-ink-3 line-through' : 'text-ink-2'}`}>
                     {entry.tag}
                   </span>
                   {source.unfiledHref ? (
                     <Link
                       href={source.unfiledHref(entry.tag)}
-                      className="text-zinc-500 hover:text-zinc-200 underline decoration-zinc-700 shrink-0"
+                      className={`${LINK} shrink-0`}
                     >
                       {on}
                     </Link>
                   ) : (
-                    <span className="text-zinc-500 shrink-0">{on}</span>
+                    <span className="text-ink-3 shrink-0">{on}</span>
                   )}
-                  <button
-                    type="button"
+                  <Button
+                    kind="quiet"
+                    size="sm"
+                    title={gone ? 'Keep it' : 'Take it off everything on Save'}
                     onClick={() => {
                       setDropping(current =>
                         gone ? current.filter(id => id !== entry.tag) : [...current, entry.tag],
                       )
                       setDone(false)
                     }}
-                    title={gone ? 'Keep it' : 'Take it off everything on Save'}
-                    className={`shrink-0 ${gone ? 'text-zinc-400 hover:text-zinc-100' : 'text-zinc-600 hover:text-red-400'}`}
                   >
-                    {gone ? 'undo' : 'remove'}
-                  </button>
+                    {gone ? 'Undo' : 'Remove'}
+                  </Button>
                   {draft.length > 0 && (
                     <select
                       value=""
@@ -301,9 +291,9 @@ export default function TagGroupsPanel<T>({
                         }))
                       }}
                       aria-label={`Add ${entry.tag} to a group`}
-                      className="ml-auto bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1 text-xs text-zinc-500 outline-none focus:border-zinc-600"
+                      className={`${INPUT} ml-auto`}
                     >
-                      <option value="">add to…</option>
+                      <option value="">Add to…</option>
                       {draft.map(group => (
                         <option key={group.id} value={group.id}>
                           {group.name}
@@ -315,11 +305,11 @@ export default function TagGroupsPanel<T>({
               )
             })}
           </div>
-        </div>
+        </Panel>
       )}
 
       {removed.length > 0 && (
-        <p className="text-xs text-red-400/90 max-w-prose">
+        <Notice tone="bad">
           Saving removes{' '}
           {removed
             .map(tag => {
@@ -328,34 +318,28 @@ export default function TagGroupsPanel<T>({
             })
             .join(', ')}
           {removed.some(tag => footprint(tag.id).count > 0) ? '. That cannot be undone.' : '.'}
-        </p>
+        </Notice>
       )}
 
       {/* the list is longer than the window, and Save has to be in reach from any of it */}
-      <div className="sticky bottom-0 z-10 -mx-4 px-4 py-3 bg-zinc-950 border-t border-zinc-800 flex items-center gap-3 flex-wrap">
-        <button
-          type="button"
-          onClick={save}
-          disabled={saving || !dirty || (removing && !checked)}
-          className="px-4 py-2 text-xs rounded-lg bg-zinc-100 text-zinc-900 font-medium hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          {saving ? 'Saving…' : 'Save tags'}
-        </button>
-        {done && <span className="text-xs text-emerald-400">Saved</span>}
+      <div className="sticky bottom-0 z-10 py-3 bg-page border-t border-line flex items-center gap-3 flex-wrap">
+        <Button busy={saving} onClick={save} disabled={!dirty || (removing && !checked)}>
+          Save tags
+        </Button>
+        {done && <span className="text-sm text-win">Saved</span>}
         {dirty && !saving && (
-          <button
-            type="button"
+          <Button
+            kind="quiet"
             onClick={() => {
               setDraft(saved)
               setDropping([])
               setDone(false)
             }}
-            className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
           >
             Discard changes
-          </button>
+          </Button>
         )}
-        {error && <span className="text-xs text-red-400">{error}</span>}
+        {error && <span className="text-sm text-loss">{error}</span>}
       </div>
     </>
   )
@@ -390,21 +374,21 @@ function GroupCard<T>({
   )
 
   return (
-    <div className="flex flex-col gap-2 bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+    <Panel>
       <div className="flex items-center gap-2">
         <input
           value={group.name}
           onChange={event => onPatch(current => ({ ...current, name: event.target.value }))}
           aria-label="Group name"
-          className={`${INPUT} flex-1 uppercase tracking-wide`}
+          className={`${INPUT} flex-1 min-w-0 text-md! font-semibold`}
         />
         <ConfirmDelete
           onConfirm={onRemove}
-          label="✕"
-          ask="Really remove?"
+          label={null}
+          ask={`Remove ${group.name || 'this group'}?`}
+          confirm="Remove group"
           title="Remove this group"
-          warning="Removes the group and every tag in it."
-          className="shrink-0"
+          warning={`Its ${group.tags.length === 1 ? 'tag goes' : `${group.tags.length} tags go`} with it, off everything carrying them. Nothing changes until you save.`}
         />
       </div>
 
@@ -437,7 +421,7 @@ function GroupCard<T>({
           onPatch(current => ({ ...current, tags: [...current.tags, { id: newTagId(), name }] }))
         }
       />
-    </div>
+    </Panel>
   )
 }
 
@@ -470,7 +454,8 @@ function TagRow<T>({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-1.5">
+      {/* on a phone the name has the first line and what you do to it the second */}
+      <div className="flex items-center gap-1.5 max-nav:flex-wrap max-nav:justify-end">
         {handle}
         {source.colors && (
           <button
@@ -478,47 +463,44 @@ function TagRow<T>({
             onClick={() => setPicking(current => !current)}
             title="Choose a colour"
             aria-expanded={picking}
-            className={`shrink-0 w-4 h-4 rounded-full border border-zinc-700 ${TAG_SWATCH[color]}`}
-          />
+            className="shrink-0 w-8 h-8 flex items-center justify-center rounded-control hover:bg-raised"
+          >
+            <span className={`w-3 h-3 rounded-full ${TAG_SWATCH[color]}`} />
+          </button>
         )}
         <input
           value={tag.name}
           onChange={event => onChange(current => ({ ...current, name: event.target.value }))}
           aria-label={`Tag: ${tag.name}`}
           title={footprint.text ? `On ${footprint.text}` : 'Unused'}
-          className={`${INPUT} flex-1 min-w-0`}
+          className={`${INPUT} flex-1 min-w-0 max-nav:min-w-[70%]`}
         />
 
         {source.links && (
-          <button
-            type="button"
+          <Button
+            kind="quiet"
             onClick={() => setLinking(current => !current)}
             aria-expanded={linking}
             title="The studies and patterns to go to for this tag"
-            className={`shrink-0 rounded-lg border px-2 py-1.5 text-xs transition-colors ${
-              links > 0
-                ? 'border-zinc-600 text-zinc-200 hover:border-zinc-400'
-                : 'border-zinc-800 text-zinc-500 hover:text-zinc-200 hover:border-zinc-600'
-            }`}
           >
-            {links > 0 ? `${links} ${links === 1 ? 'link' : 'links'}` : '+ link'}
-          </button>
+            {links > 0 ? `${links} ${links === 1 ? 'link' : 'links'}` : 'Links'}
+          </Button>
         )}
 
-        <span className="text-[11px] text-zinc-600 w-8 text-right shrink-0" title={footprint.text || 'Unused'}>
-          {footprint.count || ''}
+        <span className="text-sm text-ink-3 w-14 text-right shrink-0 max-nav:hidden" title={footprint.text}>
+          {footprint.count || 'Unused'}
         </span>
 
-        {/* drawn as an icon: a select this narrow would show one letter of the group's name */}
+        {/* narrow, since what it shows is only an invitation to move the tag */}
         <select
           value=""
           onChange={event => onMove(event.target.value)}
           aria-label={`Move ${tag.name} to another group`}
-          className="w-11 bg-zinc-950 border border-zinc-800 rounded-lg pl-1.5 py-1.5 text-xs text-zinc-500 outline-none focus:border-zinc-600 shrink-0"
-          title={`In ${group.name} — pick another group to move it`}
+          className={`${INPUT} w-20 max-nav:w-24 shrink-0`}
+          title={`In ${group.name}. Pick another group to move it`}
         >
           <option value="" disabled>
-            ⇄
+            Move
           </option>
           {groups
             .filter(entry => entry.id !== group.id)
@@ -531,9 +513,11 @@ function TagRow<T>({
 
         <ConfirmDelete
           onConfirm={() => onMove(null)}
-          label="✕"
-          ask={footprint.count ? `Remove from ${footprint.count}?` : 'Remove?'}
-          title={`Remove this tag — it is on ${footprint.text || 'nothing'}`}
+          label={null}
+          ask={`Remove ${tag.name || 'this tag'}?`}
+          confirm="Remove tag"
+          warning={`It comes off ${footprint.text || 'nothing: it is unused'}. Nothing changes until you save.`}
+          title={`Remove this tag. It is on ${footprint.text || 'nothing'}`}
           className="shrink-0"
         />
       </div>
@@ -558,19 +542,19 @@ function TagRow<T>({
               aria-label={`Colour ${option}`}
               className={`w-5 h-5 rounded-full ${TAG_SWATCH[option]} ${
                 option === color
-                  ? 'ring-2 ring-offset-2 ring-offset-zinc-900 ring-zinc-100'
+                  ? 'ring-2 ring-offset-2 ring-offset-surface ring-ink'
                   : 'opacity-80 hover:opacity-100'
               }`}
             />
           ))}
-          <span className={`text-[11px] px-2 py-0.5 rounded-full border ${TAG_PILL[color]}`}>
+          <span className={`text-xs px-[7px] py-0.5 rounded-tag border ${TAG_PILL[color]}`}>
             {tag.name.trim() || 'tag'}
           </span>
         </div>
       )}
 
       {linking && (
-        <div className="border-l-2 border-zinc-700 pl-3 py-1 mb-2">
+        <div className="border-l-2 border-line-strong pl-3 py-1 mb-2">
           <MoveLinks
             userId={userId}
             patternIds={tag.patternIds ?? []}
@@ -605,7 +589,7 @@ function AddTag({ onAdd }: { onAdd: (name: string) => void }) {
         commit()
       }}
       onBlur={commit}
-      placeholder="add a tag and press Enter"
+      placeholder="Add a tag and press Enter"
       className={`${INPUT} w-full`}
     />
   )

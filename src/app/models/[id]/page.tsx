@@ -1,20 +1,24 @@
 'use client'
 
 import { Suspense, useEffect, useState } from 'react'
-import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
-import BackLink from '@/components/BackLink'
-import Chip from '@/components/Chip'
+import Button from '@/components/Button'
+import ConfirmDelete from '@/components/ConfirmDelete'
+import DraftBanner from '@/components/DraftBanner'
+import { Field, Label } from '@/components/Label'
+import MoveNotes from '@/components/MoveNotes'
 import MoveTreeBoard from '@/components/MoveTreeBoard'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
+import PageShell, { LoadError, errorText } from '@/components/PageShell'
+import Panel from '@/components/Section'
+import { UnsavedDot } from '@/components/Unsaved'
+import { INPUT, TEXTAREA } from '@/components/ui'
+import { Stat } from '@/components/ui/Figures'
+import PageHeader from '@/components/ui/PageHeader'
+import Segmented from '@/components/ui/Segmented'
+import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
 import { clearDraft, draftSuperseded, readDraft, writeDraft } from '@/lib/draft'
 import { deleteModelGame, getModelGames, updateModelGame } from '@/lib/firestore'
-import { commentAt as setComment, moveLabel } from '@/lib/movetree'
-import { commentedNodes, lineOrientation } from '@/lib/pattern'
-import Panel from '@/components/Section'
 import { modelDrill, recallOf, weakMoves } from '@/lib/model-drill'
-import { withFrom } from '@/lib/nav'
-import { useLineEditor } from '@/lib/use-line-editor'
 import {
   PGN_RESULTS,
   RESULT_LABEL,
@@ -23,15 +27,15 @@ import {
   modelGameChanged,
   modelGameHeaders,
   modelGameLabel,
+  modelGameMeta,
   plyLabel,
 } from '@/lib/model-game'
+import { START_FEN, commentAt as setComment, moveLabel, moveNumberAt, onMainLine } from '@/lib/movetree'
+import { withFrom } from '@/lib/nav'
+import { lineOrientation } from '@/lib/pattern'
+import { useCrumb } from '@/lib/use-crumb'
+import { useLineEditor } from '@/lib/use-line-editor'
 import type { DrillStat, ModelGame, NewModelGame, PatternLine } from '@/types/chess'
-import { INPUT } from '@/components/ui'
-import Button from '@/components/Button'
-import ConfirmDelete from '@/components/ConfirmDelete'
-import { UnsavedDot } from '@/components/Unsaved'
-import DraftBanner from '@/components/DraftBanner'
-
 
 /** A shape that is not a model game is not worth restoring, and must not throw later. */
 function isModelGame(body: unknown): boolean {
@@ -58,6 +62,8 @@ function GameBody({ userId, gameId, openPly }: { userId: string; gameId: string;
   const [saving, setSaving] = useState(false)
   const [restored, setRestored] = useState<number | null>(null)
   const [reload, setReload] = useState(0)
+  const [editing, setEditing] = useState(false)
+  const crumb = useCrumb({ href: '/models', label: 'Model games' })
 
   useEffect(() => {
     let live = true
@@ -121,25 +127,14 @@ function GameBody({ userId, gameId, openPly }: { userId: string; gameId: string;
   }, [unsaved])
 
   if (loadError) return <LoadError message={loadError} onRetry={() => setReload(n => n + 1)} />
-
   if (missing) {
     return (
-      <div className="py-16 flex flex-col items-center gap-3">
-        <p className="text-sm text-zinc-500">That game is not there any more.</p>
-        <Link href="/models" className="text-sm text-zinc-300 underline">
-          Back to model games
-        </Link>
-      </div>
+      <EmptyState title="This game is gone" action={<Button href="/models">Back to model games</Button>}>
+        It was deleted, or the link is wrong.
+      </EmptyState>
     )
   }
-
-  if (!game) {
-    return (
-      <div className="py-16 flex justify-center">
-        <Spinner size="w-6 h-6" />
-      </div>
-    )
-  }
+  if (!game) return <Skeleton rows={8} />
 
   async function commit() {
     if (!game) return
@@ -151,7 +146,7 @@ function GameBody({ userId, gameId, openPly }: { userId: string; gameId: string;
       clearDraft('model', userId, gameId)
       setRestored(null)
     } catch (caught) {
-      setError(errorText(caught, 'Could not save — your changes are still here.'))
+      setError(errorText(caught, 'Could not save. Your changes are still here.'))
     } finally {
       setSaving(false)
     }
@@ -181,101 +176,72 @@ function GameBody({ userId, gameId, openPly }: { userId: string; gameId: string;
   const here = `/models/${gameId}`
 
   return (
-    <div className="flex flex-col gap-4">
-      <BackLink fallback={{ href: '/models', label: 'Model games' }} />
+    <>
+      <PageHeader
+        title={modelGameLabel(game)}
+        crumb={crumb}
+        tags={unsaved && <UnsavedDot title="This game has changes that are not saved" />}
+        sub={modelGameMeta(game)}
+        actions={
+          <>
+            <Button kind="default" icon="edit" aria-pressed={editing} onClick={() => setEditing(on => !on)}>
+              {editing ? 'Done editing' : 'Edit'}
+            </Button>
+            {/* a link, because a drill with the moves beside it is not a drill */}
+            {drill && (
+              <Button kind={unsaved ? 'default' : 'primary'} icon="target" href={withFrom(`/models/${gameId}/drill`, here)}>
+                Drill from move {moveNumberAt((game.line.startFen ?? '').trim() || START_FEN, drill.start)}
+              </Button>
+            )}
+            {unsaved && (
+              <Button onClick={commit} busy={saving}>
+                Save changes
+              </Button>
+            )}
+          </>
+        }
+      />
 
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="min-w-0 flex items-baseline gap-2 flex-wrap">
-          <h2 className="text-xl font-semibold text-zinc-100">
-            {modelGameLabel(game)}
-          </h2>
-          {unsaved && (
-            <UnsavedDot title="This game has changes that are not saved" />
-          )}
-        </div>
+      {restored !== null && unsaved && <DraftBanner at={restored} what="game" />}
+      {error && <Notice tone="bad">{error}</Notice>}
 
-        <div className="flex items-center gap-3 shrink-0">
-          {/*
-            The other thing you do with a model game: be put back in the position it is
-            marked to start from and asked what was played. It is a link rather than a
-            control on this page, because a drill with the moves beside it is not a drill.
-          */}
-          {drill && (
-            <Link
-              href={withFrom(`/models/${gameId}/drill`, here)}
-              title="Guess the moves from where the game is marked to start"
-              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-600 transition-colors"
-            >
-              Guess the moves
-            </Link>
-          )}
-          <ConfirmDelete onConfirm={remove} />
-          <Button
-            onClick={commit}
-            disabled={!unsaved || saving}
-          >
-            {saving ? 'Saving…' : unsaved ? 'Save changes' : 'Saved'}
-          </Button>
-        </div>
-      </div>
-
-      {restored !== null && <DraftBanner at={restored} what="game" />}
-
-      {error && <p className="text-xs text-red-400">{error}</p>}
-
-      <GameEditor game={game} onChange={setGame} openPly={openPly} />
-
-      {/*
-        What the drill has found out, which is the point of keeping the record: not a
-        score but **where** the game stops being remembered. Everything here is derived
-        from the per-move attempts, so nothing is stored twice and a run abandoned half
-        way still counts for the moves it answered.
-      */}
-      {recall && recall.runs > 0 && (
-        <Panel
-          id="model-recall"
-          title="Recall"
-          meta={
-            <span className="tabular-nums">
-              {recall.lastFound} of {recall.asked} last time · {recall.share}% over{' '}
-              {recall.runs} run{recall.runs === 1 ? '' : 's'}
-            </span>
-          }
-          actions={
-            <Link
-              href={withFrom(`/models/${gameId}/drill`, here)}
-              className="text-xs text-zinc-500 hover:text-zinc-200"
-            >
-              Again →
-            </Link>
-          }
-        >
-          {weak.length === 0 ? (
-            <p className="text-sm text-zinc-600">
-              Every move you have been asked, you have found. Nothing to come back to.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] uppercase tracking-wide text-zinc-600">
-                The moves you miss
-              </span>
-              {weak.map(move => (
-                <div key={move.ply} className="flex items-baseline gap-3">
-                  <span className="w-24 shrink-0 text-sm text-zinc-200">{move.label}</span>
-                  <span className="text-xs text-zinc-500 tabular-nums">
-                    {move.stat?.correct} of {move.stat?.attempts}
-                  </span>
-                  {/* missed last time is the thing a rate cannot say, so it is said */}
-                  {move.stat?.lastCorrect === false && (
-                    <span className="text-xs text-rose-400">missed last time</span>
-                  )}
-                </div>
-              ))}
+      <GameEditor game={game} onChange={setGame} openPly={openPly} editing={editing}>
+        {recall && recall.runs > 0 && (
+          <Panel title="How well you remember it">
+            <div className="flex gap-8 flex-wrap">
+              <Stat value={`${recall.lastFound} of ${recall.asked}`} label="moves right last time" />
+              <Stat value={`${recall.share}%`} label={`over ${recall.runs} run${recall.runs === 1 ? '' : 's'}`} />
             </div>
-          )}
-        </Panel>
-      )}
-    </div>
+            {weak.length === 0 ? (
+              <p className="text-sm text-ink-3">You have found every move you were asked for.</p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <h3 className="text-sm font-medium text-ink">Moves you miss</h3>
+                {weak.map(move => (
+                  <div key={move.ply} className="flex items-baseline gap-3 text-sm">
+                    <span className="w-24 shrink-0 text-ink">{move.label}</span>
+                    <span className="text-ink-3 tabular-nums">
+                      found {move.stat?.correct} of {move.stat?.attempts}
+                    </span>
+                    {move.stat?.lastCorrect === false && <span className="text-loss">missed last time</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Panel>
+        )}
+        {editing && (
+          <div>
+            <ConfirmDelete
+              onConfirm={remove}
+              label="Delete game"
+              ask={`Delete ${modelGameLabel(game)}?`}
+              warning="Your comments and the drill record go with it."
+            />
+          </div>
+        )}
+      </GameEditor>
+    </>
   )
 }
 
@@ -291,10 +257,16 @@ function GameEditor({
   game,
   onChange,
   openPly,
+  editing,
+  children,
 }: {
   game: NewModelGame
   onChange: (next: NewModelGame) => void
   openPly?: number
+  /** Whether the game's own facts and its PGN are on screen to change. */
+  editing: boolean
+  /** What else belongs beside the board. */
+  children?: React.ReactNode
 }) {
   const [pgnError, setPgnError] = useState<string | null>(null)
 
@@ -335,12 +307,11 @@ function GameEditor({
     }
   }
 
-  const notes = commentedNodes(tree)
   const at = path.length
 
   return (
-    <div className="grid lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] gap-5 items-start">
-      <div className="w-full max-w-[28rem] mx-auto lg:mx-0 flex flex-col gap-2">
+    <div className="grid nav:grid-cols-2 gap-6 items-start">
+      <div className="min-w-0 flex flex-col gap-3">
         <MoveTreeBoard
           tree={tree}
           path={path}
@@ -355,177 +326,115 @@ function GameEditor({
           }
           home={home}
         />
-
-        {/*
-          Where the board opens, set from where you are standing rather than typed as a
-          number: the move you are looking at is the move you mean, and a ply count is
-          something nobody holds in their head. A study citing this game can still point
-          it somewhere else — this is the game's own answer, not the citation's.
-        */}
-        <div className="flex items-center gap-2 flex-wrap text-xs text-zinc-500">
-          <span>
-            Opens on{' '}
-            <span className="text-zinc-300">
-              {plyLabel(game, game.line.startPly)}
-            </span>
-          </span>
-          {at !== game.line.startPly && (
-            <button
-              type="button"
-              onClick={() => setLine({ ...game.line, startPly: at })}
-              className="text-zinc-400 hover:text-zinc-100 underline transition-colors"
-            >
-              open here instead
-            </button>
+        {/* set from where you stand: the move you are looking at is the move you mean */}
+        <div className="flex items-center gap-3 flex-wrap text-sm text-ink-3">
+          Opens on {plyLabel(game, game.line.startPly)}
+          {at !== game.line.startPly && onMainLine(tree, path) && (
+            <Button kind="default" size="sm" onClick={() => setLine({ ...game.line, startPly: at })}>
+              Open here
+            </Button>
           )}
         </div>
       </div>
 
       <div className="min-w-0 flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="White">
-            <input
-              value={game.white}
-              onChange={event => onChange({ ...game, white: event.target.value })}
-              placeholder="Karpov, Anatoly"
-              className={INPUT}
-            />
-          </Field>
-          <Field label="Black">
-            <input
-              value={game.black}
-              onChange={event => onChange({ ...game, black: event.target.value })}
-              placeholder="Spassky, Boris"
-              className={INPUT}
-            />
-          </Field>
-          <Field label="Event">
-            <input
-              value={game.event}
-              onChange={event => onChange({ ...game, event: event.target.value })}
-              placeholder="Linares"
-              className={INPUT}
-            />
-          </Field>
-          <Field label="Year">
-            <input
-              value={game.year ?? ''}
-              onChange={event => {
-                const year = Number(event.target.value)
-                const next = { ...game }
-                // set or left out, never assigned undefined: an undefined value rejects
-                // the whole document rather than the field
-                if (Number.isFinite(year) && year > 1400) next.year = year
-                else delete next.year
-                onChange(next)
-              }}
-              inputMode="numeric"
-              placeholder="1993"
-              className={INPUT}
-            />
-          </Field>
-        </div>
+        {editing ? (
+          <Panel title="The game">
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Field label="White">
+                <input
+                  value={game.white}
+                  onChange={event => onChange({ ...game, white: event.target.value })}
+                  className={INPUT}
+                />
+              </Field>
+              <Field label="Black">
+                <input
+                  value={game.black}
+                  onChange={event => onChange({ ...game, black: event.target.value })}
+                  className={INPUT}
+                />
+              </Field>
+              <Field label="Event">
+                <input
+                  value={game.event}
+                  onChange={event => onChange({ ...game, event: event.target.value })}
+                  className={INPUT}
+                />
+              </Field>
+              <Field label="Year">
+                <input
+                  value={game.year ?? ''}
+                  onChange={event => {
+                    const year = Number(event.target.value)
+                    const next = { ...game }
+                    // set or left out: an undefined value rejects the whole document
+                    if (Number.isFinite(year) && year > 1400) next.year = year
+                    else delete next.year
+                    onChange(next)
+                  }}
+                  inputMode="numeric"
+                  className={INPUT}
+                />
+              </Field>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label>Result</Label>
+              <Segmented
+                label="Result"
+                options={PGN_RESULTS.map(result => ({
+                  value: result,
+                  label: result === '*' ? 'Unfinished' : result,
+                  title: RESULT_LABEL[result],
+                }))}
+                value={game.result}
+                onChange={result => onChange({ ...game, result })}
+              />
+            </div>
+            <Field label="What it was about">
+              <textarea
+                value={game.description}
+                onChange={event => onChange({ ...game, description: event.target.value })}
+                rows={3}
+                className={TEXTAREA}
+              />
+            </Field>
+            <Field label="PGN" error={pgnError}>
+              <textarea
+                value={game.line.pgn}
+                onChange={event => setPgn(event.target.value)}
+                rows={4}
+                className={TEXTAREA}
+              />
+            </Field>
+          </Panel>
+        ) : (
+          game.description.trim().length > 0 && (
+            <p className="text-base text-ink-2 whitespace-pre-wrap">{game.description}</p>
+          )
+        )}
 
-        <Field label="Result">
-          <div className="flex gap-1.5 flex-wrap">
-            {PGN_RESULTS.map(result => (
-              <Chip
-                key={result}
-                active={game.result === result}
-                onClick={() => onChange({ ...game, result })}
-                title={RESULT_LABEL[result]}
-              >
-                {result === '*' ? 'unfinished' : result}
-              </Chip>
-            ))}
-          </div>
-        </Field>
-
-        <Field label="What it was about">
-          <textarea
-            value={game.description}
-            onChange={event => onChange({ ...game, description: event.target.value })}
-            rows={3}
-            placeholder="White takes on d5 and plays against the isolani; the knight on e5 is the whole plan"
-            className={`${INPUT} resize-y`}
-          />
-        </Field>
-
-        {/*
-          The comment is for whichever move is on the board, so commenting a game is
-          step, say what the move is for, step again. It lives on the move, which is
-          where PGN puts it and the only place that still means something once the line
-          can branch.
-        */}
-        <Field
-          label={
-            <>
-              On{' '}
-              <span className="normal-case tracking-normal font-mono text-zinc-400">
-                {standing
-                  ? moveLabel(tree.startFen, path.length - 1, standing.san, true)
-                  : 'this move'}
-              </span>
-            </>
+        <Panel
+          title={
+            standing
+              ? `Comment on ${moveLabel(tree.startFen, path.length - 1, standing.san, true)}`
+              : 'Comments'
           }
         >
           <textarea
+            aria-label="Your comment on this move"
             value={standing?.comment ?? ''}
             onChange={event => setTree(setComment(tree, path, event.target.value), path)}
             disabled={!standing}
             rows={3}
-            placeholder={standing ? 'what this move does' : 'step to a move to write on it'}
-            className={`${INPUT} resize-y disabled:opacity-40`}
+            placeholder={standing ? 'What this move does' : 'Step to a move to write on it'}
+            className={TEXTAREA}
           />
-        </Field>
+          <MoveNotes tree={tree} path={path} onPath={stepTo} />
+        </Panel>
 
-        <Field label="Moves">
-          <textarea
-            value={game.line.pgn}
-            onChange={event => setPgn(event.target.value)}
-            rows={3}
-            placeholder="1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4 {the Panov} Nf6"
-            className={`${INPUT} font-mono text-xs resize-y`}
-          />
-          {pgnError && <span className="text-xs text-red-400">{pgnError}</span>}
-        </Field>
-
-        {notes.length > 0 && (
-          <div className="flex flex-col gap-1.5">
-            <span className="text-xs uppercase tracking-wide text-zinc-500">
-              The commentary
-            </span>
-            <div className="flex flex-col divide-y divide-zinc-800 border border-zinc-800 rounded-lg overflow-hidden">
-              {notes.map(note => (
-                <button
-                  key={note.path.join('/')}
-                  type="button"
-                  onClick={() => stepTo(note.path)}
-                  className={`text-left px-3 py-2 flex flex-col gap-0.5 transition-colors ${
-                    path.join('/') === note.path.join('/')
-                      ? 'bg-zinc-800/70'
-                      : 'hover:bg-zinc-800/40'
-                  }`}
-                >
-                  <span className="text-[11px] font-mono text-zinc-500">
-                    {moveLabel(tree.startFen, note.path.length - 1, note.san, true)}
-                  </span>
-                  <span className="text-sm text-zinc-200 whitespace-pre-wrap">{note.text}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        {children}
       </div>
-    </div>
-  )
-}
-
-function Field({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1 min-w-0">
-      <label className="text-xs uppercase tracking-wide text-zinc-500">{label}</label>
-      {children}
     </div>
   )
 }
@@ -536,7 +445,7 @@ function GameRoute() {
 
   const ply = Number(search.get('ply'))
   return (
-    <PageShell title="Model game" tab="Model" wide>
+    <PageShell title="Model game" tab="Model" header={false}>
       {signedIn => (
         <GameBody
           userId={signedIn.uid}
@@ -550,13 +459,7 @@ function GameRoute() {
 
 export default function ModelGamePage() {
   return (
-    <Suspense
-      fallback={
-        <div className="py-16 flex justify-center">
-          <Spinner size="w-6 h-6" />
-        </div>
-      }
-    >
+    <Suspense fallback={<Skeleton rows={8} />}>
       <GameRoute />
     </Suspense>
   )

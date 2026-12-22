@@ -1,14 +1,15 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import BackLink from '@/components/BackLink'
 import MoveTreeBoard from '@/components/MoveTreeBoard'
-import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
+import PageShell, { LoadError, errorText } from '@/components/PageShell'
+import Panel from '@/components/Section'
+import PageHeader from '@/components/ui/PageHeader'
+import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
 import { playLabel, sideToMove } from '@/lib/board'
 import { getModelGames, saveModelDrill } from '@/lib/firestore'
-import { modelGameLabel, modelGameMeta, plyLabel } from '@/lib/model-game'
+import { modelGameLabel, plyLabel } from '@/lib/model-game'
 import {
   modelDrill,
   plyKey,
@@ -195,38 +196,24 @@ function DrillBody({ userId, gameId }: { userId: string; gameId: string }) {
 
   if (missing) {
     return (
-      <div className="py-16 flex flex-col items-center gap-3">
-        <p className="text-sm text-zinc-500">That game is not there any more.</p>
-        <Link href="/models" className="text-sm text-zinc-300 underline">
-          Back to model games
-        </Link>
-      </div>
+      <EmptyState title="This game is gone" action={<Button href="/models">Back to model games</Button>}>
+        It was deleted, or the link is wrong.
+      </EmptyState>
     )
   }
+  if (!game) return <Skeleton rows={6} />
 
-  if (!game) {
-    return (
-      <div className="py-16 flex justify-center">
-        <Spinner size="w-6 h-6" />
-      </div>
-    )
-  }
-
-  const here = `/models/${gameId}/drill`
+  const gameHref = withFrom(`/models/${gameId}`, `/models/${gameId}/drill`)
+  const crumb = { href: `/models/${gameId}`, label: modelGameLabel(game) }
 
   if (!drill) {
     return (
-      <div className="flex flex-col gap-4">
-        <BackLink fallback={{ href: `/models/${gameId}`, label: modelGameLabel(game) }} />
-        <p className="py-12 text-center text-sm text-zinc-500 max-w-md mx-auto">
-          There is nothing to guess: the game has no moves after the one it is marked to
-          start on. Point the board earlier on{' '}
-          <Link href={withFrom(`/models/${gameId}`, here)} className="text-zinc-300 underline">
-            the game itself
-          </Link>
-          , or paste a longer PGN.
-        </p>
-      </div>
+      <>
+        <PageHeader title="Guess the move" crumb={crumb} />
+        <EmptyState title="Nothing to guess" action={<Button href={gameHref}>Open the game</Button>}>
+          The game has no moves after the one it opens on. Make it open earlier, or paste a longer PGN.
+        </EmptyState>
+      </>
     )
   }
 
@@ -239,165 +226,80 @@ function DrillBody({ userId, gameId }: { userId: string; gameId: string }) {
   const asked = drill.moves.filter((_, at) => yoursAt(drill, at)).length
   const found = log.filter(entry => entry.outcome === 'right').length
   const start = (game.line.startFen ?? '').trim() || START_FEN
-  /*
-    Every move the drill asks for is one of yours — a game marked to start on their move
-    opens with their move already played — so the side asked is the one the board is
-    turned to, whatever is to move in the opening position.
-  */
-  const youPlay = drill.orientation
+  const misses = log.filter(entry => entry.outcome !== 'right')
 
   return (
-    <div className="flex flex-col gap-4">
-      <BackLink fallback={{ href: `/models/${gameId}`, label: modelGameLabel(game) }} />
+    <>
+      <PageHeader
+        title="Guess the move"
+        crumb={crumb}
+        sub={`From ${plyLabel(game, game.line.startPly)}. ${found} of ${asked} found.`}
+      />
 
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="min-w-0 flex flex-col gap-0.5">
-          <h2 className="text-xl font-semibold text-zinc-100">{modelGameLabel(game)}</h2>
-          <p className="text-xs text-zinc-600">
-            {[modelGameMeta(game), `from ${plyLabel(game, game.line.startPly)}`]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
-        </div>
-        <span className="text-sm text-zinc-500 tabular-nums shrink-0">
-          {found} of {asked}
-        </span>
-      </div>
+      <div className="grid nav:grid-cols-2 gap-6 items-start">
+        <MoveTreeBoard
+          key={`${gameId}:${round}`}
+          tree={tree}
+          path={path}
+          onPath={() => {}}
+          onTree={onTree}
+          // the tree is the question: `remove this move` would delete what is being asked
+          edits={false}
+          orientation={drill.orientation}
+        />
 
-      <div className="grid lg:grid-cols-[28rem_minmax(0,1fr)] gap-5 items-start">
-        <div className="flex flex-col gap-2">
-          <div className="flex items-baseline justify-between gap-2">
-            {/* a position out of its game is unreadable without this, and it is read off
-                the board so it keeps telling the truth as the game is played out */}
-            <span className="text-xs text-zinc-400">
-              {over ? 'The game as it was played.' : playLabel(sideToMove(fenAt(tree, path)))}
-            </span>
-            <span className="text-xs text-zinc-600 tabular-nums">
-              {Math.min(played, drill.moves.length)} of {drill.moves.length} moves
-            </span>
-          </div>
-
-          <MoveTreeBoard
-            key={`${gameId}:${round}`}
-            tree={tree}
-            path={path}
-            onPath={() => {}}
-            onTree={onTree}
-            // the tree is the question: `remove this move` would delete what is being asked
-            edits={false}
-            orientation={drill.orientation}
-          />
-        </div>
-
-        <div className="flex flex-col gap-4">
-          {over ? (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-3">
-              <h3 className="text-sm font-semibold text-zinc-100">
-                {found} of {asked} found
-              </h3>
-              {/*
-                The misses, named, because that is the run's whole output — and they are
-                already on disk, so the game's own page says the same thing about every run
-                rather than only this one.
-              */}
-              {log.some(entry => entry.outcome !== 'right') ? (
-                <div className="flex flex-col gap-1">
-                  <span className="text-[11px] uppercase tracking-wide text-zinc-600">
-                    Missed
-                  </span>
-                  {log
-                    .filter(entry => entry.outcome !== 'right')
-                    .map(entry => (
-                      <span key={entry.index} className="text-sm text-zinc-300">
-                        <span className="text-zinc-500">
-                          {moveNumberAt(start, drill.start + entry.index)}.
-                        </span>{' '}
-                        {drill.moves[entry.index]}
-                        {entry.played && (
-                          <span className="text-zinc-600"> — you played {entry.played}</span>
-                        )}
-                      </span>
-                    ))}
-                </div>
-              ) : (
-                <p className="text-sm text-zinc-500">Every move. Nothing to come back to.</p>
-              )}
-
-              <div className="flex items-center gap-3 flex-wrap">
-                <Button
-                  onClick={() => setRound(count => count + 1)}
-                  
-                >
-                  Again
-                </Button>
-                <Link
-                  href={withFrom(`/models/${gameId}`, here)}
-                  className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-                >
-                  The game, with the commentary →
-                </Link>
-              </div>
-            </div>
-          ) : showing ? (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-3">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span
-                  className={`text-sm font-medium ${
-                    showing.outcome === 'right' ? 'text-emerald-400' : 'text-rose-400'
-                  }`}
-                >
-                  {showing.outcome === 'right' ? 'Right' : showing.outcome === 'shown' ? 'Shown' : 'No'}
-                </span>
-                <span className="text-sm text-zinc-400">
-                  {showing.played
-                    ? `you played ${showing.played}, the game went ${drill.moves[showing.index]}`
-                    : drill.moves[showing.index]}
-                </span>
-              </div>
-
-              {/*
-                What is written on the move, which is the reason the game is kept — and the
-                moment it is worth reading is the one right after you have been asked for
-                that move.
-              */}
-              {drill.comments[showing.index] && (
-                <p className="text-[15px] leading-relaxed text-zinc-300">
-                  {drill.comments[showing.index]}
-                </p>
-              )}
-
-              <Button
-                onClick={() => advance(drill, showing.index)}
-                autoFocus
-                className="self-start"
-              >
-                Carry on
+        {over ? (
+          <Panel title={`${found} of ${asked} found`}>
+            {misses.length > 0 ? (
+              <ul className="flex flex-col gap-1.5 text-base text-ink">
+                {misses.map(entry => (
+                  <li key={entry.index}>
+                    {moveNumberAt(start, drill.start + entry.index)}.{drill.moves[entry.index]}
+                    {entry.played && <span className="text-sm text-ink-3"> you played {entry.played}</span>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-base text-ink-2">Every move. Nothing to come back to.</p>
+            )}
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button onClick={() => setRound(count => count + 1)}>Go again</Button>
+              <Button kind="quiet" href={gameHref}>
+                Open the game
               </Button>
             </div>
-          ) : (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-3">
-              <h3 className="text-sm font-semibold text-zinc-100">
-                What did {youPlay === 'white' ? 'White' : 'Black'} play?
-              </h3>
-              <p className="text-sm text-zinc-500">
-                Play it on the board. A move you cannot find is shown and goes down as a
-                miss — the game carries on either way.
-              </p>
-              <button
-                onClick={show}
-                className="self-start px-4 py-2 text-sm rounded-lg border border-zinc-700 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors"
-              >
-                Show me
-              </button>
-            </div>
-          )}
-
-          {game.description.trim().length > 0 && (
-            <p className="text-sm text-zinc-500 max-w-prose">{game.description}</p>
-          )}
-        </div>
+          </Panel>
+        ) : showing ? (
+          <Panel title={drill.moves[showing.index]}>
+            <Notice tone={showing.outcome === 'right' ? 'good' : showing.outcome === 'shown' ? 'neutral' : 'bad'}>
+              {showing.outcome === 'right'
+                ? 'Right.'
+                : showing.played
+                  ? `You played ${showing.played}. The game went ${drill.moves[showing.index]}.`
+                  : `The game went ${drill.moves[showing.index]}, counted as missed.`}
+            </Notice>
+            {drill.comments[showing.index] && (
+              <p className="text-base text-ink-2">{drill.comments[showing.index]}</p>
+            )}
+            <Button onClick={() => advance(drill, showing.index)} autoFocus className="self-start">
+              Next move
+            </Button>
+          </Panel>
+        ) : (
+          <Panel
+            title={`What did ${drill.orientation === 'white' ? 'White' : 'Black'} play?`}
+            meta={playLabel(sideToMove(fenAt(tree, path)))}
+          >
+            <p className="text-base text-ink-2">
+              Play it on the board. A move you miss is shown and the game goes on.
+            </p>
+            <Button kind="default" onClick={show} className="self-start">
+              Show answer
+            </Button>
+          </Panel>
+        )}
       </div>
-    </div>
+    </>
   )
 }
 
@@ -405,7 +307,7 @@ export default function ModelDrillPage() {
   const params = useParams<{ id: string }>()
 
   return (
-    <PageShell title="Guess the move" tab="Recall" wide>
+    <PageShell title="Guess the move" tab="Recall" header={false}>
       {user => <DrillBody key={params.id} userId={user.uid} gameId={params.id} />}
     </PageShell>
   )

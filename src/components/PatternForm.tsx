@@ -1,8 +1,6 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import Link from 'next/link'
-import Chip from '@/components/Chip'
 import LineEditor from '@/components/LineEditor'
 import { buildOpeningTree, openingLabel, type OpeningNode } from '@/lib/opening'
 import {
@@ -15,7 +13,7 @@ import {
   newPoint,
   lineHasContent,
 } from '@/lib/pattern'
-import { readTags, studyTagName, type StudyTag } from '@/lib/study-tags'
+import type { StudyTag } from '@/lib/study-tags'
 import type {
   EssentialsPoint,
   NewPattern,
@@ -23,9 +21,14 @@ import type {
   PatternEssentials,
   PatternLine,
 } from '@/types/chess'
-import { INPUT } from '@/components/ui'
+import { INPUT, TEXTAREA } from '@/components/ui'
 import Button from '@/components/Button'
-import { Caption as Label } from '@/components/Label'
+import { Field, Label } from '@/components/Label'
+import Panel from '@/components/Section'
+import Search from '@/components/ui/Search'
+import Segmented from '@/components/ui/Segmented'
+import { Notice } from '@/components/ui/States'
+import VocabularyChips from '@/components/VocabularyChips'
 
 
 
@@ -88,43 +91,29 @@ function OpeningPicker({
   return (
     <div className="flex flex-col gap-1.5">
       {openings.length > FILTER_THRESHOLD && (
-        <input
-          value={filter}
-          onChange={event => setFilter(event.target.value)}
-          placeholder="filter openings"
-          className={`${INPUT} py-1.5`}
-        />
+        <Search value={filter} onChange={setFilter} placeholder="Search openings" />
       )}
 
-      <div className="max-h-56 overflow-y-auto border border-zinc-800 rounded-lg divide-y divide-zinc-800/60">
+      <div className="max-h-56 overflow-y-auto border border-line rounded-control divide-y divide-line">
         {shown.length === 0 ? (
-          <p className="px-3 py-2 text-xs text-zinc-600">Nothing matches that.</p>
+          <p className="px-3 py-2 text-sm text-ink-3">Nothing matches that.</p>
         ) : (
-          shown.map(({ node }) => {
-            const active = selected.includes(node.opening.id)
-            return (
-              <button
-                key={node.opening.id}
-                type="button"
-                onClick={() => onToggle(node.opening.id)}
-                className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors ${
-                  active ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:bg-zinc-800/50'
-                }`}
-              >
-                <span
-                  className={`w-3 h-3 shrink-0 rounded-sm border flex items-center justify-center leading-none text-[9px] ${
-                    active ? 'bg-zinc-200 border-zinc-200 text-zinc-900' : 'border-zinc-700'
-                  }`}
-                >
-                  {active ? '✓' : ''}
-                </span>
-                <span className="min-w-0 truncate" style={{ paddingLeft: node.depth * 14 }}>
-                  {node.depth > 0 && <span className="text-zinc-600">↳ </span>}
-                  {openingLabel(node.opening)}
-                </span>
-              </button>
-            )
-          })
+          shown.map(({ node }) => (
+            <label
+              key={node.opening.id}
+              className="flex items-center gap-2.5 px-3 py-2 text-sm text-ink-2 cursor-pointer hover:bg-raised"
+            >
+              <input
+                type="checkbox"
+                checked={selected.includes(node.opening.id)}
+                onChange={() => onToggle(node.opening.id)}
+                className="accent-you shrink-0"
+              />
+              <span className="min-w-0 truncate" style={{ paddingLeft: node.depth * 14 }}>
+                {openingLabel(node.opening)}
+              </span>
+            </label>
+          ))
         )}
       </div>
     </div>
@@ -181,7 +170,7 @@ export default function PatternForm({
   async function submit() {
     const trimmed = name.trim()
     if (trimmed.length === 0) {
-      setError('A write-up needs a name — it is the tag you will reach for in a review.')
+      setError('Give it a name.')
       return
     }
 
@@ -204,25 +193,6 @@ export default function PatternForm({
     if (essentialsHaveContent(essentials)) next.essentials = essentials
 
     await onSubmit(next)
-  }
-
-  /**
-   * What the picker offers: the vocabulary, then anything this write-up carries that is
-   * not in it — a word removed from the list elsewhere still has to be readable, and
-   * pressable to take off.
-   */
-  const known = useMemo(
-    () => [
-      ...vocabulary.map(tag => tag.id),
-      ...tags.filter(tag => !vocabulary.some(entry => entry.id === tag)),
-    ],
-    [vocabulary, tags],
-  )
-
-  function toggleTag(tag: string) {
-    setTags(current =>
-      current.includes(tag) ? current.filter(entry => entry !== tag) : readTags([...current, tag]),
-    )
   }
 
   /**
@@ -276,139 +246,87 @@ export default function PatternForm({
   }
 
   return (
-    <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5 min-w-0">
-        <Label hint="also the review tag">Name</Label>
-        <input
-          value={name}
-          onChange={event => setName(event.target.value)}
-          placeholder="accelerated fianchetto"
-          className={INPUT}
-        />
-      </div>
+    <div className="flex flex-col gap-4">
+      <Panel>
+        <Field label="Name" error={error}>
+          <input
+            data-autofocus
+            value={name}
+            onChange={event => setName(event.target.value)}
+            placeholder="Accelerated fianchetto"
+            className={INPUT}
+          />
+        </Field>
 
-      {/*
-        What it is about, from the words you keep — what the kind and the motif were, as
-        a list of your own. Adding a word is a deliberate act, on the maintainer.
-      */}
-      <div className="flex flex-col gap-1.5">
-        <Label>Tags</Label>
-        <div className="flex gap-1.5 flex-wrap items-center">
-          {known.length === 0 ? (
-            <span className="text-xs text-zinc-600">
-              No tags yet —{' '}
-              <Link href="/tags?tab=patterns" className="text-zinc-400 hover:text-zinc-100 underline">
-                write the vocabulary
-              </Link>
-            </span>
+        <div className="flex flex-col gap-1.5">
+          <Label>Tags</Label>
+          <VocabularyChips tags={tags} vocabulary={vocabulary} kind="patterns" onChange={setTags} />
+        </div>
+
+        {/* folded: the list is every line you have saved, and most patterns are tied to none */}
+        {openings.length > 0 &&
+          (linking ? (
+            <div className="flex flex-col gap-1.5">
+              <Label>Openings it turns up in</Label>
+              <OpeningPicker
+                openings={openings}
+                selected={openingIds}
+                onToggle={id =>
+                  setOpeningIds(prev => (prev.includes(id) ? prev.filter(entry => entry !== id) : [...prev, id]))
+                }
+              />
+            </div>
           ) : (
-            <>
-              {known.map(tag => (
-                <Chip
-                  key={tag}
-                  active={tags.includes(tag)}
-                  onClick={() => toggleTag(tag)}
-                  title={
-                    vocabulary.some(entry => entry.id === tag)
-                      ? undefined
-                      : 'Not in your vocabulary — adopt it on the tags page'
-                  }
-                >
-                  {studyTagName(tag, vocabulary)}
-                </Chip>
-              ))}
-              <Link
-                href="/tags?tab=patterns"
-                className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
-              >
-                edit the tags
-              </Link>
-            </>
-          )}
-        </div>
-      </div>
+            <Button kind="default" icon="plus" className="self-start" onClick={() => setLinking(true)}>
+              Link an opening
+            </Button>
+          ))}
+      </Panel>
 
-      {/*
-        The method's own questions, rendered from `ESSENTIALS_SECTIONS` rather than
-        written out here, so a screen cannot describe a question that does not exist.
-        One point per line: the answers are short lettered points, not paragraphs, and a
-        textarea per point would be four forms instead of four fields.
-      */}
-      <div className="flex flex-col gap-3">
-        <div className="flex gap-2 items-baseline flex-wrap">
-          <Label>Description</Label>
-          <div className="flex gap-1.5">
-            <Chip active={!detailed} onClick={() => setDetailed(false)}>
-              simple
-            </Chip>
-            <Chip
-              active={detailed}
-              title="The essentials method: what each piece is responsible for, what weakness lets it happen, what would break it and what it survives"
-              onClick={() => setDetailed(true)}
-            >
-              essentials
-            </Chip>
-          </div>
-        </div>
-
-        {/*
-          Nothing is deleted by switching — the other shape stays on the document, and
-          this says so rather than letting text you wrote vanish without a word.
-        */}
+      <Panel
+        title="How it works"
+        actions={
+          <Segmented
+            label="How it is described"
+            options={[
+              { value: false, label: 'When it applies' },
+              { value: true, label: 'Four questions' },
+            ]}
+            value={detailed}
+            onChange={setDetailed}
+          />
+        }
+      >
+        {/* switching deletes nothing, and says so */}
         {detailed && conditions.trim().length > 0 && (
-          <p className="text-xs text-zinc-600">
-            A simple description is written too, and is not shown while the essentials
-            are. Switch back to read or clear it.
-          </p>
+          <Notice>What you wrote under When it applies is kept, but not shown while the questions are answered.</Notice>
         )}
         {!detailed && essentialsHaveContent(essentials) && (
-          <p className="text-xs text-zinc-600">
-            The essentials are answered, and are not shown while this is. Switch back to
-            read or clear them.
-          </p>
+          <Notice>Your answers to the four questions are kept, and are what the page shows while they are there.</Notice>
         )}
-      </div>
 
-      {detailed ? (
-        <div className="flex flex-col gap-4 border-l-2 border-zinc-800 pl-4">
-          {ESSENTIALS_SECTIONS.map(section => {
+        {detailed ? (
+          ESSENTIALS_SECTIONS.map(section => {
             const points = essentials[section.key]
-            /*
-              Only the two halves of question 3 can carry a position. 1 and 2 describe the
-              pattern itself, which the example already shows; 3a and 3b describe a
-              *changed* board, and that is the one thing a drill can put in front of you
-              and ask a question whose answer you do not already have by heart.
-            */
+            // only the two halves of question 3 describe a changed board, which is what the drill asks about
             const testable = section.tone !== 'neutral'
+            const patch = (index: number, field: 'why' | 'fen', value: string | null) =>
+              setPoints(
+                section.key,
+                points.map((entry, at) => (at === index ? withField(entry, field, value) : entry)),
+              )
 
             return (
-              <div key={section.key} className="flex flex-col gap-1.5">
-                <Label hint={points.length === 0 ? section.hint : undefined}>
-                  {section.number}. {section.title}
-                </Label>
-
+              <div key={section.key} className="flex flex-col gap-2 border-t border-line pt-4 first:border-t-0 first:pt-0">
+                <Label hint={section.hint}>{section.short}</Label>
                 {points.map((point, index) => (
                   <PointRow
                     key={point.id}
                     point={point}
                     asks={testable ? section.asks : undefined}
                     onText={text => setPointText(section.key, index, text)}
-                    onWhy={why =>
-                      setPoints(
-                        section.key,
-                        points.map((entry, at) =>
-                          at === index ? withField(entry, 'why', why) : entry,
-                        ),
-                      )
-                    }
-                    onFen={fen =>
-                      setPoints(
-                        section.key,
-                        points.map((entry, at) =>
-                          at === index ? withField(entry, 'fen', fen) : entry,
-                        ),
-                      )
-                    }
+                    onWhy={why => patch(index, 'why', why)}
+                    onFen={fen => patch(index, 'fen', fen)}
                     onRemove={() =>
                       setPoints(
                         section.key,
@@ -417,124 +335,61 @@ export default function PatternForm({
                     }
                   />
                 ))}
-
-                <button
-                  type="button"
+                <Button
+                  kind="default"
+                  size="sm"
+                  icon="plus"
+                  className="self-start"
                   onClick={() => setPoints(section.key, [...points, newPoint()])}
-                  className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
                 >
-                  + {points.length === 0 ? 'Answer this' : 'Another'}
-                </button>
+                  Add a point
+                </Button>
               </div>
             )
-          })}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-1.5">
-          <Label hint="when it applies — one per line">Conditions</Label>
-          <textarea
-            value={conditions}
-            onChange={event => setConditions(event.target.value)}
-            rows={3}
-            placeholder={'A piece on c4/c5 to kick\nMy bishop still at home on f8'}
-            className={`${INPUT} resize-y`}
-          />
-        </div>
-      )}
-
-      {/*
-        Folded away until asked for, like the essentials were. The picker is a scrolling
-        list of every line you have saved — sixty-odd of them — and most write-ups are
-        not tied to an opening at all, so it was the tallest thing on a form that had
-        nothing to do with it. Open from the start on a write-up that already links to
-        one, so nothing is hidden.
-      */}
-      {openings.length > 0 &&
-        (linking ? (
-          <div className="flex flex-col gap-1.5">
-            <Label hint="where it turns up">Openings</Label>
-            <OpeningPicker
-              openings={openings}
-              selected={openingIds}
-              onToggle={id =>
-                setOpeningIds(prev =>
-                  prev.includes(id) ? prev.filter(entry => entry !== id) : [...prev, id],
-                )
-              }
-            />
-          </div>
+          })
         ) : (
-          <button
-            type="button"
-            onClick={() => setLinking(true)}
-            className="self-start text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-          >
-            + Link to an opening
-          </button>
-        ))}
+          <Field label="When it applies" hint="One condition per line.">
+            <textarea
+              value={conditions}
+              onChange={event => setConditions(event.target.value)}
+              rows={3}
+              placeholder={'A piece on c4 or c5 to kick\nMy bishop still at home on f8'}
+              className={TEXTAREA}
+            />
+          </Field>
+        )}
+      </Panel>
 
-      {/*
-        One list, and nothing in it is the "main line". A pattern is not an opening — an
-        endgame idea has no main line for the rest to be variations of. They are games
-        showing the same thing, and the first is first only because it was added first.
-      */}
-      <div className="flex flex-col gap-2">
-        <Label>Examples</Label>
-        {examples.map((example, index) => (
+      {/* nothing in this list is the main line: the first is first only because it was added first */}
+      {examples.map((example, index) => (
+        <Panel key={index} title={`Example ${index + 1}`}>
           <LineEditor
-            key={index}
             line={example}
             titlePlaceholder={`Example ${index + 1}`}
             onChange={next => setExamples(prev => prev.map((e, i) => (i === index ? next : e)))}
             onRemove={
-              examples.length > 1
-                ? () => setExamples(prev => prev.filter((_, i) => i !== index))
-                : undefined
+              examples.length > 1 ? () => setExamples(prev => prev.filter((_, i) => i !== index)) : undefined
             }
           />
-        ))}
-        {/*
-          Two buttons, because the two are not the same thing to write. A game is the
-          whole score pointed at a move; a position is the one you actually have in
-          front of you for most tactics, with the moves played on top of it.
-        */}
-        <div className="flex items-center gap-4">
-          <button
-            type="button"
-            onClick={() => setExamples(prev => [...prev, emptyLine()])}
-            className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-          >
-            + Add a game
-          </button>
-          <button
-            type="button"
-            onClick={addPosition}
-            title="Start from a FEN and play the moves on top of it"
-            className="text-xs text-zinc-500 hover:text-zinc-200 transition-colors"
-          >
-            + Add a position
-          </button>
-        </div>
+        </Panel>
+      ))}
+      <div className="flex items-center gap-2 flex-wrap">
+        <Button kind="default" icon="plus" onClick={() => setExamples(prev => [...prev, emptyLine()])}>
+          Add a game
+        </Button>
+        <Button kind="default" icon="plus" onClick={addPosition} title="Start from a FEN and play the moves on top of it">
+          Add a position
+        </Button>
       </div>
 
-      {error && <p className="text-xs text-red-400">{error}</p>}
-
       <div className="flex items-center gap-2">
-        <Button
-          onClick={submit}
-          disabled={busy}
-          size="md"
-        >
-          {busy ? 'Saving…' : initial ? 'Save changes' : 'Create pattern'}
+        <Button onClick={submit} busy={busy}>
+          {initial ? 'Save changes' : 'Create pattern'}
         </Button>
         {onCancel && (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="text-sm text-zinc-500 hover:text-zinc-200 transition-colors"
-          >
+          <Button kind="quiet" onClick={onCancel}>
             Cancel
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -603,84 +458,52 @@ function PointRow({
   const valid = fen.trim().length === 0 || fenIsValid(fen)
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <div className="flex items-start gap-1.5">
         <textarea
           value={point.text}
           onChange={event => onText(event.target.value)}
           rows={1}
-          placeholder="one point"
-          className={`${INPUT} flex-1 min-w-0 resize-y`}
+          aria-label="Point"
+          placeholder="One point"
+          className={`${TEXTAREA} flex-1 min-w-0`}
         />
-
         {testable && (
-          <button
-            type="button"
-            onClick={() => setOpen(current => !current)}
-            title={
-              point.fen
-                ? 'This point has a position, and is drilled from the board'
-                : `Add ${asks}, and the position with this change made`
-            }
-            className={`shrink-0 px-2 py-2 text-xs rounded-lg border transition-colors ${
-              point.fen || point.why
-                ? 'border-zinc-700 bg-zinc-800 text-zinc-200'
-                : 'border-zinc-800 text-zinc-600 hover:text-zinc-300 hover:border-zinc-700'
-            }`}
-          >
-            {point.fen ? '▣' : point.why ? '▤' : '▢'}
-          </button>
+          <Button kind="quiet" aria-expanded={open} onClick={() => setOpen(current => !current)}>
+            {open ? 'Less' : 'Why, position'}
+          </Button>
         )}
-
-        <button
-          type="button"
-          onClick={onRemove}
-          title="Remove this point"
-          className="shrink-0 px-2 py-2 text-xs text-zinc-600 hover:text-red-400 transition-colors"
-        >
-          ✕
-        </button>
+        <Button kind="quiet" icon="trash" onClick={onRemove} title="Remove this point" aria-label="Remove this point" />
       </div>
 
       {testable && open && (
-        <div className="flex flex-col gap-1 pl-1">
-          {/*
-            The prompt is the placeholder, so what you type reads back as the sentence
-            the drill will show: "why it breaks — the king cannot take the opposition in
-            time". A label above it would say the same words twice.
-          */}
-          <input
-            value={why}
-            onChange={event => {
-              setWhy(event.target.value)
-              const next = event.target.value.trim()
-              onWhy(next.length > 0 ? next : null)
-            }}
-            placeholder={asks}
-            className={INPUT}
-          />
-
-          <input
-            value={fen}
-            onChange={event => {
-              setFen(event.target.value)
-              const next = event.target.value.trim()
-              onFen(next.length > 0 && fenIsValid(next) ? next : null)
-            }}
-            placeholder="FEN of the position with this change made"
-            className={`${INPUT} font-mono text-[11px]`}
-          />
-          {!valid && (
-            <span className="text-[11px] text-red-400">
-              That FEN will not read, so it is not stored yet.
-            </span>
-          )}
-          {valid && fen.trim().length > 0 && (
-            <span className="text-[11px] text-zinc-600">
-              Drilled: you will be shown this board and asked whether the pattern still
-              works{why.trim().length > 0 ? ', with the reason kept back' : ''}.
-            </span>
-          )}
+        <div className="grid sm:grid-cols-2 gap-3 pb-2">
+          <Field label={asks[0].toUpperCase() + asks.slice(1)}>
+            <input
+              value={why}
+              onChange={event => {
+                setWhy(event.target.value)
+                const next = event.target.value.trim()
+                onWhy(next.length > 0 ? next : null)
+              }}
+              className={INPUT}
+            />
+          </Field>
+          <Field
+            label="Position"
+            hint="A FEN of the board with this change made. The drill shows it."
+            error={valid ? null : 'That FEN will not read, so it is not stored yet.'}
+          >
+            <input
+              value={fen}
+              onChange={event => {
+                setFen(event.target.value)
+                const next = event.target.value.trim()
+                onFen(next.length > 0 && fenIsValid(next) ? next : null)
+              }}
+              className={INPUT}
+            />
+          </Field>
         </div>
       )}
     </div>

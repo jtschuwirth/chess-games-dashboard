@@ -3,7 +3,7 @@
 import { Chess } from 'chess.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Button from '@/components/Button'
-import { Segmented } from '@/components/FilterPanel'
+import Segmented from '@/components/ui/Segmented'
 import { Caption } from '@/components/Label'
 import Modal from '@/components/Modal'
 import { errorText } from '@/components/PageShell'
@@ -71,7 +71,7 @@ export default function PlayFromHere({
   line,
   cp,
   onPlayed,
-  className,
+  kind = 'default',
 }: {
   /** Every try kept on the game or the sheet; the ones from this position are picked out. */
   practice: Record<string, PracticeGame> | undefined
@@ -86,7 +86,7 @@ export default function PlayFromHere({
   cp: number | null
   /** Keeps a finished game. Rejects when it could not be. */
   onPlayed: (played: PracticeGame) => Promise<void>
-  className?: string
+  kind?: 'default' | 'quiet'
 }) {
   const [from, setFrom] = useState<From | null>(null)
   const [playing, setPlaying] = useState<(Setup & { maia: Maia }) | null>(null)
@@ -139,30 +139,27 @@ export default function PlayFromHere({
 
   return (
     <>
-      <button
-        type="button"
+      <Button
+        kind={kind}
+        icon="play"
         disabled={position.over}
-        title="Play this position on against Maia, a bot that plays like a person"
+        title="Play this position on against a bot that plays like a person"
         onClick={() => {
           setError(null)
           setFrom({ fen: position.fen, before: position.before, cp })
         }}
-        className={
-          className ??
-          'px-2.5 py-1 max-sm:h-11 text-xs rounded-md border border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700 hover:border-zinc-600 transition-colors disabled:opacity-40 disabled:cursor-default'
-        }
       >
         Play from here
         {tries.length > 0 && (
-          <span className="text-zinc-500">
-            {' '}
-            · won {won} of {tries.length}
+          <span className="font-normal text-ink-3">
+            won {won} of {tries.length}
           </span>
         )}
-      </button>
+      </Button>
 
       <Modal
         open={from !== null && playing === null}
+        title="Play from here"
         onClose={() => {
           if (playing) return
           waiting.current++
@@ -252,19 +249,15 @@ function SetupForm({
         onStart({ bot, level, control, color })
       }}
     >
-      <div className="flex flex-col gap-0.5">
-        <h2 className="text-[15px] font-semibold">Play from here</h2>
-        <p className="text-[13px] text-zinc-400">
-          Move {moveNumberAt(from.fen, 0)}, {playLabel(sideToMove(from.fen))}
-          {from.cp !== null && (
-            <>
-              {' '}
-              · you were {STANDING_LABEL[standingOf(from.cp)]}{' '}
-              <span className="font-mono">({formatEval(from.cp, side)})</span>
-            </>
-          )}
-        </p>
-      </div>
+      <p>
+        Move {moveNumberAt(from.fen, 0)}, {playLabel(sideToMove(from.fen))}.
+        {from.cp !== null && (
+          <>
+            {' '}
+            You were {STANDING_LABEL[standingOf(from.cp)]}, {formatEval(from.cp, side)}.
+          </>
+        )}
+      </p>
 
       <div className="flex flex-col gap-1.5">
         <Caption>Opponent</Caption>
@@ -278,7 +271,7 @@ function SetupForm({
           ]}
         />
         {bot === 'stockfish' && (
-          <span className="text-xs text-zinc-600">Full strength: it plays the best move it finds.</span>
+          <span className="text-sm text-ink-3">Full strength: it plays the best move it finds.</span>
         )}
       </div>
 
@@ -286,7 +279,7 @@ function SetupForm({
         <label className="flex flex-col gap-1.5">
           <span className="flex items-baseline justify-between">
             <Caption>Maia&apos;s level</Caption>
-            <span className="text-sm font-semibold tabular-nums">{level}</span>
+            <span className="text-sm font-semibold text-ink">{level}</span>
           </span>
           <input
             type="range"
@@ -295,9 +288,9 @@ function SetupForm({
             step={MAIA_STEP}
             value={level}
             onChange={event => setLevel(Number(event.target.value))}
-            className="w-full h-8 accent-emerald-400"
+            className="w-full h-8 accent-you"
           />
-          <span className="text-xs text-zinc-600">
+          <span className="text-sm text-ink-3">
             A Lichess rating.
             {opponentRating !== null && ` Your opponent was ${opponentRating}.`}
           </span>
@@ -346,7 +339,7 @@ function SetupForm({
         </div>
       )}
 
-      {error && <p className="text-xs text-red-400">{error}</p>}
+      {error && <p className="text-sm text-loss">{error}</p>}
 
       <Button
         type="submit"

@@ -8,7 +8,10 @@ import { plyLabel } from '@/lib/board'
 import { formatEval } from '@/lib/review'
 import { tagName, type TagGroup } from '@/lib/tags'
 import type { Color } from '@/types/chess'
-import { INPUT as FIELD } from '@/components/ui'
+import Button from '@/components/Button'
+import { Label } from '@/components/Label'
+import { TEXTAREA } from '@/components/ui'
+import Tag from '@/components/ui/Tag'
 
 /** A note being written. The editor's working shape, parsed into a `MoveNote` on save. */
 export interface NoteDraft {
@@ -29,8 +32,7 @@ export interface NoteDraft {
  * It is the same card as a mistake minus the three questions that presume something
  * went wrong — so it keeps the parts that are about the move rather than about the
  * fault: what you want to say, what to file it under, and the lines you were weighing.
- * Bordered in sky rather than left plain, because the two kinds of entry sit in one
- * form and which one you are reading should not need working out.
+ * It says it is a note beside the move, since the two kinds of entry sit in one form.
  */
 export default function MoveNoteCard({
   draft,
@@ -74,78 +76,61 @@ export default function MoveNoteCard({
   const shownAfter = live ? live.cpAfter : draft.cpAfter
 
   return (
-    <div className="border border-sky-500/25 rounded-lg p-4 flex flex-col gap-3 bg-sky-500/[0.03]">
-      <div className="flex items-center gap-3 flex-wrap">
-        <button
-          type="button"
+    <div className="flex flex-col gap-4 min-w-0">
+      <div className="flex items-center gap-2 flex-wrap">
+        <Button
+          kind="quiet"
+          size="sm"
+          icon={folded ? 'right' : 'down'}
           onClick={onToggleFold}
           title={folded ? 'Open this note' : 'Fold this note away'}
           aria-label={folded ? 'Open this note' : 'Fold this note away'}
           aria-expanded={!folded}
-          className="w-5 h-5 shrink-0 flex items-center justify-center rounded border border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-100 transition-colors leading-none"
-        >
-          {folded ? '+' : '−'}
-        </button>
-
+          className="-ml-1.5"
+        />
         <button
           type="button"
           onClick={onShowPly}
-          className="font-mono text-sm text-zinc-100 hover:text-white underline decoration-zinc-700 hover:decoration-zinc-400 transition-colors"
+          className="font-semibold text-ink hover:underline"
           title="Show this position on the board"
         >
           {plyLabel(draft.ply, draft.san)}
         </button>
-
-        <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border border-sky-500/30 bg-sky-500/15 text-sky-300">
-          {yours ? 'note' : 'their move'}
-        </span>
-
+        <Tag>{yours ? 'Note' : 'Note on their move'}</Tag>
         {shownBefore !== null && (
           <span
-            className="text-xs text-zinc-500 font-mono"
+            className="text-sm"
             title={
               live
-                ? `Depth ${ENGINE_DEPTH}, from White's side — the same depth as everything below`
+                ? `Depth ${ENGINE_DEPTH}, from White's side, the same depth as everything below`
                 : "From White's side, the way a board shows it"
             }
           >
-            {formatEval(shownBefore, color)} → {formatEval(shownAfter, color)}
+            {formatEval(shownBefore, color)} <span className="text-ink-3">to</span> {formatEval(shownAfter, color)}
           </span>
         )}
-
-        <span className="ml-auto flex items-center gap-3">
+        <span className="ml-auto flex items-center gap-2">
           {/* the page's own control, so a note saves by itself like an entry does */}
           {save}
-          <button
-            type="button"
-            onClick={onRemove}
-            className="text-xs text-zinc-500 hover:text-red-400 transition-colors"
-          >
+          <Button kind="quiet" size="sm" onClick={onRemove}>
             Remove
-          </button>
+          </Button>
         </span>
       </div>
 
       {folded ? (
         <>
-          <p className="text-xs text-zinc-500 truncate">
+          <p className="text-sm text-ink-3 truncate">
             {draft.tags.length > 0
-              ? draft.tags.map(id => tagName(id, tagGroups)).join(' · ')
+              ? draft.tags.map(id => tagName(id, tagGroups)).join(', ')
               : draft.note.trim() || 'Nothing written yet.'}
           </p>
           <TagLinks tags={draft.tags} groups={tagGroups} />
         </>
       ) : (
         <>
-          <div className="flex flex-col gap-1.5">
-            <div className="flex flex-col gap-0.5">
-              <span className="text-xs font-medium text-zinc-300">
-                {yours ? 'What is worth saying?' : 'What did they do here?'}
-              </span>
-              <span className="text-xs text-zinc-600">
-                the idea, the moment, the thing to remember
-              </span>
-            </div>
+          <label className="flex flex-col gap-1.5">
+            <Label>{yours ? 'What is worth saying?' : 'What did they do here?'}</Label>
             <textarea
               value={draft.note}
               onChange={event => onChange({ note: event.target.value })}
@@ -153,18 +138,18 @@ export default function MoveNoteCard({
               placeholder={
                 yours
                   ? 'The knight is going to f5 via e2 and there is nothing they can do about it.'
-                  : 'They gave up the outpost to win a pawn — this is the move I should have been hoping for.'
+                  : 'They gave up the outpost to win a pawn. This is the move I should have been hoping for.'
               }
-              className={`${FIELD} resize-y`}
+              className={TEXTAREA}
             />
-          </div>
+          </label>
 
           <ProposedMoves
             label={yours ? 'What else was I choosing between?' : 'What else could they have played?'}
             hint={
               yours
-                ? 'optional — the move you did not play, and why'
-                : 'optional — what you were expecting instead'
+                ? 'The move you did not play, and why'
+                : 'What you were expecting instead'
             }
             ply={draft.ply}
             rows={draft.lines}
@@ -173,12 +158,12 @@ export default function MoveNoteCard({
             verdicts={verdicts}
             onChange={lines => onChange({ lines })}
             linePlaceholder="Nd5 Bxe7 Qxe7"
-            whyPlaceholder="Wins the bishop pair but gives up the outpost — I went the other way."
-            addLabel="+ another move"
+            whyPlaceholder="Wins the bishop pair but gives up the outpost. I went the other way."
+            addLabel="Add another line"
           />
 
           <div className="flex flex-col gap-2">
-            <span className="text-xs font-medium text-zinc-300">Tags</span>
+            <Label>Tags</Label>
             <TagPicker
               tags={draft.tags}
               open={tagsOpen}

@@ -1,8 +1,8 @@
-import { orderedStudyTags, studyTagName, studyTagPill, type StudyTag } from '@/lib/study-tags'
+import Tag from '@/components/ui/Tag'
+import { STUDY_TAG_SWATCH, orderedStudyTags, studyTagName, type StudyTag } from '@/lib/study-tags'
 
 /**
- * A row's tags as small pills, in the vocabulary's order and colours — for a list that
- * names something filed under tags without being the place to narrow by them.
+ * What something is filed under, in the vocabulary's order. A tag's own colour is a dot.
  */
 export default function TagPills({
   tags,
@@ -17,19 +17,18 @@ export default function TagPills({
   const ordered = orderedStudyTags(tags, vocabulary)
   const shown = max === undefined ? ordered : ordered.slice(0, max)
   const rest = ordered.length - shown.length
-  if (ordered.length === 0) return null
 
   return (
-    <span className="shrink-0 flex items-center gap-1">
-      {shown.map(tag => (
-        <span
-          key={tag}
-          className={`text-[10px] px-1.5 py-px rounded-full border ${studyTagPill(tag, vocabulary)}`}
-        >
-          {studyTagName(tag, vocabulary)}
-        </span>
-      ))}
-      {rest > 0 && <span className="text-[10px] text-zinc-600">+{rest}</span>}
-    </span>
+    <>
+      {shown.map(id => {
+        const color = vocabulary.find(tag => tag.id === id)?.color
+        return (
+          <Tag key={id} dot={color && color !== 'zinc' ? STUDY_TAG_SWATCH[color] : undefined}>
+            {studyTagName(id, vocabulary)}
+          </Tag>
+        )
+      })}
+      {rest > 0 && <span className="text-xs text-ink-3">+{rest}</span>}
+    </>
   )
 }

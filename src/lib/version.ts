@@ -15,4 +15,4 @@ export const DEPLOY_ENV = process.env.NEXT_PUBLIC_VERCEL_ENV ?? 'local'
 export const COMMIT = SHA ? SHA.slice(0, 7) : 'dev'
 
 /** "production · df3cda7", for a corner of the screen. */
-export const VERSION = `${DEPLOY_ENV} · ${COMMIT}`
+export const VERSION = `${DEPLOY_ENV}, ${COMMIT}`

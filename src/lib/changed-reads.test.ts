@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readAll, readChanged, type Mark, type Source } from './changed-reads'
+import { answersTwice, readAll, readChanged, type Mark, type Source } from './changed-reads'
 
 const MIN = 60 * 1000
 type Doc = { text: string; at: number | null }
@@ -100,5 +100,17 @@ describe('reading only what changed', () => {
     expect((await laptop.fresh()).size).toBe(1000)
     laptop.seen.offline = false
     expect((await laptop.fresh()).texts).toContain('g1:missed')
+  })
+})
+
+describe('a read that answers twice', () => {
+  it('keeps the fresh answer when the older one is set after it', () => {
+    let shown = ''
+    const read = answersTwice<string>(value => (shown = value))
+    read.first('device')
+    expect(shown).toBe('device')
+    read.onFresh('server')
+    read.first('device')
+    expect(shown).toBe('server')
   })
 })

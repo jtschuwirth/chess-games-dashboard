@@ -84,7 +84,7 @@ export const ESSENTIALS_SECTIONS: EssentialsSection[] = [
     key: 'interactions',
     number: '1',
     title: 'Piece interactions and responsibilities',
-    short: 'How it works',
+    short: 'What each piece does',
     tone: 'neutral',
     hint: 'Notice how the relevant pieces interact. What is each one responsible for in making the tactic possible?',
   },
@@ -92,7 +92,7 @@ export const ESSENTIALS_SECTIONS: EssentialsSection[] = [
     key: 'weaknesses',
     number: '2',
     title: 'Strategical weaknesses',
-    short: 'What lets it happen',
+    short: 'The weakness it needs',
     tone: 'neutral',
     hint: "What in the opponent's position paves the way for the tactic?",
   },
@@ -100,7 +100,7 @@ export const ESSENTIALS_SECTIONS: EssentialsSection[] = [
     key: 'breaks',
     number: '3a',
     title: 'Changes that make it fail',
-    short: 'What breaks it',
+    short: 'It stops working if',
     tone: 'breaks',
     hint: 'Change the position slightly, in a realistic way. What stops this combination working?',
     asks: 'why it breaks',
@@ -109,7 +109,7 @@ export const ESSENTIALS_SECTIONS: EssentialsSection[] = [
     key: 'survives',
     number: '3b',
     title: 'Changes it survives',
-    short: 'What it survives',
+    short: 'It survives if',
     tone: 'survives',
     hint: 'What can change and still leave the tactic — or a different one — available?',
     asks: 'why it still works',
@@ -336,7 +336,7 @@ export function parsePatternPgn(pgn: string, startFen?: string): string[] {
     if (startFen) chess.loadPgn(`[SetUp "1"]\n[FEN "${startFen}"]\n\n${trimmed}`)
     else chess.loadPgn(trimmed)
   } catch {
-    throw new Error('Invalid PGN — check the move notation and try again.')
+    throw new Error('Invalid PGN. Check the move notation and try again.')
   }
 
   return chess.history()
@@ -347,7 +347,7 @@ export function fromFen(fen: string): Chess {
   try {
     return new Chess(fen.trim())
   } catch {
-    throw new Error('Invalid FEN — check the position and try again.')
+    throw new Error('Invalid FEN. Check the position and try again.')
   }
 }
 

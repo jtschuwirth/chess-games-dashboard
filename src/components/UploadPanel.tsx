@@ -2,7 +2,11 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import Chip from '@/components/Chip'
+import Panel from '@/components/Section'
+import { INPUT, LINK, TEXTAREA } from '@/components/ui'
+import { Result } from '@/components/ui/Figures'
+import Segmented from '@/components/ui/Segmented'
+import { Notice } from '@/components/ui/States'
 import { Spinner } from '@/components/PageShell'
 import { formatTimeControl, parseControlInput } from '@/lib/clocks'
 import { saveGames } from '@/lib/firestore'
@@ -22,10 +26,14 @@ import {
 import type { Color, GameRecord, SyncedGame, UserProfile } from '@/types/chess'
 import Button from '@/components/Button'
 
-const SIDES: { value: UploadSide; label: string }[] = [
-  { value: 'detect', label: 'Work it out' },
-  { value: 'white', label: 'I am White' },
-  { value: 'black', label: 'I am Black' },
+const SIDES: { value: UploadSide; label: string; title?: string }[] = [
+  {
+    value: 'detect',
+    label: 'Work it out',
+    title: 'Your linked usernames, then the name in most of the games, then the way a study was turned',
+  },
+  { value: 'white', label: 'White' },
+  { value: 'black', label: 'Black' },
 ]
 
 /** One game read out of the paste, as the table holds it until Import. */
@@ -111,7 +119,7 @@ export default function UploadPanel({
         `Only the first ${MAX_GAMES} of ${pasted.length} games. The rest will be in the box after you import these.`,
       )
     }
-    setNotes(read.length === 0 && warnings.length === 0 ? ['Nothing to read — paste a PGN first.'] : warnings)
+    setNotes(read.length === 0 && warnings.length === 0 ? ['Nothing to read. Paste a PGN first.'] : warnings)
   }
 
   function patchRow(index: number, patch: Partial<Row>) {
@@ -173,41 +181,15 @@ export default function UploadPanel({
   }
 
   return (
-    <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 flex flex-col gap-5">
-      <div>
-        <h2 className="font-semibold">Upload games</h2>
-        <p className="text-sm text-zinc-500 mt-0.5">
-          One game or a file of them — a lichess study export works. Read it, check the
-          table, then import.
-        </p>
-      </div>
-
+    <Panel title={rows === null ? 'Paste a game' : 'Check what was read'}>
       {rows === null ? (
         <>
-          <div className="flex flex-col gap-2">
-            <span className="text-xs uppercase tracking-wide text-zinc-500">Which side are you</span>
-            <div className="flex gap-2 flex-wrap">
-              {SIDES.map(option => (
-                <Chip
-                  key={option.value}
-                  active={side === option.value}
-                  onClick={() => setSide(option.value)}
-                  title={
-                    option.value === 'detect'
-                      ? 'Your linked usernames, then the name in most of the games, then the way a study was turned'
-                      : undefined
-                  }
-                >
-                  {option.label}
-                </Chip>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-3">
-              <span className="text-xs uppercase tracking-wide text-zinc-500">PGN</span>
-              <label className="text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer underline decoration-zinc-700">
+              <label htmlFor="pgn" className="text-sm font-medium text-ink">
+                PGN
+              </label>
+              <label className={`${LINK} cursor-pointer has-focus-visible:outline-2`}>
                 Choose a file
                 <input
                   type="file"
@@ -222,12 +204,22 @@ export default function UploadPanel({
               </label>
             </div>
             <textarea
+              id="pgn"
               value={pgn}
               onChange={event => setPgn(event.target.value)}
-              rows={6}
-              placeholder={'[Event "Club night"]\n[White "me"]\n[Black "someone"]\n\n1. e4 c6 2. d4 d5 …'}
-              className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm font-mono text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600 resize-y"
+              rows={7}
+              placeholder="Paste one game or a whole file, a Lichess study export included"
+              className={TEXTAREA}
             />
+            <span className="text-sm text-ink-3">
+              Games you import count in every view, like synced ones. Nothing is stored until you have
+              checked them.
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-ink">I played</span>
+            <Segmented label="I played" options={SIDES} value={side} onChange={setSide} />
           </div>
 
           <div>
@@ -236,42 +228,43 @@ export default function UploadPanel({
               disabled={pgn.trim().length === 0}
               size="md"
             >
-              Read
+              Read games
             </Button>
           </div>
         </>
       ) : (
         <>
           <div className="flex items-center gap-3 flex-wrap">
-            <span className="text-xs uppercase tracking-wide text-zinc-500">Clock for all</span>
+            <label htmlFor="all-clock" className="text-sm font-medium text-ink">Time control for all</label>
             <input
+              id="all-clock"
               value={allClock}
               onChange={event => setAllClock(event.target.value)}
               placeholder="90+30"
-              className="w-24 bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1 text-sm text-zinc-100 outline-none focus:border-zinc-600 placeholder:text-zinc-600"
+              className={`${INPUT} w-24`}
             />
-            <button
+            <Button
+              kind="default"
               onClick={() => setRows(current => current && current.map(row => ({ ...row, clock: allClock })))}
               disabled={allClock.trim() !== '' && parseControlInput(allClock) === null}
-              className="text-xs text-zinc-400 hover:text-zinc-200 disabled:opacity-40"
             >
               Apply
-            </button>
-            <span className="text-xs text-zinc-600">minutes + seconds increment</span>
+            </Button>
+            <span className="text-sm text-ink-3">minutes + seconds a move</span>
           </div>
 
-          <div className="-mx-5 overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="-mx-4 nav:-mx-5 overflow-x-auto">
+            <table className="tbl">
               <thead>
-                <tr className="text-xs uppercase tracking-wide text-zinc-500 text-left">
-                  <th className="pl-5 pr-2 py-2 font-normal">Date</th>
-                  <th className="px-2 py-2 font-normal">Round</th>
-                  <th className="px-2 py-2 font-normal">Opponent</th>
-                  <th className="px-2 py-2 font-normal">You</th>
-                  <th className="px-2 py-2 font-normal">Result</th>
-                  <th className="px-2 py-2 font-normal text-right">Moves</th>
-                  <th className="px-2 py-2 font-normal">Clock</th>
-                  <th className="pl-2 pr-5 py-2" />
+                <tr>
+                  <th>Date</th>
+                  <th>Round</th>
+                  <th>Opponent</th>
+                  <th>You</th>
+                  <th>Result</th>
+                  <th className="r">Moves</th>
+                  <th>Time control</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
@@ -281,85 +274,79 @@ export default function UploadPanel({
                   return (
                     <tr
                       key={index}
-                      className={`border-t border-zinc-800 ${row.keep ? '' : 'opacity-35'}`}
+                      className={row.keep ? '' : 'opacity-45'}
                     >
-                      <td className="pl-5 pr-2 py-1.5">
+                      <td>
                         <input
                           type="date"
                           value={row.date}
                           onChange={event => patchRow(index, { date: event.target.value })}
-                          title={row.date ? undefined : 'The PGN says no date — it would be filed under today'}
-                          className={`bg-zinc-950 border rounded px-1.5 py-0.5 text-xs text-zinc-200 outline-none ${
-                            row.date ? 'border-zinc-800' : 'border-amber-700'
+                          title={row.date ? undefined : 'The PGN says no date, so it would be filed under today'}
+                          className={`bg-inset border rounded-control px-1.5 py-1 text-sm text-ink ${
+                            row.date ? 'border-line-strong' : 'border-mistake/40'
                           }`}
                         />
                       </td>
-                      <td className="px-2 py-1.5">
+                      <td>
                         <input
                           value={row.round}
                           onChange={event => patchRow(index, { round: event.target.value })}
                           inputMode="numeric"
                           placeholder="—"
                           aria-label="Round"
-                          className={`w-12 bg-zinc-950 border rounded px-1.5 py-0.5 text-xs text-zinc-200 tabular-nums outline-none placeholder:text-zinc-600 ${
+                          className={`w-12 bg-inset border rounded-control px-1.5 py-1 text-sm text-ink placeholder:text-ink-3 ${
                             row.round.trim() === '' || roundOf(row.round) !== undefined
-                              ? 'border-zinc-800 focus:border-zinc-600'
-                              : 'border-red-600'
+                              ? 'border-line-strong'
+                              : 'border-loss/40'
                           }`}
                         />
                       </td>
-                      <td className="px-2 py-1.5">
+                      <td>
                         <input
                           value={row.opponent}
                           onChange={event => patchRow(index, { opponent: event.target.value })}
                           placeholder="opponent?"
                           aria-label="Opponent"
-                          className={`w-44 bg-zinc-950 border rounded px-1.5 py-0.5 text-xs text-zinc-200 outline-none placeholder:text-zinc-600 ${
-                            row.opponent.trim() ? 'border-zinc-800 focus:border-zinc-600' : 'border-amber-700'
+                          className={`w-44 bg-inset border rounded-control px-1.5 py-1 text-sm text-ink placeholder:text-ink-3 ${
+                            row.opponent.trim() ? 'border-line-strong' : 'border-mistake/40'
                           }`}
                         />
-                        <span className="block text-xs text-zinc-600 truncate max-w-xs">
-                          {game.opponentRating !== null ? `${game.opponentRating} · ` : ''}
+                        <span className="block text-xs text-ink-3 truncate max-w-xs">
+                          {game.opponentRating !== null ? `${game.opponentRating}, ` : ''}
                           {game.openingName && game.openingName !== '?' ? game.openingName : ''}
                         </span>
                       </td>
-                      <td className="px-2 py-1.5">
-                        <div className="flex gap-1">
-                          {(['white', 'black'] as const).map(color => (
-                            <Chip key={color} active={game.color === color} onClick={() => turn(index, color)}>
-                              {color === 'white' ? 'White' : 'Black'}
-                            </Chip>
-                          ))}
-                        </div>
+                      <td>
+                        <Segmented<Color>
+                          label="Your side"
+                          options={[
+                            { value: 'white', label: 'White' },
+                            { value: 'black', label: 'Black' },
+                          ]}
+                          value={game.color}
+                          onChange={color => turn(index, color)}
+                        />
                       </td>
-                      <td
-                        className={`px-2 py-1.5 ${
-                          game.result === 'win' ? 'text-emerald-400' : game.result === 'loss' ? 'text-red-400' : 'text-zinc-400'
-                        }`}
-                      >
-                        {game.result}
+                      <td>
+                        <Result result={game.result} />
                       </td>
-                      <td className="px-2 py-1.5 text-right text-zinc-400 tabular-nums">
+                      <td className="r">
                         {Math.ceil(game.moves.length / 2)}
                       </td>
-                      <td className="px-2 py-1.5">
+                      <td>
                         <input
                           value={row.clock}
                           onChange={event => patchRow(index, { clock: event.target.value })}
                           placeholder="none"
-                          className={`w-20 bg-zinc-950 border rounded px-1.5 py-0.5 text-xs text-zinc-200 outline-none placeholder:text-zinc-600 ${
-                            clockBad ? 'border-red-600' : 'border-zinc-800 focus:border-zinc-600'
+                          className={`w-20 bg-inset border rounded-control px-1.5 py-1 text-sm text-ink placeholder:text-ink-3 ${
+                            clockBad ? 'border-loss/40' : 'border-line-strong'
                           }`}
                         />
                       </td>
-                      <td className="pl-2 pr-5 py-1.5 text-right">
-                        <button
-                          onClick={() => patchRow(index, { keep: !row.keep })}
-                          className="text-xs text-zinc-500 hover:text-zinc-200"
-                          title={row.keep ? 'Leave this game out' : 'Bring it back'}
-                        >
-                          {row.keep ? '✕' : 'undo'}
-                        </button>
+                      <td className="r">
+                        <Button kind="quiet" size="sm" onClick={() => patchRow(index, { keep: !row.keep })}>
+                          {row.keep ? 'Leave out' : 'Bring back'}
+                        </Button>
                       </td>
                     </tr>
                   )
@@ -376,50 +363,48 @@ export default function UploadPanel({
             >
               {running ? 'Importing…' : `Import ${kept.length} game${kept.length === 1 ? '' : 's'}`}
             </Button>
-            <button onClick={() => setRows(null)} disabled={running} className="text-sm text-zinc-400 hover:text-zinc-200">
+            <Button kind="quiet" onClick={() => setRows(null)} disabled={running}>
               Back to the PGN
-            </button>
+            </Button>
             {running && <Spinner size="w-4 h-4" />}
             {badRound.length > 0 && (
-              <span className="text-xs text-red-400">
+              <span className="text-xs text-loss">
                 {badRound.length} round{badRound.length === 1 ? '' : 's'} not a number
               </span>
             )}
             {badClock.length > 0 && (
-              <span className="text-xs text-red-400">
-                {badClock.length} clock{badClock.length === 1 ? '' : 's'} not readable — write it as 90+30
+              <span className="text-xs text-loss">
+                {badClock.length} clock{badClock.length === 1 ? '' : 's'} not readable. Write it as 90+30
               </span>
             )}
           </div>
         </>
       )}
 
-      {error && <p className="text-sm text-red-400">{error}</p>}
+      {error && <Notice tone="bad">{error}</Notice>}
 
       {notes.length > 0 && (
-        <ul className="flex flex-col gap-1">
+        <Notice tone={added.length > 0 ? 'good' : 'neutral'}>
           {notes.map((note, index) => (
-            <li key={index} className="text-xs text-zinc-500">
-              {note}
-            </li>
+            <div key={index}>{note}</div>
           ))}
-        </ul>
+        </Notice>
       )}
 
       {added.length > 0 && (
-        <div className="flex flex-col gap-1 border-t border-zinc-800 pt-3">
+        <div className="flex flex-col gap-1 border-t border-line pt-3">
           {added.map(game => (
             <Link
               key={game.id}
-              href={withFrom(`/games/${game.id}?source=upload`, '/uploads')}
-              className="text-sm text-zinc-300 hover:text-white underline decoration-zinc-700 hover:decoration-zinc-400"
+              href={withFrom(`/games/${game.id}?source=upload`, '/settings?tab=import')}
+              className={`${LINK} self-start`}
             >
               {game.color === 'white' ? 'White' : 'Black'} vs {game.opponent}
-              <span className="text-zinc-600"> · {game.moves.length} half-moves</span>
+              <span className="text-ink-3">, {Math.ceil(game.moves.length / 2)} moves</span>
             </Link>
           ))}
         </div>
       )}
-    </section>
+    </Panel>
   )
 }
