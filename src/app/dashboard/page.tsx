@@ -62,8 +62,8 @@ type Slice = ReturnType<typeof useSlice>
 interface EloRow {
   key: string
   name: string
-  /** The whole chain, for when the last name is not enough. */
-  full: string
+  /** The lines above it, root first: "Exchange Variation" names several openings. */
+  above: string[]
   color?: OpeningColor
   stats: StatBlock
   tally: EloTally
@@ -151,14 +151,14 @@ function useEloRows({ scoped, tree, path, positionKeys, changes, patch }: Slice)
     )
     const row = (key: string, name: string, ids: string[], rest: Partial<EloRow> = {}): EloRow => {
       const games = ids.map(id => byId.get(id)).filter(game => game !== undefined)
-      return { key, name, full: name, stats: computeStats(games), tally: eloTally(games, changes), ...rest }
+      return { key, name, above: [], stats: computeStats(games), tally: eloTally(games, changes), ...rest }
     }
     const colorOf = (chain: OpeningNode[]) => chain.find(node => node.opening.color !== 'any')?.opening.color
 
     const result = rows.map(({ chain, gameIds }) => {
       const { opening } = chain[chain.length - 1]
       return row(opening.id, opening.name, gameIds, {
-        full: chain.map(node => node.opening.name).join(' › '),
+        above: chain.slice(0, -1).map(node => node.opening.name),
         color: colorOf(chain),
         onSelect: () => patch({ opening: opening.id, arrival: null }),
       })
@@ -167,7 +167,7 @@ function useEloRows({ scoped, tree, path, positionKeys, changes, patch }: Slice)
     if (current) {
       // what stopped at the picked line, and what is under it too seldom to stand on its own
       const own = [...leftover, ...few]
-      if (own.length > 0) result.push(row('own', current.opening.name, own, { color: colorOf(path) }))
+      if (own.length > 0) result.push(row('own', current.opening.name, own, { above: path.slice(0, -1).map(node => node.opening.name), color: colorOf(path) }))
     } else {
       if (leftover.length > 0) {
         result.push(
@@ -343,14 +343,14 @@ function Overview({ userId, slice, onOpenings }: { userId: string; slice: Slice;
               <tbody>
                 {shown.map(row => (
                   <tr key={row.key}>
-                    <th scope="row" title={row.full}>
+                    <th scope="row">
                       {row.color && <ColorDot color={row.color} size="w-[11px] h-[11px]" className="mr-2 -mt-px" />}
                       {row.onSelect ? (
                         <button type="button" onClick={row.onSelect} className="text-left hover:underline">
-                          {row.name}
+                          <LineName row={row} />
                         </button>
                       ) : (
-                        row.name
+                        <LineName row={row} />
                       )}
                     </th>
                     <td className="r">{row.tally.counted}</td>
@@ -443,12 +443,22 @@ function MistakeSummary({ games, search }: { games: GameRecord[]; search: string
   )
 }
 
+/** The line's own name, after the quieter names of the lines it is saved under. */
+function LineName({ row }: { row: EloRow }) {
+  return (
+    <>
+      {row.above.length > 0 && <span className="font-normal text-ink-3">{row.above.join(' › ')} › </span>}
+      {row.name}
+    </>
+  )
+}
+
 function Highlight({ label, row, figure, note }: { label: string; row: EloRow; figure: React.ReactNode; note: React.ReactNode }) {
   return (
     <section className="bg-surface border border-line rounded-card p-5 min-w-0">
       <div className="text-sm text-ink-3">{label}</div>
-      <div className="my-0.5 text-lg font-semibold text-ink break-words" title={row.full}>
-        {row.name} {figure}
+      <div className="my-0.5 text-lg font-semibold text-ink break-words">
+        <LineName row={row} /> {figure}
       </div>
       <div className="text-sm">{note}</div>
     </section>
