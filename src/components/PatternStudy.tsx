@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import Button from '@/components/Button'
-import LineBoards from '@/components/LineBoards'
+import LineBoards, { type PlayFrom } from '@/components/LineBoards'
 import MoveTreeBoard from '@/components/MoveTreeBoard'
 import Panel from '@/components/Section'
 import { Notice } from '@/components/ui/States'
@@ -21,10 +21,12 @@ const TITLE_INK = { neutral: '', breaks: 'text-loss', survives: 'text-win' } as 
 export default function PatternStudy({
   pattern,
   onTakeApart,
+  playFrom,
   children,
 }: {
   pattern: PatternRecord
   onTakeApart: () => void
+  playFrom: PlayFrom
   /** What else belongs in the right column, under the answers. */
   children?: React.ReactNode
 }) {
@@ -35,9 +37,9 @@ export default function PatternStudy({
     <div className="grid nav:grid-cols-2 gap-6 items-start">
       <div className="min-w-0 nav:sticky nav:top-0">
         {preview ? (
-          <PreviewBoard fen={preview} onClose={() => setPreview(null)} />
+          <PreviewBoard fen={preview} onClose={() => setPreview(null)} playFrom={playFrom} />
         ) : pattern.examples.length > 0 ? (
-          <LineBoards lines={pattern.examples} />
+          <LineBoards lines={pattern.examples} playFrom={playFrom} />
         ) : (
           <Notice
             action={
@@ -122,7 +124,7 @@ export default function PatternStudy({
 }
 
 /** The pattern's position with one thing changed, read from whichever side is to move. */
-function PreviewBoard({ fen, onClose }: { fen: string; onClose: () => void }) {
+function PreviewBoard({ fen, onClose, playFrom }: { fen: string; onClose: () => void; playFrom: PlayFrom }) {
   const tree = useMemo(() => emptyTree(fen), [fen])
 
   return (
@@ -135,7 +137,13 @@ function PreviewBoard({ fen, onClose }: { fen: string; onClose: () => void }) {
           Back to the example
         </Button>
       </div>
-      <MoveTreeBoard tree={tree} path={[]} onPath={() => {}} orientation={sideToMove(fen)} />
+      <MoveTreeBoard
+        tree={tree}
+        path={[]}
+        onPath={() => {}}
+        orientation={sideToMove(fen)}
+        footer={playFrom(fen, [], sideToMove(fen))}
+      />
     </div>
   )
 }

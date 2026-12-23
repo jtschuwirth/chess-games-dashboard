@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import PageShell, { LoadError, errorText } from '@/components/PageShell'
 import PatternForm from '@/components/PatternForm'
 import PatternStudy from '@/components/PatternStudy'
+import PlayFromHere from '@/components/PlayFromHere'
 import TagPractice from '@/components/TagPractice'
 import Button from '@/components/Button'
 import Panel from '@/components/Section'
@@ -24,11 +25,13 @@ import {
   getOpenings,
   getPatternTags,
   getPatterns,
+  savePatternPractice,
   updatePattern,
 } from '@/lib/firestore'
 import ColorDot from '@/components/ColorDot'
 import { gamesTagged, lineHasContent, normalizePattern } from '@/lib/pattern'
 import { orderedStudyTags, studyTagName, type StudyTag } from '@/lib/study-tags'
+import { withTry } from '@/lib/practice'
 import { trainableMistakes } from '@/lib/review'
 import { answersTwice } from '@/lib/changed-reads'
 import type { GameRecord, NewPattern, OpeningLine, PatternRecord } from '@/types/chess'
@@ -80,7 +83,8 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
     setBusy(true)
     try {
       await updatePattern(userId, patternId, next)
-      setPattern(normalizePattern({ ...next, id: patternId } as PatternRecord))
+      // the form knows nothing of the tries, and saving leaves them on the document
+      setPattern(normalizePattern({ ...next, id: patternId, practice: pattern?.practice } as PatternRecord))
       setEditing(false)
       setError(null)
     } catch (caught) {
@@ -192,7 +196,23 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
 
       {error && <Notice tone="bad">{error}</Notice>}
 
-      <PatternStudy pattern={studied} onTakeApart={() => setEditing(true)}>
+      <PatternStudy
+        pattern={studied}
+        onTakeApart={() => setEditing(true)}
+        playFrom={(startFen, line, color) => (
+          <PlayFromHere
+            practice={pattern.practice}
+            color={color}
+            startFen={startFen}
+            line={line}
+            cp={null}
+            onPlayed={played => {
+              setPattern(current => current && withTry([current], patternId, played)[0])
+              return savePatternPractice(userId, patternId, played)
+            }}
+          />
+        )}
+      >
         <Panel title="Games where you missed it" flush>
           {flagged.length === 0 ? (
             <p className="px-5 py-4 text-sm text-ink-3">
@@ -231,7 +251,7 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
           disabled={busy}
           label="Delete pattern"
           ask={`Delete ${pattern.name}?`}
-          warning="The answers, the examples and the drill record go with it."
+          warning="The answers, the examples, the drill record and your practice games go with it."
         />
       </div>
     </>

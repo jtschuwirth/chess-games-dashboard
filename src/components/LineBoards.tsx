@@ -6,8 +6,11 @@ import MoveTreeBoard from '@/components/MoveTreeBoard'
 import { INPUT } from '@/components/ui'
 import Segmented from '@/components/ui/Segmented'
 import { commentedNodes, lineHome, lineOrientation, lineTree } from '@/lib/pattern'
-import type { Path } from '@/lib/movetree'
-import type { PatternLine } from '@/types/chess'
+import { sansAlong, type Path } from '@/lib/movetree'
+import type { Color, PatternLine } from '@/types/chess'
+
+/** Draws the way to play a board's position on: where its line starts, and the moves to it. */
+export type PlayFrom = (startFen: string, line: string[], color: Color) => React.ReactNode
 
 /**
  * A line as something to read: the board, what is written on the whole thing, and what is
@@ -20,9 +23,11 @@ export default function LineBoards({
   lines,
   /** Whether the commentary sits beside the board, for a caller with a page's width. */
   split = false,
+  playFrom,
 }: {
   lines: PatternLine[]
   split?: boolean
+  playFrom?: PlayFrom
 }) {
   const [shown, setShown] = useState(0)
 
@@ -59,13 +64,13 @@ export default function LineBoards({
       )}
 
       {/* keyed by which line is showing, so the cursor goes home when you swap */}
-      <OneBoard key={at} line={line} split={split} />
+      <OneBoard key={at} line={line} split={split} playFrom={playFrom} />
     </div>
   )
 }
 
 /** One line on a board. The cursor is out here, because the comments need it too. */
-function OneBoard({ line, split }: { line: PatternLine; split: boolean }) {
+function OneBoard({ line, split, playFrom }: { line: PatternLine; split: boolean; playFrom?: PlayFrom }) {
   const tree = useMemo(() => lineTree(line), [line])
   const home = useMemo(() => lineHome(tree, line.startPly), [tree, line.startPly])
   const [moved, setMoved] = useState<Path | null>(null)
@@ -76,7 +81,14 @@ function OneBoard({ line, split }: { line: PatternLine; split: boolean }) {
   return (
     <div className={split && written ? 'grid nav:grid-cols-2 gap-4 items-start' : 'flex flex-col gap-3'}>
       <div className="min-w-0">
-        <MoveTreeBoard tree={tree} path={path} onPath={setMoved} orientation={lineOrientation(line)} home={home} />
+        <MoveTreeBoard
+          tree={tree}
+          path={path}
+          onPath={setMoved}
+          orientation={lineOrientation(line)}
+          home={home}
+          footer={playFrom?.(tree.startFen, sansAlong(tree, path), lineOrientation(line))}
+        />
       </div>
       {written && (
         <div className="min-w-0 flex flex-col gap-3">

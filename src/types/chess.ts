@@ -763,6 +763,8 @@ export interface PatternRecord {
    * answering one point never clears the rest.
    */
   drills?: Record<string, PatternDrillStat>
+  /** Games against a bot from its positions, keyed by when each started, as on a game. */
+  practice?: Record<string, PracticeGame>
   /** When the pattern applies — one condition per entry. */
   conditions: string[]
   /**

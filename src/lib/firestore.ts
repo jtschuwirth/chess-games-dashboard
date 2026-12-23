@@ -885,6 +885,19 @@ export async function savePatternDrill(
   )
 }
 
+/** A finished game against a bot from one of a pattern's positions, kept on the pattern. */
+export async function savePatternPractice(
+  userId: string,
+  patternId: string,
+  played: PracticeGame,
+): Promise<void> {
+  await setDoc(
+    doc(db, 'users', userId, PATTERNS, patternId),
+    { practice: { [String(played.at)]: played } },
+    { merge: true },
+  )
+}
+
 /**
  * Which openings a pattern names, written from the opening's side.
  *

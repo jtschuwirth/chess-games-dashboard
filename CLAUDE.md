@@ -1684,6 +1684,11 @@ behind `ui/Info`. Colours are the tokens in `globals.css`, never a Tailwind pale
   the try says `claim`. Only on your turn, since on Maia's the king may be about to take the
   piece. A pawn does not count: promoting it can be the thing you are practising.
 
+  **A pattern's boards have it too**, under every example and every changed position, so a
+  ladder mate is saved as a FEN and then mated. The tries are `practice` on the pattern, and
+  `updatePattern` leaves them alone. `LineBoards` takes it as `playFrom`, which a study's
+  boards do not pass.
+
   **A try is not a game.** It starts half way through and is against a bot, so it is
   `practice` on the game it came from, keyed by when it started — a map, so a `merge` write
   adds one without reading the rest — and nothing that counts results can see it. Tries are
