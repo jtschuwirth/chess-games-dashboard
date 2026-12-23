@@ -207,7 +207,7 @@ function MistakesBody({ userId }: { userId: string }) {
   const [filter, setFilter] = useState<MistakeFilter>(() => readMoveFilter(new URLSearchParams(params.toString())))
   const [view, setView] = useState<'moves' | 'tags'>(params.get('view') === 'tags' ? 'tags' : 'moves')
   const slice = useSlice(userId, { ...writeMoveFilter(filter), ...(view === 'tags' ? { view } : {}) })
-  const { games, setGames, scoped, error, reload, bar, search, filters, patch } = slice
+  const { games, setGames, scoped, error, reload, bar, search, crumb, filters, patch } = slice
   const [patterns, setPatterns] = useState<PatternRecord[]>([])
   /** The tag vocabulary, which the write-up form offers. */
   const [vocabulary, setVocabulary] = useState<TagGroup[]>([])
@@ -267,9 +267,10 @@ function MistakesBody({ userId }: { userId: string }) {
     <>
       <PageHeader
         title="Mistakes"
+        crumb={crumb}
         actions={
           rows.length > 0 && (
-            <Button icon="target" href={`/learn?${practice}`}>
+            <Button icon="target" href={withFrom(`/learn?${practice}`, '/mistakes')}>
               Practise all {rows.length}
             </Button>
           )
@@ -314,7 +315,7 @@ function MistakesBody({ userId }: { userId: string }) {
               <EmptyState
                 title="Nothing marked here"
                 action={
-                  <Button kind="default" href={`/games${search}`}>
+                  <Button kind="default" href={withFrom(`/games${search}`, '/mistakes')}>
                     Choose games to analyse
                   </Button>
                 }

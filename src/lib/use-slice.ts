@@ -14,6 +14,7 @@ import {
   type Filters,
 } from '@/lib/dashboard-filters'
 import { getGames, getOpenings } from '@/lib/firestore'
+import { backTarget, readFrom, rememberSlice } from '@/lib/nav'
 import { buildOpeningTree, findPath, flattenTree, openingRoute, routeSteps } from '@/lib/opening'
 import { ratingChanges } from '@/lib/rating-change'
 import { arrivalCounts, positionKeyMap, scopeGames } from '@/lib/scope'
@@ -29,6 +30,7 @@ import type { GameRecord, OpeningLine } from '@/types/chess'
 export function useSlice(userId: string, extra: Record<string, string> = {}) {
   const searchParams = useSearchParams()
   const [filters, setFilters] = useState<Filters>(() => readFilters(searchParams))
+  const [from] = useState(() => readFrom(searchParams.get('from')))
   const [games, setGames] = useState<GameRecord[] | null>(null)
   const [openings, setOpenings] = useState<OpeningLine[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -69,11 +71,15 @@ export function useSlice(userId: string, extra: Record<string, string> = {}) {
 
   const search = useMemo(() => writeFilters(filters), [filters])
   /** The filters and whatever the page keeps beside them. */
-  const extras = new URLSearchParams(extra).toString()
+  const extras = new URLSearchParams({ ...extra, ...(from && { from }) }).toString()
   const query = [search.replace(/^\?/, ''), extras].filter(Boolean).join('&')
   useEffect(() => {
     window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : ''))
   }, [query])
+  useEffect(() => {
+    // one game picked for Practice is not a filter to carry to the other pages
+    rememberSlice(window.location.pathname, writeFilters({ ...filters, game: null }), extras)
+  }, [filters, extras])
 
   const tree = useMemo(() => buildOpeningTree(openings), [openings])
   const allNodes = useMemo(() => flattenTree(tree), [tree])
@@ -109,6 +115,8 @@ export function useSlice(userId: string, extra: Record<string, string> = {}) {
     patch,
     search,
     query,
+    /** The page that linked here, with this slice; absent when nothing did. */
+    crumb: from ? backTarget(from, { href: '/dashboard', label: 'Dashboard' }, search) : undefined,
     tree,
     path,
     positionKeys,

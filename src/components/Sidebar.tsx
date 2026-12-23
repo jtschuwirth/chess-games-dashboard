@@ -12,6 +12,7 @@ import { getDailyGames, getPatterns, getProfile } from '@/lib/firestore'
 import { NAV_GROUPS, NAV_SECTIONS, PHONE_TABS, sectionOf } from '@/lib/nav'
 import { drillSummary } from '@/lib/pattern-drill'
 import { OPEN_SYNC, useSyncCount } from '@/lib/synced'
+import { useSectionHref } from '@/lib/use-section-href'
 
 /** The board-green knight. */
 export function Brand() {
@@ -82,6 +83,7 @@ export default function Sidebar({ userId, children }: { userId: string; children
   const pathname = usePathname() ?? '/'
   const here = sectionOf(pathname)
   const { counts, synced } = useWaiting(userId)
+  const hrefOf = useSectionHref()
   const [syncing, setSyncing] = useState(false)
   useEffect(() => {
     const open = () => setSyncing(true)
@@ -141,7 +143,7 @@ export default function Sidebar({ userId, children }: { userId: string; children
           return (
             <Link
               key={tab.href}
-              href={tab.href}
+              href={hrefOf(tab.href)}
               aria-current={on ? 'page' : undefined}
               className={`flex flex-col items-center justify-center gap-[3px] min-h-12 text-xs ${on ? 'text-ink' : 'text-ink-3'}`}
             >
@@ -169,9 +171,10 @@ function NavItem({
   current: boolean
   count?: number
 }) {
+  const hrefOf = useSectionHref()
   return (
     <Link
-      href={section.href}
+      href={hrefOf(section.href)}
       aria-current={current ? 'page' : undefined}
       className={`flex items-center gap-2.5 h-[34px] px-2 rounded-control text-base transition-colors ${
         current ? 'bg-raised text-ink font-medium' : 'hover:bg-surface hover:text-ink'

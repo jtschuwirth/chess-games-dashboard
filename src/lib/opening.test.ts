@@ -72,6 +72,17 @@ describe('rating by sub-variation', () => {
     expect(rowsAt([caro])).toEqual({ panov: 11, exchange: 8 })
   })
 
+  it('splits a row into the lines its games went into, none left out', () => {
+    const slice = [...games(2, panov, caro, exchange), ...games(1, exchange, caro), ...games(2, caro)]
+    const { rows, leftover, few } = groupBySubvariation(tree, [caro], slice, 1)
+    expect(rows.map(row => [row.chain.at(-1)!.opening.id, row.gameIds.length])).toEqual([
+      ['panov', 2],
+      ['exchange', 1],
+    ])
+    expect(leftover).toHaveLength(2)
+    expect(few).toHaveLength(0)
+  })
+
   it('sends a game in a branch under five to another line it reached, not only to its parent', () => {
     // 4 play the Advance; 2 more reach it and then the Panov, a branch of two
     const both = games(2, panov, caro, advance, exchange)

@@ -54,6 +54,7 @@ import {
   type MoveFacts,
   type Tri,
 } from '@/lib/mistakes'
+import { withFrom } from '@/lib/nav'
 import { patternTags } from '@/lib/pattern'
 import { withTry } from '@/lib/practice'
 import { scopeGames } from '@/lib/scope'
@@ -117,7 +118,7 @@ function LearnBody({ userId }: { userId: string }) {
     [source, cardFilter, exerciseFilter, recordFilter],
   )
   const slice = useSlice(userId, extra)
-  const { games, setGames, scoped, tree, positionKeys, filters, bar, search } = slice
+  const { games, setGames, scoped, tree, positionKeys, filters, bar, search, crumb } = slice
 
   const [guides, setGuides] = useState<ExerciseGuide[] | null>(null)
   const [patterns, setPatterns] = useState<PatternRecord[]>([])
@@ -336,6 +337,7 @@ function LearnBody({ userId }: { userId: string }) {
       <>
         <PageHeader
           title="Practice"
+          crumb={crumb}
           actions={
             <Button kind="default" onClick={() => setSolving(false)}>
               Choose positions
@@ -506,6 +508,7 @@ function LearnBody({ userId }: { userId: string }) {
     <>
       <PageHeader
         title="Practice"
+        crumb={crumb}
         sub="Pick what to practise. Positions you keep getting right come up less often."
       />
       <div className="grid gap-6 nav:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_380px] items-start">
@@ -634,7 +637,7 @@ function LearnBody({ userId }: { userId: string }) {
                 ) : (
                   <>
                     Review or analyse some{' '}
-                    <Link href={`/games${search}`} className={LINK}>
+                    <Link href={withFrom(`/games${search}`, '/learn')} className={LINK}>
                       games
                     </Link>
                     , or widen the filters.

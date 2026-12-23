@@ -89,6 +89,37 @@ export function readFrom(raw: string | null | undefined): string | null {
   return sectionOf(raw) ? raw : null
 }
 
+/** The filters last used, and what each filtered section kept beside them, such as its tab. */
+interface Slice {
+  search: string
+  extras: Record<string, string>
+}
+
+// shortcut: kept for the life of the tab, so a reload forgets it; sessionStorage if that is missed
+let slice: Slice | null = null
+const listeners = new Set<() => void>()
+
+export const sliceNow = () => slice
+export function onSlice(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+/** Called by the page showing a slice. A page that only borrows the games, like Home, is not one. */
+export function rememberSlice(path: string, search: string, extras: string) {
+  const section = sectionOf(path)
+  if (!section?.filtered || section.href !== path) return
+  slice = { search, extras: { ...slice?.extras, [path]: extras } }
+  for (const listener of listeners) listener()
+}
+
+/** A section with the filters you last used and the tab you left it on. */
+export function sectionHref(href: string, from: Slice | null = slice): string {
+  if (!from || !NAV_SECTIONS.some(section => section.filtered && section.href === href)) return href
+  const query = [from.search.replace(/^\?/, ''), from.extras[href]].filter(Boolean).join('&')
+  return query ? `${href}?${query}` : href
+}
+
 export interface BackTarget {
   href: string
   label: string
@@ -114,6 +145,9 @@ export function backTarget(
   if (!path) return fallback
 
   const section = sectionOf(path)!
-  const href = section.filtered && path === section.href ? `${path}${search}` : path
+  const href =
+    section.filtered && path === section.href
+      ? sectionHref(path, { search, extras: slice?.extras ?? {} })
+      : path
   return { href, label: section.title }
 }

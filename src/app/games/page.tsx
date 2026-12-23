@@ -32,7 +32,7 @@ function GamesBody({ userId }: { userId: string }) {
   const asked = useSearchParams().get('show')
   const [show, setShow] = useState<Show>(SHOWS.find(entry => entry.value === asked)?.value ?? 'all')
   const slice = useSlice(userId, show === 'all' ? {} : { show })
-  const { games, scoped, error, reload, bar, search, routeOf, changes } = slice
+  const { games, scoped, error, reload, bar, search, crumb, routeOf, changes } = slice
   const [limit, setLimit] = useState(PAGE)
   const queue = useAnalysisQueue()
   const queued = (queue.active ? 1 : 0) + queue.waiting.length
@@ -53,6 +53,7 @@ function GamesBody({ userId }: { userId: string }) {
     <>
       <PageHeader
         title="Games"
+        crumb={crumb}
         actions={
           <>
             <Button kind="default" icon="import" href="/settings?tab=import">

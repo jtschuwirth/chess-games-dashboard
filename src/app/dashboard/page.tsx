@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useState } from 'react'
+import { Fragment, Suspense, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import Button from '@/components/Button'
@@ -17,6 +17,7 @@ import { LINK } from '@/components/ui'
 import { Delta, DivergingBar, Meter, ResultBar } from '@/components/ui/Figures'
 import Info from '@/components/ui/Info'
 import PageHeader from '@/components/ui/PageHeader'
+import Icon from '@/components/ui/Icon'
 import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
 import Tabs from '@/components/ui/Tabs'
 import { controlsByClass, gamePhases, phaseRange } from '@/lib/clocks'
@@ -70,6 +71,8 @@ interface EloRow {
   color?: OpeningColor
   stats: StatBlock
   tally: EloTally
+  /** The lines its games went into, however few each holds. They add up to the row. */
+  under?: EloRow[]
   onSelect?: () => void
 }
 
@@ -85,7 +88,7 @@ function DashboardBody({ userId }: { userId: string }) {
         title="Dashboard"
         actions={
           scoped.length > 0 && (
-            <Button kind="default" icon="target" href={`/learn${search}`}>
+            <Button kind="default" icon="target" href={withFrom(`/learn${search}`, '/dashboard')}>
               Practise these mistakes
             </Button>
           )
@@ -147,16 +150,35 @@ function NoGames() {
 function useEloRows({ scoped, tree, path, positionKeys, changes, patch }: Slice): EloRow[] {
   return useMemo(() => {
     const byId = new Map(scoped.map(game => [game.id, game]))
-    const { rows, leftover, few } = groupBySubvariation(
-      tree,
-      path,
-      scoped.map(game => ({ id: game.id, arrivals: openingRoute(tree, game, positionKeys.get(game.id) ?? new Map()) })),
+    const arrivals = new Map(
+      scoped.map(game => [game.id, openingRoute(tree, game, positionKeys.get(game.id) ?? new Map())]),
     )
+    const group = (selection: OpeningNode[], ids: string[], minimum?: number) =>
+      groupBySubvariation(tree, selection, ids.map(id => ({ id, arrivals: arrivals.get(id) ?? [] })), minimum)
+    const { rows, leftover, few } = group(path, [...arrivals.keys()])
     const row = (key: string, name: string, ids: string[], rest: Partial<EloRow> = {}): EloRow => {
       const games = ids.map(id => byId.get(id)).filter(game => game !== undefined)
       return { key, name, above: [], stats: computeStats(games), tally: eloTally(games, changes), ...rest }
     }
     const colorOf = (chain: OpeningNode[]) => chain.find(node => node.opening.color !== 'any')?.opening.color
+    const ranked = (list: EloRow[]) =>
+      list.filter(entry => entry.tally.counted > 0).sort((a, b) => b.tally.net - a.tally.net)
+    /** The same games, each at the deepest line it reached. */
+    const under = (selection: OpeningNode[], ids: string[]): EloRow[] | undefined => {
+      const inside = group(selection, ids, 1)
+      if (inside.rows.length === 0) return undefined
+      const list = inside.rows.map(({ chain, gameIds }) => {
+        const { opening } = chain[chain.length - 1]
+        return row(opening.id, opening.name, gameIds, {
+          above: chain.slice(selection.length, -1).map(node => node.opening.name),
+          // the row above already says the side, unless it is a mix of openings
+          color: selection.length === 0 ? colorOf(chain) : undefined,
+          onSelect: () => patch({ opening: opening.id, arrival: null }),
+        })
+      })
+      if (inside.leftover.length > 0) list.push(row('stopped', 'No saved line after it', inside.leftover))
+      return ranked(list)
+    }
 
     const result = rows.map(({ chain, gameIds }) => {
       const node = chain[chain.length - 1]
@@ -166,6 +188,7 @@ function useEloRows({ scoped, tree, path, positionKeys, changes, patch }: Slice)
         above: chain.slice(0, -1).map(node => node.opening.name),
         reached: reached > gameIds.length ? reached : undefined,
         color: colorOf(chain),
+        under: under(chain, gameIds),
         onSelect: () => patch({ opening: opening.id, arrival: null }),
       })
     })
@@ -179,6 +202,7 @@ function useEloRows({ scoped, tree, path, positionKeys, changes, patch }: Slice)
             above: path.slice(0, -1).map(node => node.opening.name),
             reached: rows.length > 0 ? scoped.length : undefined,
             color: colorOf(path),
+            under: under(path, own),
           }),
         )
       }
@@ -190,9 +214,9 @@ function useEloRows({ scoped, tree, path, positionKeys, changes, patch }: Slice)
           }),
         )
       }
-      if (few.length > 0) result.push(row('few', `Lines under ${MIN_ROW_GAMES} games each`, few))
+      if (few.length > 0) result.push(row('few', `Lines under ${MIN_ROW_GAMES} games each`, few, { under: under([], few) }))
     }
-    return result.filter(entry => entry.tally.counted > 0).sort((a, b) => b.tally.net - a.tally.net)
+    return ranked(result)
   }, [scoped, tree, path, positionKeys, changes, patch])
 }
 
@@ -354,7 +378,7 @@ function Overview({ userId, slice, onOpenings }: { userId: string; slice: Slice;
         flush
         title="Recent games"
         actions={
-          <Link href={`/games${search}`} className={LINK}>
+          <Link href={withFrom(`/games${search}`, '/dashboard')} className={LINK}>
             All {scoped.length} games
           </Link>
         }
@@ -385,7 +409,7 @@ function MistakeSummary({ games, search }: { games: GameRecord[]; search: string
         rows.length > 0 ? `Where your ${rows.length} mistake${rows.length === 1 ? ' comes' : 's come'} from` : 'Your mistakes'
       }
       actions={
-        <Link href={`/mistakes${search}`} className={LINK}>
+        <Link href={withFrom(`/mistakes${search}`, '/dashboard')} className={LINK}>
           All mistakes
         </Link>
       }
@@ -435,9 +459,57 @@ function LineName({ row }: { row: EloRow }) {
   )
 }
 
-/** What each line did to your rating, in the order it is handed. */
-function RatingTable({ rows }: { rows: EloRow[] }) {
-  const widest = Math.max(1, ...rows.map(row => Math.abs(row.tally.net)))
+/** What each line did to your rating, best first. A row opens the lines its games went into. */
+function RatingTable({ rows, worstFirst = false }: { rows: EloRow[]; worstFirst?: boolean }) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+  const widest = Math.max(1, ...rows.flatMap(row => [row, ...(row.under ?? [])]).map(row => Math.abs(row.tally.net)))
+  const inOrder = (list: EloRow[]) => (worstFirst ? list.toReversed() : list)
+
+  const draw = (row: EloRow, inside = false) => (
+    <tr key={row.key}>
+      <th scope="row">
+        <div className={`flex items-center ${inside ? 'pl-[22px]' : ''}`}>
+          {row.under ? (
+            <button
+              type="button"
+              aria-expanded={open.has(row.key)}
+              aria-label={`${open.has(row.key) ? 'Close' : 'Open'} the lines in ${row.name}`}
+              onClick={() =>
+                setOpen(current => {
+                  const next = new Set(current)
+                  if (!next.delete(row.key)) next.add(row.key)
+                  return next
+                })
+              }
+              className="w-6 h-8 -ml-1 inline-flex items-center justify-center shrink-0 rounded-tag text-ink-3 hover:text-ink"
+            >
+              <Icon name={open.has(row.key) ? 'down' : 'right'} size="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <span className="w-5 shrink-0" />
+          )}
+          <div className="min-w-0">
+            {row.color && <ColorDot color={row.color} size="w-[11px] h-[11px]" className="mr-2 -mt-px" />}
+            {row.onSelect ? (
+              <button type="button" onClick={row.onSelect} className="text-left hover:underline">
+                <LineName row={row} />
+              </button>
+            ) : (
+              <LineName row={row} />
+            )}
+          </div>
+        </div>
+      </th>
+      <td className="r">{row.tally.counted}</td>
+      <td className="r">
+        <Delta value={Math.round(row.tally.net * 100) / 100} />
+      </td>
+      <td>
+        <DivergingBar share={row.tally.net / widest} />
+      </td>
+    </tr>
+  )
+
   return (
     <table className="tbl">
       <thead>
@@ -449,26 +521,11 @@ function RatingTable({ rows }: { rows: EloRow[] }) {
         </tr>
       </thead>
       <tbody>
-        {rows.map(row => (
-          <tr key={row.key}>
-            <th scope="row">
-              {row.color && <ColorDot color={row.color} size="w-[11px] h-[11px]" className="mr-2 -mt-px" />}
-              {row.onSelect ? (
-                <button type="button" onClick={row.onSelect} className="text-left hover:underline">
-                  <LineName row={row} />
-                </button>
-              ) : (
-                <LineName row={row} />
-              )}
-            </th>
-            <td className="r">{row.tally.counted}</td>
-            <td className="r">
-              <Delta value={Math.round(row.tally.net * 100) / 100} />
-            </td>
-            <td>
-              <DivergingBar share={row.tally.net / widest} />
-            </td>
-          </tr>
+        {inOrder(rows).map(row => (
+          <Fragment key={row.key}>
+            {draw(row)}
+            {open.has(row.key) && inOrder(row.under ?? []).map(child => draw(child, true))}
+          </Fragment>
         ))}
       </tbody>
     </table>
@@ -673,7 +730,8 @@ function ByOpening({ slice }: { slice: Slice }) {
                   Rating by line
                   <Info label="How games are counted">
                     Each game counts once, at the most specific line it reached that holds at least {MIN_ROW_GAMES} games.
-                    Other lines are the games left over once the rows under that opening have taken theirs.
+                    Other lines are the games left over once the rows under that opening have taken theirs. Open a row to see
+                    which lines its games went into.
                   </Info>
                 </>
               }
@@ -684,7 +742,7 @@ function ByOpening({ slice }: { slice: Slice }) {
                 </Button>
               }
             >
-              {allLines && <RatingTable rows={lines.toReversed()} />}
+              {allLines && <RatingTable rows={lines} worstFirst />}
             </Panel>
           )}
         </>

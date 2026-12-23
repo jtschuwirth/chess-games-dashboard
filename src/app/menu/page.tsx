@@ -5,9 +5,11 @@ import PageShell from '@/components/PageShell'
 import Panel from '@/components/Section'
 import Icon from '@/components/ui/Icon'
 import { NAV_GROUPS, NAV_SECTIONS } from '@/lib/nav'
+import { useSectionHref } from '@/lib/use-section-href'
 
 /** Every section, for the phone's fifth tab. */
 export default function MenuPage() {
+  const hrefOf = useSectionHref()
   return (
     <PageShell title="Everything" tab="Menu">
       {() =>
@@ -18,7 +20,7 @@ export default function MenuPage() {
               {NAV_SECTIONS.filter(section => section.group === group).map(section => (
                 <Link
                   key={section.href}
-                  href={section.href}
+                  href={hrefOf(section.href)}
                   className="flex items-center gap-3 px-4 py-3 border-t border-line first:border-t-0 text-base font-medium text-ink hover:bg-raised"
                 >
                   <Icon name={section.icon} size="w-[18px] h-[18px]" className="text-ink-3" />
