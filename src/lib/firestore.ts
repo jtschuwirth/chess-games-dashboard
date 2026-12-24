@@ -47,6 +47,7 @@ import { normalizeStudyRecord, studyRecordBody } from './studies'
 import type { StudyTag } from './study-tags'
 import { normalizeSectionTemplate, sectionTemplateBody } from './study-sections'
 import { modelGameBody, normalizeModelGame } from './model-game'
+import { normalizePlayer, packGames, playerBody, unpackGames, type FetchedGame } from './players'
 import { differs, isUnnamed, type UploadPatch } from './upload'
 import {
   closingRatings,
@@ -64,6 +65,9 @@ import type {
   GameRecord,
   GameReview,
   ModelGame,
+  NewPlayer,
+  PlayerRecord,
+  SyncReach,
   MoveVerdict,
   NewDailyGame,
   NewExerciseGuide,
@@ -1334,7 +1338,7 @@ export async function removeTagsFrom(
   items: { id: string; tags?: string[] }[],
   tagIds: string[],
 ): Promise<number> {
-  const collectionId = { studies: STUDIES, patterns: PATTERNS, openings: 'patterns' }[kind]
+  const collectionId = { studies: STUDIES, patterns: PATTERNS, openings: 'patterns', players: PLAYERS }[kind]
   const affected = items.filter(item => item.tags?.some(tag => tagIds.includes(tag)))
   await Promise.all(
     affected.map(item =>
@@ -1537,4 +1541,92 @@ export async function saveModelDrill(
 
 export async function deleteModelGame(userId: string, gameId: string): Promise<void> {
   await deleteDoc(doc(db, 'users', userId, MODELS, gameId))
+}
+
+/* ------------------------------------------------------------------- players */
+
+const PLAYERS = 'players'
+
+/** The players, from the server like the studies: written on one device, read on another. */
+export async function getPlayers(
+  userId: string,
+  options?: LiveReadOptions<PlayerRecord[]>,
+): Promise<PlayerRecord[]> {
+  return readLive(
+    query(collection(db, 'users', userId, PLAYERS), orderBy('name')),
+    snapshot => snapshot.docs.map(d => normalizePlayer({ ...d.data(), id: d.id })),
+    options,
+    true,
+    // a player's own page would otherwise say they do not exist
+    false,
+  )
+}
+
+/** One player as the server has them now, or null when they have been deleted. */
+export async function getPlayer(userId: string, playerId: string): Promise<PlayerRecord | null> {
+  const found = await getDoc(doc(db, 'users', userId, PLAYERS, playerId))
+  return found.exists() ? normalizePlayer({ ...found.data(), id: found.id }) : null
+}
+
+export async function savePlayer(userId: string, player: NewPlayer): Promise<string> {
+  const added = await addDoc(collection(db, 'users', userId, PLAYERS), playerBody(player))
+  return added.id
+}
+
+/** Merges, so the record of what was fetched, which the form has no say in, stays. */
+export async function updatePlayer(userId: string, playerId: string, player: NewPlayer): Promise<void> {
+  await setDoc(doc(db, 'users', userId, PLAYERS, playerId), playerBody(player), { merge: true })
+}
+
+export async function deletePlayer(userId: string, player: PlayerRecord): Promise<void> {
+  const ref = doc(db, 'users', userId, PLAYERS, player.id)
+  const batch = writeBatch(db)
+  for (let part = 0; part < (player.games?.parts ?? 0); part++) batch.delete(doc(ref, 'games', String(part)))
+  batch.delete(ref)
+  await batch.commit()
+}
+
+/** Parsed once a tab: the key carries when they were written, so a new fetch is a new entry. */
+const playerGames = new Map<string, { at: number; games: FetchedGame[] }>()
+
+/**
+ * A player's fetched games. The device's copy when every part of it is from the write the
+ * player's own document names, and the server's otherwise.
+ */
+export async function getPlayerGames(userId: string, player: PlayerRecord): Promise<FetchedGame[]> {
+  if (!player.games) return []
+  const { parts, at } = player.games
+  const known = playerGames.get(player.id)
+  if (known?.at === at) return known.games
+
+  const texts = await Promise.all(
+    Array.from({ length: parts }, async (_, part) => {
+      const ref = doc(db, 'users', userId, PLAYERS, player.id, 'games', String(part))
+      const cached = await getDocFromCache(ref).catch(() => null)
+      const found = cached?.data()?.at === at ? cached : await getDoc(ref)
+      return (found?.data()?.games as string | undefined) ?? '[]'
+    }),
+  )
+  const games = unpackGames(texts)
+  playerGames.set(player.id, { at, games })
+  return games
+}
+
+/** Adds fetched games to the ones stored, with how far the fetch got, in one write. */
+export async function savePlayerGames(
+  userId: string,
+  player: PlayerRecord,
+  fetched: FetchedGame[],
+  reach: SyncReach,
+): Promise<PlayerRecord> {
+  const stored = await getPlayerGames(userId, player)
+  const { count, parts } = packGames([...stored, ...fetched])
+  const games = { count, parts: parts.length, at: Date.now() }
+  const ref = doc(db, 'users', userId, PLAYERS, player.id)
+  const batch = writeBatch(db)
+  parts.forEach((text, part) => batch.set(doc(ref, 'games', String(part)), { games: text, at: games.at }))
+  // `update` fails on a player deleted meanwhile rather than bringing half of one back
+  batch.update(ref, { games, reach: { ...player.reach, ...reach } })
+  await batch.commit()
+  return { ...player, games, reach: { ...player.reach, ...reach } }
 }

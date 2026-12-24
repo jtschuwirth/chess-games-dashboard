@@ -37,6 +37,13 @@ there disagree, this file is wrong — fix it.
 | **Summary index** | A single document listing the **shard** keys. Read from the server so a partial cache becomes detectable — the fault `readDocs` cannot otherwise see. |
 | **Rebuild** | A deliberate, manual pass that reads every game document and rewrites every **shard**. The repair path, never scheduled. |
 
+## Players
+
+| term | meaning |
+|---|---|
+| **Player** | Somebody else, kept to prepare from: `users/{uid}/players/{id}`, typed `PlayerRecord`. An **opponent** or a **strong player**. |
+| **Player's games** | Games fetched from a player's accounts, stored under the player and never among your **game documents**. |
+
 ## Openings
 
 | term | meaning |

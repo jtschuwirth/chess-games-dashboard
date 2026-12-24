@@ -9,6 +9,7 @@ import { Field, Label } from '@/components/Label'
 import MoveNotes from '@/components/MoveNotes'
 import MoveTreeBoard from '@/components/MoveTreeBoard'
 import PageShell, { LoadError, errorText } from '@/components/PageShell'
+import PlayerTags from '@/components/PlayerTags'
 import Panel from '@/components/Section'
 import { UnsavedDot } from '@/components/Unsaved'
 import { INPUT, TEXTAREA } from '@/components/ui'
@@ -180,7 +181,12 @@ function GameBody({ userId, gameId, openPly }: { userId: string; gameId: string;
       <PageHeader
         title={modelGameLabel(game)}
         crumb={crumb}
-        tags={unsaved && <UnsavedDot title="This game has changes that are not saved" />}
+        tags={
+          <>
+            {unsaved && <UnsavedDot title="This game has changes that are not saved" />}
+            <PlayerTags userId={userId} model={recallGame} from={here} />
+          </>
+        }
         sub={modelGameMeta(game)}
         actions={
           <>

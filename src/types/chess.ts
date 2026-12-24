@@ -1573,3 +1573,36 @@ export interface ModelGame {
 }
 
 export type NewModelGame = Omit<ModelGame, 'id'>
+
+/* ------------------------------------------------------------------ players */
+
+/** Somebody whose games you learn from, or somebody you may sit opposite. */
+export type PlayerKind = 'opponent' | 'strong'
+
+export interface PlayerAccount {
+  source: ProviderSource
+  username: string
+}
+
+/** Another player: who they are, where they play online, and what of theirs is stored. */
+export interface PlayerRecord {
+  id: string
+  name: string
+  kind: PlayerKind
+  accounts: PlayerAccount[]
+  /** Other spellings a PGN may use, which is how a game is matched to them. */
+  aliases: string[]
+  notes: string
+  /** Ids in the `players` vocabulary: the tournaments they go to, or anything else. */
+  tags: string[]
+  /** Games of yours and model games tied to them by hand, where the name does not match. */
+  gameIds: string[]
+  modelIds: string[]
+  createdAt: number
+  /** What has been fetched from their accounts. Written by a fetch, never by the form. */
+  reach?: SyncReach
+  /** The stored games: how many, in how many documents, and when they were written. */
+  games?: { count: number; parts: number; at: number }
+}
+
+export type NewPlayer = Omit<PlayerRecord, 'id' | 'reach' | 'games'>

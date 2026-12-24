@@ -16,7 +16,7 @@ export default function VocabularyChips({
   tags: string[]
   vocabulary: StudyTag[]
   /** Which list it is, for the link to edit it. */
-  kind: 'openings' | 'patterns' | 'studies'
+  kind: 'openings' | 'patterns' | 'studies' | 'players'
   onChange: (tags: string[]) => void
 }) {
   return (

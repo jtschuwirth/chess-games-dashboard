@@ -203,6 +203,14 @@ the patterns those studies are made of, and the model games showing them played.
    wrote about each move shown only after you have answered. Whichever source, they are
    dealt in a different order every session, with the ones you keep getting right coming
    up rarely.
+14. `/players` — other people, kept to prepare from. An **opponent** is somebody you may meet
+   at a tournament, a **strong player** is somebody whose games you want to learn from; both
+   carry their Lichess and Chess.com accounts, other spellings of their name, notes and
+   tags, and a tournament is a tag. **Get games** fetches their recent games. What they play
+   is then read against your own saved lines and against any position on the board, for one
+   player or for everybody shown, so narrowing to a tournament reads the whole field. Their
+   page also holds your games together and the model games they are in, and one of their
+   games can be kept as a model game.
 
 ## Tech Stack
 - **Framework**: Next.js 16 (App Router)
@@ -242,6 +250,8 @@ src/
 │   ├── uploads/page.tsx        # Redirects to settings
 │   ├── plans/page.tsx          # Study plans: list + create
 │   ├── plans/[id]/page.tsx     # One plan: weeks, days, tasks, notes, that day's games
+│   ├── players/page.tsx        # Players: the list, and what everybody shown plays
+│   ├── players/[id]/page.tsx   # One player: what they play, your games, model games
 │   ├── daily/page.tsx          # Daily games: the list, and the move loop written out
 │   ├── daily/[id]/page.tsx     # One game: the board, and the loop asked move by move
 │   ├── daily/steps/page.tsx    # The loop: the steps it is made of, as documents
@@ -294,6 +304,9 @@ src/
 │   ├── outline.ts              # free text with headings and nested bullets
 │   ├── study-tags.ts           # the words a study is filed under: ids, names, adoption
 │   ├── model-game.ts           # a game somebody else played: headers, commentary, plies
+│   ├── players.ts              # a player: accounts, whose game is whose, what they play
+│   ├── player-fetch.ts         # fetching a player's games from both sites
+│   ├── use-players.ts          # the players and their stored games, for a screen
 │   ├── model-drill.ts          # guess the next move: the deal, and what is remembered
 │   ├── shapes.ts               # circles and arrows on a position, as a PGN writes them
 │   ├── movetree.ts             # the branch model: one tree behind every board
@@ -5166,9 +5179,9 @@ behind `ui/Info`. Colours are the tokens in `globals.css`, never a Tailwind pale
   you missed their bishop once; six say which step of the loop you do not actually run.
   The per-game panel still carries its own, because that is the one you read while filing.
 
-- **Every tag is one system.** Mistakes, studies, patterns and saved openings each keep a
+- **Every tag is one system.** Mistakes, studies, patterns, saved openings and players each keep a
   vocabulary on the user document (`TAG_KINDS` in `lib/tags.ts` names the field), and all
-  four are the same shape: groups of tags, each an id that never changes and a name that
+  five are the same shape: groups of tags, each an id that never changes and a name that
   can, with an optional colour. So a tag can be renamed or moved between groups without
   touching anything carrying it. `/tags` keeps all of them, a tab each, and every section's
   "Tags" link opens its tab. `getVocabulary` / `saveVocabulary` read and write any of them;
@@ -5186,6 +5199,19 @@ behind `ui/Info`. Colours are the tokens in `globals.css`, never a Tailwind pale
   tag of its name and is cleared on the next save of that line. A study started from an
   opening is filed under the studies' vocabulary by name (`ensureTagsNamed`) — opening, its
   colour and the line's own tags — adding any missing word to an Openings group.
+
+- **A player's games are theirs, and are never in your games.** They live under the player,
+  `players/{id}/games/{n}`, so nothing counting your results can see them. They are packed as
+  JSON strings, several hundred games a document, because a document a game would be 500
+  reads every time a player is opened. Clocks are dropped. `savePlayerGames` is the only
+  writer, and `playerBody` never writes `reach` or `games`, so editing a name cannot lose them.
+
+- **Your games together are matched, and linked by hand only where that fails.** An online
+  game matches by account and an imported one by name or another spelling, so nothing has to
+  be linked when you next sync. The picker is for a game whose PGN names them some other way.
+
+- **Every score on the players pages is for your side of the board.** *Playing against* turns
+  their games round; *Playing as* leaves them. `otherSide` is the one place that happens.
 
 ## Checking the app on a throwaway account
 **Signed-in checks run in Brave, through Claude in Chrome.** The desktop app's own

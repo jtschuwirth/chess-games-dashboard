@@ -75,6 +75,7 @@ export async function fetchGames(
   stored: SyncReach | undefined,
   games: GameRecord[],
   fetchSpan = FETCH[source],
+  max = MAX_GAMES,
 ): Promise<SyncResult> {
   const player = parseUsername(username)
   const now = Date.now()
@@ -94,7 +95,7 @@ export async function fetchGames(
 
   const result: SyncResult = { games: [], reach: {}, warnings: [], more: false }
   for (const { span, classes, first } of steps.values()) {
-    const room = MAX_GAMES - result.games.length
+    const room = max - result.games.length
     if (room <= 0) {
       result.more = true
       break

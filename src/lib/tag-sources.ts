@@ -3,6 +3,7 @@ import {
   getGuides,
   getOpenings,
   getPatterns,
+  getPlayers,
   getStudies,
   type LiveReadOptions,
   removeTagsEverywhere,
@@ -132,5 +133,11 @@ export const TAG_SOURCES: Record<TagKind, TagSource<any>> = {
     'openings',
     'What groups your saved lines: lines reaching the same idea from different places share a tag, and the dashboard can narrow to every line carrying it.',
     (userId, options) => getOpenings(userId, options),
+  ),
+  players: tagged(
+    'players',
+    'What groups the players you keep: the tournaments they go to, a club, a country.',
+    (userId, options) => getPlayers(userId, options),
+    tag => `/players?tag=${encodeURIComponent(tag)}`,
   ),
 }

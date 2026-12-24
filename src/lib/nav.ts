@@ -35,6 +35,7 @@ export const NAV_SECTIONS: NavSection[] = [
   { href: '/openings', title: 'Openings', group: 'Library', icon: 'book' },
   { href: '/studies', title: 'Studies', group: 'Library', icon: 'study' },
   { href: '/models', title: 'Model games', group: 'Library', icon: 'crown' },
+  { href: '/players', title: 'Players', group: 'Library', icon: 'people' },
   { href: '/daily', title: 'Daily games', group: 'Library', icon: 'clock' },
   { href: '/settings', title: 'Settings', group: 'Account', icon: 'sliders' },
 ]

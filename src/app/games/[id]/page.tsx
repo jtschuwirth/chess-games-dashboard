@@ -12,6 +12,7 @@ import MoveList from '@/components/MoveList'
 import OpeningRoute from '@/components/OpeningRoute'
 import PageShell, { LoadError, errorText } from '@/components/PageShell'
 import PlayFromHere from '@/components/PlayFromHere'
+import PlayerTags from '@/components/PlayerTags'
 import ReviewEditor from '@/components/ReviewEditor'
 import Panel from '@/components/Section'
 import UploadDetails from '@/components/UploadDetails'
@@ -559,6 +560,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
         tags={
           <>
             {hasReview(game) && <Tag tone="you">Reviewed</Tag>}
+            <PlayerTags userId={userId} game={game} from={`/games/${game.id}${search}`} />
             {analysed && isStale(game) && (
               <Tag tone="warn" title={`Analysed at depth ${analysed.depth}`}>
                 Old analysis
