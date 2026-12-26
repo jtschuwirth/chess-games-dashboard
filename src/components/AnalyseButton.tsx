@@ -29,7 +29,7 @@ export function useAnalysisQueue(): QueueState {
 /** Where this game stands with the queue, which is what the control has to say. */
 export type QueuePlace =
   | { kind: 'idle' }
-  | { kind: 'running'; done: number; total: number; elapsedMs: number }
+  | { kind: 'running'; reading: boolean; done: number; total: number; elapsedMs: number }
   /** How many games will be analysed before this one. */
   | { kind: 'waiting'; ahead: number }
 
@@ -37,6 +37,7 @@ export function placeOf(queue: QueueState, gameId: string): QueuePlace {
   if (queue.active?.gameId === gameId) {
     return {
       kind: 'running',
+      reading: queue.active.reading,
       done: queue.active.done,
       total: queue.active.total,
       elapsedMs: queue.active.elapsedMs,
@@ -50,7 +51,7 @@ export function placeOf(queue: QueueState, gameId: string): QueuePlace {
 }
 
 /**
- * Run the first pass over this game from wherever it is listed.
+ * Analyse this game, both passes, from wherever it is listed.
  *
  * The analysis used to be reachable only from a game's own page, one game at a time,
  * which is right for a game you are about to read and wrong for the twenty you just
@@ -80,10 +81,11 @@ export default function AnalyseButton({
         kind="default"
         onClick={() => stop(game.id)}
         title="Stop analysing this game. The rest of the queue carries on"
-        aria-label={`Being analysed now: ${place.done} of ${place.total} positions. Press to stop.`}
+        aria-label={`Being analysed now: ${place.done} of ${place.total} ${place.reading ? 'mistakes read' : 'positions'}. Press to stop.`}
         className={`text-engine! ${className}`}
       >
         <Spinner size="w-3 h-3" />
+        {place.reading ? 'Mistakes, ' : ''}
         {place.done} of {place.total}
       </Button>
     )

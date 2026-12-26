@@ -27,7 +27,8 @@ import {
   PATTERN_RETIRED_FIELDS,
   normalizePattern,
   patternBody,
-  withDrillGoal,
+  withExampleDrill,
+  type ExampleDrill,
 } from './pattern'
 import {
   normalizeSettings,
@@ -59,6 +60,7 @@ import {
   type RatingHistory,
 } from './rating-history'
 import type { DocumentData, Query, QuerySnapshot } from 'firebase/firestore'
+import { normalizeSavedFilters, type SavedFilter } from './saved-filters'
 import type {
   DailyGame,
   DrillStat,
@@ -83,7 +85,6 @@ import type {
   NewStudySectionTemplate,
   OpeningLine,
   PatternDrillStat,
-  DrillGoal,
   PatternRecord,
   ReviewedMistake,
   Source,
@@ -898,14 +899,14 @@ export async function setPatternDrillOff(userId: string, patternId: string, off:
 }
 
 /**
- * What one example of a pattern is drilled to, or every one. The examples are one array, so
+ * How one example of a pattern is drilled, or every one. The examples are one array, so
  * it is set on the list as it stands now rather than on the copy a page loaded.
  */
 export async function setExampleDrill(
   userId: string,
   patternId: string,
   which: number | 'all',
-  goal: DrillGoal | undefined,
+  changes: ExampleDrill,
 ): Promise<void> {
   const ref = doc(db, 'users', userId, PATTERNS, patternId)
   await runTransaction(db, async transaction => {
@@ -913,7 +914,7 @@ export async function setExampleDrill(
     if (!found.exists()) throw new Error('This pattern is gone.')
     const { examples } = normalizePattern({ ...found.data(), id: patternId } as PatternRecord)
     transaction.update(ref, {
-      examples: withDrillGoal(examples, which, goal),
+      examples: withExampleDrill(examples, which, changes),
       main: deleteField(),
       drill: deleteField(),
     })
@@ -1355,6 +1356,15 @@ export async function saveVocabulary(
   )
   await setDoc(doc(db, 'users', userId), { [TAG_KINDS[kind].field]: next }, { merge: true })
   return next
+}
+
+/** The filters you named. Read from the server, since the list is written back whole. */
+export async function getSavedFilters(userId: string): Promise<SavedFilter[]> {
+  return normalizeSavedFilters((await getProfileDoc(userId, { fresh: true }))?.savedFilters)
+}
+
+export async function saveSavedFilters(userId: string, savedFilters: SavedFilter[]): Promise<void> {
+  await setDoc(doc(db, 'users', userId), { savedFilters }, { merge: true })
 }
 
 /**

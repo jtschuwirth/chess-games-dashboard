@@ -1,5 +1,6 @@
 /**
- * One first pass at a time, with the rest of them waiting their turn.
+ * One game at a time, both passes, with the rest of them waiting their turn: what every move
+ * was worth, then what kind of mistake each marked move was, before the next game starts.
  *
  * Analysing a game from the dashboard means pointing at games from a list, and a list
  * invites pointing at several — so the second click cannot start a second run. There is
@@ -25,16 +26,21 @@ import {
   ENGINE_DEPTH,
   analyzeGame,
   buildAnnotatedPgn,
+  isStale,
   type GameAnalysis,
 } from './analysis'
 import { terminateEngine } from './engine'
-import { saveAnalysis } from './firestore'
-import type { GameRecord } from '@/types/chess'
+import { saveAnalysis, saveVerdicts } from './firestore'
+import { isFault } from './review'
+import { judgeGame, pendingPlies } from './verdict'
+import type { GameRecord, MoveVerdict } from '@/types/chess'
 
 /** The game being analysed now, and how far in it is. */
 export interface ActiveRun {
   gameId: string
-  /** Positions evaluated so far: two per move of yours, as on the game's own page. */
+  /** On the second pass, reading what kind of mistake each marked move was. */
+  reading: boolean
+  /** Positions evaluated so far, or marked moves read. */
   done: number
   total: number
   /** Measured here rather than in a render, where reading the clock is not allowed. */
@@ -49,11 +55,17 @@ export interface QueueState {
   failed: Record<string, string>
 }
 
-/** What a finished run produced. */
+/** What a pass produced, to be laid over the game as it stands now. */
 export interface Analysed {
   gameId: string
-  analysis: GameAnalysis
-  annotatedPgn: string
+  changes: { analysis?: GameAnalysis; annotatedPgn?: string; verdicts?: Record<string, MoveVerdict> }
+}
+
+/** A game with what a pass produced laid over it; its other readings stay. */
+export function withAnalysed(game: GameRecord, { gameId, changes }: Analysed): GameRecord {
+  if (game.id !== gameId) return game
+  const verdicts = changes.verdicts && { ...game.verdicts, ...changes.verdicts }
+  return { ...game, ...changes, ...(verdicts && { verdicts }) }
 }
 
 const EMPTY: QueueState = { active: null, waiting: [], failed: {} }
@@ -81,8 +93,8 @@ interface Job {
 
 const jobs: Job[] = []
 let draining = false
-/** Set by `stop` to abandon the run in progress; read between positions. */
-let abandoned = false
+/** `stop` sets it on the run in progress, which reads it between positions. */
+let run = { stopped: false }
 
 function publish(next: QueueState): void {
   state = next
@@ -98,7 +110,7 @@ export function queueSnapshot(): QueueState {
   return state
 }
 
-/** Whether the engine is busy with a first pass, which nothing else should interrupt. */
+/** Whether the engine is busy with a game, which nothing else should interrupt. */
 export function queueBusy(): boolean {
   return state.active !== null
 }
@@ -117,7 +129,7 @@ function queued(gameId: string): boolean {
  * Adds a game to the queue, and starts the queue if it is not already going.
  *
  * Enqueuing a game that is already in there does nothing, so a double click is one run
- * rather than two of the same game.
+ * rather than two of the same game. A game that only lacks its second pass gets only that.
  */
 export function enqueue(userId: string, game: GameRecord): void {
   if (queued(game.id)) return
@@ -146,7 +158,7 @@ export function enqueue(userId: string, game: GameRecord): void {
  */
 export function stop(gameId: string): void {
   if (state.active?.gameId === gameId) {
-    abandoned = true
+    run.stopped = true
     publish({ ...state, active: null })
     return
   }
@@ -161,7 +173,7 @@ export function stop(gameId: string): void {
 /** Clears the queue and abandons the run in progress. */
 export function stopAll(): void {
   jobs.length = 0
-  abandoned = true
+  run.stopped = true
   publish({ ...state, active: null, waiting: [] })
 }
 
@@ -171,47 +183,56 @@ async function drain(): Promise<void> {
 
   while (jobs.length > 0) {
     const job = jobs.shift() as Job
-    abandoned = false
-
-    const startedAt = Date.now()
-    let done = 0
+    const current = { stopped: false }
+    run = current
+    const gameId = job.game.id
 
     /*
-      Silent once the run has been abandoned: the position already in flight still
+      Silent once the run has been stopped: the position already in flight still
       reports back when it lands, which would put a game the user has just stopped
       back on screen.
     */
-    const progress = () => {
-      if (abandoned) return
-      publish({
-        ...state,
-        active: {
-          gameId: job.game.id,
-          done,
-          total: job.game.moves.length,
-          elapsedMs: Date.now() - startedAt,
-        },
-        waiting: jobs.map(waiting => waiting.game.id),
-      })
+    const follow = (reading: boolean, total: number) => {
+      const startedAt = Date.now()
+      const progress = (done: number) => {
+        if (current.stopped) return
+        publish({
+          ...state,
+          active: { gameId, reading, done, total, elapsedMs: Date.now() - startedAt },
+          waiting: jobs.map(waiting => waiting.game.id),
+        })
+      }
+      progress(0)
+      return progress
+    }
+    const tell = (changes: Analysed['changes']) => {
+      for (const watcher of watchers) watcher({ gameId, changes })
     }
 
-    progress()
-
     try {
-      const analysis = await analyzeGame(job.game, {
-        depth: ENGINE_DEPTH,
-        onPosition: () => {
-          done++
-          progress()
-        },
-        shouldStop: () => abandoned,
-      })
+      let game = job.game
+      const again = game.analysis !== undefined && (isStale(game) || pendingPlies(game).length === 0)
 
-      const annotatedPgn = buildAnnotatedPgn(job.game, analysis)
-      await saveAnalysis(job.userId, job.game.id, analysis, annotatedPgn)
+      if (!game.analysis || again) {
+        const progress = follow(false, game.moves.length)
+        let done = 0
+        const analysis = await analyzeGame(game, {
+          depth: ENGINE_DEPTH,
+          onPosition: () => progress(++done),
+          shouldStop: () => current.stopped,
+        })
+        const annotatedPgn = buildAnnotatedPgn(game, analysis)
+        // kept before the second pass, so stopping or failing there loses none of it
+        await saveAnalysis(job.userId, gameId, analysis, annotatedPgn)
+        game = { ...game, analysis, annotatedPgn }
+        tell({ analysis, annotatedPgn })
+      }
 
-      for (const watcher of watchers) {
-        watcher({ gameId: job.game.id, analysis, annotatedPgn })
+      const progress = follow(true, again ? game.analysis!.moves.filter(move => isFault(move.tag)).length : pendingPlies(game).length)
+      const verdicts = await judgeGame(game, { force: again, signal: current, onProgress: progress })
+      if (Object.keys(verdicts).length > 0) {
+        await saveVerdicts(job.userId, gameId, verdicts)
+        tell({ verdicts })
       }
     } catch (caught) {
       /*
@@ -220,17 +241,17 @@ async function drain(): Promise<void> {
         failure and leaves nothing behind; anything else is recorded against that game,
         so the row can say what happened and offer to try again.
 
-        `abandoned` is checked as well as the exception type, because stopping is not
-        the only way a run ends early: a second pass elsewhere calling
+        `stopped` is checked as well as the exception type, because stopping is not
+        the only way a run ends early: another screen calling
         `terminateEngine` rejects the position in flight with a plain error, and a game
         the user stopped themselves should not then be labelled as having failed.
       */
-      if (!(caught instanceof AnalysisStopped) && !abandoned) {
+      if (!(caught instanceof AnalysisStopped) && !current.stopped) {
         publish({
           ...state,
           failed: {
             ...state.failed,
-            [job.game.id]:
+            [gameId]:
               caught instanceof Error ? caught.message : 'That analysis failed.',
           },
         })

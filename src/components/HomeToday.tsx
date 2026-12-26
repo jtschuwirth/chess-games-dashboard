@@ -138,7 +138,7 @@ function PatternsCard({ patterns, now }: { patterns: PatternRecord[]; now: numbe
             {names.length > 1 && ` and ${plural(names.length - 1, 'other')}`}
           </div>
         </div>
-        <Button kind="default" href="/patterns/internalise">
+        <Button kind="default" href="/learn?drill=internalise">
           Internalise
         </Button>
       </div>

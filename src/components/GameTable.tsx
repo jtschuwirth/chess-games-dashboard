@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import AnalyseButton from '@/components/AnalyseButton'
+import AnalyseButton, { placeOf, useAnalysisQueue } from '@/components/AnalyseButton'
 import Button from '@/components/Button'
 import ColorDot from '@/components/ColorDot'
 import OpeningRoute from '@/components/OpeningRoute'
@@ -53,6 +53,7 @@ export function MarkCount({ mark, count }: { mark: '??' | '?'; count: number }) 
 
 /** Where a game stands: waiting for the engine, waiting for you, or done. */
 export function ReviewCell({ userId, game, href }: { userId: string; game: GameRecord; href: string }) {
+  const place = placeOf(useAnalysisQueue(), game.id)
   if (hasReview(game)) {
     const tags = trainableMistakes(game.review).flatMap(mistake => mistake.tags.map(id => tagName(id)))
     return (
@@ -61,7 +62,7 @@ export function ReviewCell({ userId, game, href }: { userId: string; game: GameR
       </Tag>
     )
   }
-  if (!game.analysis) return <AnalyseButton userId={userId} game={game} />
+  if (!game.analysis || place.kind !== 'idle') return <AnalyseButton userId={userId} game={game} />
   if (isStale(game)) {
     return (
       <Tag tone="warn" title={`Analysed at depth ${game.analysis.depth} by an older build, so it is left out of the figures`}>

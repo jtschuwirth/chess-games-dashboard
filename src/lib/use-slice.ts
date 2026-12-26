@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { errorText } from '@/components/PageShell'
-import { onAnalysed } from '@/lib/analysis-queue'
+import { onAnalysed, withAnalysed } from '@/lib/analysis-queue'
 import { timeControlsIn } from '@/lib/clocks'
 import {
   ALL_OPENINGS,
@@ -26,9 +26,13 @@ import type { GameRecord, OpeningLine } from '@/types/chess'
  * The slice of your games a page is about: the filters, kept in the address, and the games
  * they leave. The dashboard, the games list and the mistakes page read the same query
  * string through this, so a link between them carries the slice.
+ *
+ * `address` is for a page that changes its own part without a navigation, where the router
+ * has not caught up with the address yet.
  */
-export function useSlice(userId: string, extra: Record<string, string> = {}) {
-  const searchParams = useSearchParams()
+export function useSlice(userId: string, extra: Record<string, string> = {}, address?: URLSearchParams) {
+  const router = useSearchParams()
+  const searchParams = address ?? router
   const [filters, setFilters] = useState<Filters>(() => readFilters(searchParams))
   const [from] = useState(() => readFrom(searchParams.get('from')))
   const [games, setGames] = useState<GameRecord[] | null>(null)
@@ -60,12 +64,7 @@ export function useSlice(userId: string, extra: Record<string, string> = {}) {
   // a game the queue finishes lands in the list without a reload
   useEffect(
     () =>
-      onAnalysed(({ gameId, analysis, annotatedPgn }) =>
-        setGames(
-          previous =>
-            previous?.map(game => (game.id === gameId ? { ...game, analysis, annotatedPgn } : game)) ?? null,
-        ),
-      ),
+      onAnalysed(result => setGames(previous => previous?.map(game => withAnalysed(game, result)) ?? null)),
     [],
   )
 

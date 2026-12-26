@@ -242,8 +242,7 @@ src/
 │   ├── models/[id]/page.tsx    # One model game: the board and the commentary
 │   ├── models/[id]/drill/page.tsx # Guess the next move, from the marked start
 │   ├── patterns/page.tsx       # Thematic patterns: list + create
-│   ├── patterns/internalise/page.tsx # Does the pattern still work here?
-│   ├── patterns/drill/page.tsx # Play its examples out against Stockfish
+│   ├── patterns/internalise, patterns/drill # Redirect to learn
 │   ├── tags/page.tsx           # Redirects to settings
 │   ├── guides/page.tsx         # Exercise guides: list + create
 │   ├── guides/[id]/page.tsx    # One sheet: the positions, solved on a board
@@ -256,7 +255,7 @@ src/
 │   ├── daily/page.tsx          # Daily games: the list, and the move loop written out
 │   ├── daily/[id]/page.tsx     # One game: the board, and the loop asked move by move
 │   ├── daily/steps/page.tsx    # The loop: the steps it is made of, as documents
-│   ├── learn/page.tsx          # Drill over the reviewed positions
+│   ├── learn/page.tsx          # Practice: mistakes, pattern drills, exercises, stats
 │   └── api/
 │       └── export/route.ts     # read-only JSON export, for ADMIN_IDS only
 ├── components/                 # One file per component, named for what it draws
@@ -286,7 +285,7 @@ src/
 │   ├── engine-protocol.ts      # what an evaluation is, shared by both engines
 │   ├── server-engine.ts        # the same engine under Node, for the skill's precompute
 │   ├── analysis.ts             # move classification and the annotated PGN
-│   ├── analysis-queue.ts       # one first pass at a time, wherever it was started from
+│   ├── analysis-queue.ts       # one game at a time, both passes, wherever it was started from
 │   ├── bands.ts                # standings, falls, severities — the bottom of the analysis
 │   ├── shape.ts                # the shape of a whole game, read off its eval graph
 │   ├── settings.ts             # the thresholds the analysis is a judgement about
@@ -317,6 +316,9 @@ src/
 │   ├── maia.ts                 # Maia-3, the human-like bot, in a worker of its own
 │   ├── practice.ts             # a game against Maia from a position: clocks, endings, tries
 │   ├── pattern-play.ts         # a pattern's examples as positions to win or hold
+│   ├── training.ts             # the parts of Practice, and the old drill addresses
+│   ├── practice-stats.ts       # what your answers in Practice add up to
+│   ├── saved-filters.ts        # sets of filters you named, kept as query strings
 │   ├── internalise.ts          # the boundary drill: cards off 3a/3b, and when they come back
 │   ├── mistakes.ts             # marked moves as rows: the square, the piece, the heatmap
 │   ├── endgame.ts              # which ending a position is, by what each side has left
@@ -386,13 +388,13 @@ app does; the old notes are kept until each one is upheld or removed.
     Each pattern is listed once, under the first of its tags in the vocabulary's order
     (`sectionsByTag`), so arranging the tags arranges the list. Filter counts are drawn.
     Replaces the one column of rows in *The overview is a finder, not a wall of cards*.
-20. **The boundary drill is Internalise**, at `/patterns/internalise` (`lib/internalise.ts`):
+20. **The boundary drill is Internalise**, in Practice (`lib/internalise.ts`):
     where the notes below say *pattern drill* or `/patterns/drill`, they mean it. It picks its
     questions first, as Practice does: tags (any of), your record, and due now or all, kept in
     the address. A right answer before a card is due leaves its date alone. `drillOff` leaves a
     pattern out (absent means asked), and its own page still asks it. `?pattern=` skips the
     set-up.
-21. **Drill patterns, at `/patterns/drill`, is playing them out against Stockfish.** `drill` on
+21. **Drill patterns, in Practice, is playing them out against an engine.** `drill` on
     an **example** is `win` or `draw`, absent means not drilled, since one idea can be won in one
     position and drawn in the next (`lib/pattern-play.ts`). A new example copies the last one's.
     It was one goal for the whole pattern, which `normalizePattern` still hands to its examples. It is `PracticeBoard` with a `drill`, and it ends itself: a win when
@@ -402,6 +404,28 @@ app does; the old notes are kept until each one is upheld or removed.
     board on the example. The record is read off `practice`: a first try carries `goal`, one
     played again does not and is not counted. The list sets every
     example at once and the pattern's page one at a time, both through `setExampleDrill`.
+
+22. **One press analyses a game all the way.** The queue runs both passes on a game before the
+    next one (`drain` in `lib/analysis-queue.ts`): the first is saved before the second starts,
+    so stopping there loses none of it. A game with only the first gets only the second, which
+    is what *Finish analysing* is. There is no button for the second pass alone. Replaces *The
+    second pass gets a slice-wide run*.
+23. **An example names its opponent**, `drillBot` on the line: absent is Stockfish, `maia` is Maia
+    at `MAIA_MAX`. Set under the example's board, copied to a new example with its goal, and
+    fetched only by the first card that needs her (`lazyMaia`).
+24. **Practice is where everything is trained.** `/learn` holds five parts under `drill`
+    (`lib/training.ts`): my mistakes, Drill patterns, Internalise, exercises and stats.
+    `/patterns` only sets patterns up, and its two old drill addresses redirect. A pattern's
+    tag is `ptag` in the address, since `tag` is the games' own filter. The page changes part
+    without a navigation, so each part is handed the address it opens on.
+25. **Saved filters are yours.** `savedFilters` on the user document: an id, a name and the query
+    string the pages already write (`lib/saved-filters.ts`), so a new filter needs nothing
+    there. On Practice for every part, and on Mistakes for the ones about your games, which
+    leaves a saved practice record alone. Replaces *There are no saved slices*.
+26. **Stats are read off the records**, nothing is stored for them (`lib/practice-stats.ts`): by
+    kind, tag, pattern, and the moves filter's own rows, each row a drill of itself. They are
+    ranked by a rate that starts from one right and one wrong, so one miss in one does not
+    lead. A record holds totals and its last date, so there is no trend over time to draw.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red

@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import DrillGoalRow from '@/components/DrillGoalRow'
+import { ExampleDrillRows } from '@/components/DrillGoalRow'
 import LineEditor from '@/components/LineEditor'
 import { buildOpeningTree, openingLabel, type OpeningNode } from '@/lib/opening'
 import {
@@ -13,7 +13,7 @@ import {
   fenIsValid,
   newPoint,
   lineHasContent,
-  withDrillGoal,
+  withExampleDrill,
 } from '@/lib/pattern'
 import type { StudyTag } from '@/lib/study-tags'
 import type {
@@ -51,10 +51,10 @@ function rowsWithTrail(
   ])
 }
 
-/** A new example is drilled to what the one before it is, until you say otherwise. */
+/** A new example is drilled the way the one before it is, until you say otherwise. */
 function likeLast(examples: PatternLine[], line: PatternLine): PatternLine {
-  const drill = examples.at(-1)?.drill
-  return drill ? { ...line, drill } : line
+  const { drill, drillBot } = examples.at(-1) ?? {}
+  return { ...line, ...(drill && { drill }), ...(drillBot && { drillBot }) }
 }
 
 /** Past this many, scanning the list beats scrolling it. */
@@ -372,15 +372,11 @@ export default function PatternForm({
         <Panel
           key={index}
           title={`Example ${index + 1}`}
-          actions={
-            <DrillGoalRow
-              inline
-              label="Drill"
-              value={example.drill}
-              onChange={drill => setExamples(prev => withDrillGoal(prev, index, drill))}
-            />
-          }
         >
+          <ExampleDrillRows
+            line={example}
+            onChange={changes => setExamples(prev => withExampleDrill(prev, index, changes))}
+          />
           <LineEditor
             line={example}
             titlePlaceholder={`Example ${index + 1}`}

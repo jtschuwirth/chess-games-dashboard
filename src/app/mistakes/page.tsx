@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
+import { useAnalysisQueue } from '@/components/AnalyseButton'
 import Button from '@/components/Button'
 import Chip from '@/components/Chip'
 import FilterBar from '@/components/FilterBar'
@@ -11,13 +12,17 @@ import MistakeHeatmap from '@/components/MistakeHeatmap'
 import MoveFilterRows, { moveFilterPills } from '@/components/MoveFilterRows'
 import PageShell, { LoadError } from '@/components/PageShell'
 import PieceSprites, { PieceIcon } from '@/components/PieceSprites'
+import QueueNotice from '@/components/QueueNotice'
 import ReviewPanel from '@/components/ReviewPanel'
+import SavedFilters from '@/components/SavedFilters'
 import Panel from '@/components/Section'
 import { Meter, Stat, StatRow } from '@/components/ui/Figures'
 import PageHeader from '@/components/ui/PageHeader'
 import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
 import Tabs from '@/components/ui/Tabs'
+import { enqueue } from '@/lib/analysis-queue'
 import { formatDuration } from '@/lib/clocks'
+import { readFilters } from '@/lib/dashboard-filters'
 import { formatDate } from '@/lib/days'
 import { getPatterns, getTagGroups } from '@/lib/firestore'
 import {
@@ -41,7 +46,6 @@ import { withFrom } from '@/lib/nav'
 import { patternTags } from '@/lib/pattern'
 import { formatEval, markColor } from '@/lib/review'
 import type { TagGroup } from '@/lib/tags'
-import { useSecondPass } from '@/lib/use-second-pass'
 import { useSlice } from '@/lib/use-slice'
 import {
   BREADTHS,
@@ -53,9 +57,11 @@ import {
   breadthOf,
   imbalanceAt,
   materialLabel,
+  pendingPlies,
   standingOf,
   verdictHint,
   verdictRecipe,
+  verdictTally,
 } from '@/lib/verdict'
 import type { GameRecord, PatternRecord, VerdictKind } from '@/types/chess'
 
@@ -224,9 +230,10 @@ function MistakesBody({ userId }: { userId: string }) {
       .catch(() => {})
   }, [userId])
 
-  const pass = useSecondPass(userId, scoped, judged =>
-    setGames(previous => (previous ?? []).map(game => (game.id === judged.id ? judged : game))),
-  )
+  /** Games analysed before the second pass came with the first, or stopped half way. */
+  const unread = useMemo(() => verdictTally(scoped).pending, [scoped])
+  const toRead = useMemo(() => unread.reduce((count, game) => count + pendingPlies(game).length, 0), [unread])
+  const busy = useAnalysisQueue().active !== null
 
   const all = useMemo(() => mistakeRows(scoped), [scoped])
   const rows = useMemo(() => all.filter(row => matchesMistake(row, filter)), [all, filter])
@@ -282,6 +289,16 @@ function MistakesBody({ userId }: { userId: string }) {
         <Skeleton rows={8} />
       ) : (
         <>
+          <SavedFilters
+            userId={userId}
+            gamesOnly
+            current={slice.query}
+            onApply={query => {
+              const params = new URLSearchParams(query ?? '')
+              bar.setFilters(readFilters(params))
+              setFilter(readMoveFilter(params))
+            }}
+          />
           <FilterBar
             {...bar}
             moves={{
@@ -344,38 +361,24 @@ function MistakesBody({ userId }: { userId: string }) {
                 <Stat value={rows.filter(row => row.stood === 'winning').length} label="played from a winning position" />
               </StatRow>
 
-              {pass.error && <Notice tone="bad">{pass.error}</Notice>}
-              {pass.running ? (
+              <QueueNotice />
+              {!busy && unread.length > 0 && (
                 <Notice
-                  tone="info"
                   action={
-                    <Button kind="default" size="sm" onClick={pass.stop}>
-                      Stop
+                    <Button
+                      kind="default"
+                      size="sm"
+                      onClick={() => {
+                        for (const game of unread) enqueue(userId, game)
+                      }}
+                    >
+                      Finish analysing
                     </Button>
                   }
                 >
-                  Reading move {Math.min(pass.running.done + 1, pass.running.total)} of {pass.running.total}. What has
-                  been read is saved.
+                  {toRead} marked {toRead === 1 ? 'move has' : 'moves have'} no kind yet, in {unread.length}{' '}
+                  {unread.length === 1 ? 'game' : 'games'}. That takes about {Math.max(1, Math.round((toRead * 6) / 60))} min.
                 </Notice>
-              ) : (
-                pass.toRead > 0 && (
-                  <Notice
-                    action={
-                      <Button
-                        kind="default"
-                        size="sm"
-                        disabled={pass.blocked}
-                        title={pass.blocked ? 'The engine is analysing games' : undefined}
-                        onClick={pass.readAll}
-                      >
-                        Read {pass.toRead} more
-                      </Button>
-                    }
-                  >
-                    {pass.toRead} marked {pass.toRead === 1 ? 'move has' : 'moves have'} no kind yet. Reading them takes
-                    about {Math.max(1, Math.round((pass.toRead * 6) / 60))} min.
-                  </Notice>
-                )
               )}
 
               <div className="grid gap-4 nav:grid-cols-[380px_minmax(0,1fr)]">

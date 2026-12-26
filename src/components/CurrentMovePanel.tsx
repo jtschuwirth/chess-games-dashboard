@@ -7,17 +7,15 @@ import { Spinner } from '@/components/PageShell'
 import Panel from '@/components/Section'
 import Tag from '@/components/ui/Tag'
 import { ENGINE_DEPTH, giftsFrom, opponentMoves } from '@/lib/analysis'
-import { enqueue, queueBusy, stop } from '@/lib/analysis-queue'
+import { enqueue, stop } from '@/lib/analysis-queue'
 import { plyLabel } from '@/lib/board'
 import { formatDuration } from '@/lib/clocks'
-import { terminateEngine } from '@/lib/engine'
-import { dismissVerdict, saveVerdicts } from '@/lib/firestore'
+import { dismissVerdict } from '@/lib/firestore'
 import { formatEval, isFault, markColor } from '@/lib/review'
 import {
   STANDING_LABEL,
   VERDICT_LABEL,
   imbalanceAt,
-  judgeGame,
   materialLabel,
   pendingPlies,
   standingOf,
@@ -59,7 +57,6 @@ export default function CurrentMovePanel({
   playFromHere: React.ReactNode
 }) {
   const [error, setError] = useState<string | null>(null)
-  const [judging, setJudging] = useState<{ done: number; total: number } | null>(null)
   const [copied, setCopied] = useState(false)
   const queue = useAnalysisQueue()
   const place = placeOf(queue, game.id)
@@ -72,29 +69,8 @@ export default function CurrentMovePanel({
   const verdict = verdictsOf(game)[String(ply)]
   const dismissed = verdict?.dismissed === true
   const gifts = giftsFrom(game)
-  const marked = (analysed?.moves ?? []).filter(entry => isFault(entry.tag))
   const pending = pendingPlies(game)
   const fault = move && isFault(move.tag) ? move : null
-
-  /** The second pass: one search per marked move, for what kind of mistake it was. */
-  async function judge(force: boolean) {
-    setError(null)
-    setJudging({ done: 0, total: force ? marked.length : pending.length })
-    try {
-      const judged = await judgeGame(game, {
-        force,
-        onProgress: (done, total) => setJudging({ done, total }),
-      })
-      await saveVerdicts(userId, game.id, judged)
-      onDone({ ...game, verdicts: { ...verdictsOf(game), ...judged } })
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'The marked moves could not be read.')
-    } finally {
-      // the queue owns the worker while it runs: ending it would fail the game it is on
-      if (!queueBusy()) terminateEngine()
-      setJudging(null)
-    }
-  }
 
   async function setDismissed(next: boolean) {
     if (!verdict) return
@@ -108,7 +84,6 @@ export default function CurrentMovePanel({
   }
 
   const failed = error ?? queue.failed[game.id]
-  const busy = judging !== null || queue.active !== null
   const old = analysed && analysed.depth < ENGINE_DEPTH
   const left =
     place.kind === 'running' && place.done > 0 ? ((place.total - place.done) * place.elapsedMs) / place.done : 0
@@ -152,7 +127,7 @@ export default function CurrentMovePanel({
                 </>
               )}
               {fault && dismissed && 'You marked the reading of this move as wrong. '}
-              {fault && !verdict && 'The engine has not read what kind of mistake this was. '}
+              {fault && !verdict && 'The engine has not read what kind of mistake this was yet. '}
               {gifts.some(gift => gift.ply === ply) && 'This handed you a won position. '}
               {took && <span className="text-ink">{took}</span>}
               {!fault && !took && !reading && 'Nothing has been measured for this move.'}
@@ -203,32 +178,15 @@ export default function CurrentMovePanel({
         {place.kind === 'running' && (
           <p role="status" className="flex items-center gap-2">
             <Spinner size="w-3 h-3" />
-            {place.done} of {place.total} positions
+            {place.done} of {place.total} {place.reading ? 'mistakes read' : 'positions'}
             {left > 0 && `, about ${formatDuration(left / 1000)} left`}
           </p>
         )}
         <div className="flex items-center gap-1 flex-wrap -ml-2.5">
-          {marked.length > 0 && pending.length > 0 && (
-            <Button
-              kind="default"
-              size="sm"
-              className="ml-2.5 mr-1"
-              disabled={busy}
-              title={queue.active !== null ? 'The engine is analysing games' : 'Says what kind of mistake each was'}
-              onClick={() => judge(false)}
-            >
-              {judging ? `Reading ${judging.done} of ${judging.total}` : `Read ${pending.length} marked ${pending.length === 1 ? 'move' : 'moves'}`}
-            </Button>
-          )}
-          {marked.length > 0 && pending.length === 0 && (
-            <Button kind="quiet" size="sm" disabled={busy} onClick={() => judge(true)}>
-              {judging ? `Reading ${judging.done} of ${judging.total}` : 'Read the marked moves again'}
-            </Button>
-          )}
           <Button
-            kind={analysed ? 'quiet' : 'default'}
+            kind={analysed && pending.length === 0 ? 'quiet' : 'default'}
             size="sm"
-            className={analysed ? '' : 'ml-2.5'}
+            className={analysed && pending.length === 0 ? '' : 'ml-2.5'}
             title={place.kind === 'idle' ? `At depth ${ENGINE_DEPTH}` : 'Nothing is written until a game is finished'}
             onClick={() => (place.kind === 'idle' ? enqueue(userId, game) : stop(game.id))}
           >
@@ -236,9 +194,11 @@ export default function CurrentMovePanel({
               ? 'Stop analysing'
               : place.kind === 'waiting'
                 ? `Queued, ${place.ahead} ahead`
-                : analysed
-                  ? 'Analyse again'
-                  : 'Analyse this game'}
+                : !analysed
+                  ? 'Analyse this game'
+                  : pending.length > 0
+                    ? 'Finish analysing'
+                    : 'Analyse again'}
           </Button>
           {game.annotatedPgn && (
             <Button

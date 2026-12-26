@@ -11,7 +11,11 @@ import FilterRow from '@/components/FilterRow'
 import Modal from '@/components/Modal'
 import MoveFilterRows, { moveFilterPills } from '@/components/MoveFilterRows'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
+import PatternInternalise from '@/components/PatternInternalise'
+import PatternPlay from '@/components/PatternPlay'
 import PlayFromHere from '@/components/PlayFromHere'
+import PracticeHead, { type HeadProps, type TrainingProps } from '@/components/PracticeHead'
+import PracticeStats from '@/components/PracticeStats'
 import Panel from '@/components/Section'
 import TagFilterRows from '@/components/TagFilterRows'
 import { LINK } from '@/components/ui'
@@ -21,7 +25,7 @@ import RemovableTag from '@/components/ui/RemovableTag'
 import Segmented from '@/components/ui/Segmented'
 import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
 import { queueBusy } from '@/lib/analysis-queue'
-import type { Filters } from '@/lib/dashboard-filters'
+import { readFilters, type Filters } from '@/lib/dashboard-filters'
 import {
   DEFAULT_EXERCISE_FILTER,
   RECORD_HINT,
@@ -32,7 +36,6 @@ import {
   dealCard,
   drillProgress,
   inRecordState,
-  isDrillSource,
   matchesDrill,
   matchesRecord,
   readExerciseFilter,
@@ -54,11 +57,12 @@ import {
   type MoveFacts,
   type Tri,
 } from '@/lib/mistakes'
-import { withFrom } from '@/lib/nav'
+import { backTarget, readFrom, withFrom } from '@/lib/nav'
 import { patternTags } from '@/lib/pattern'
 import { withTry } from '@/lib/practice'
 import { scopeGames } from '@/lib/scope'
 import { tagName, type TagGroup } from '@/lib/tags'
+import { trainingOf, type Training } from '@/lib/training'
 import { useSlice } from '@/lib/use-slice'
 import type { DrillStat, ExerciseGuide, GameRecord, GameReview, PatternRecord } from '@/types/chess'
 
@@ -93,16 +97,11 @@ interface Deal {
 const newSeed = () => Math.floor(Math.random() * 0x7fffffff)
 
 /**
- * Practice is two screens. The first says which positions; nothing is dealt until you
- * press Start practising. The second is one position at a time, with the answer withheld.
+ * Positions out of your games, or off your coach's sheets, in two screens. The first says
+ * which; nothing is dealt until you press Start practising. The second is one position at a
+ * time, with the answer withheld.
  */
-function LearnBody({ userId }: { userId: string }) {
-  const searchParams = useSearchParams()
-  const [address] = useState(() => new URLSearchParams(searchParams.toString()))
-  const [source, setSource] = useState<DrillSource>(() => {
-    const raw = address.get('drill')
-    return raw && isDrillSource(raw) ? raw : 'games'
-  })
+function Positions({ userId, address, head, source }: TrainingProps & { source: DrillSource }) {
   /** The rows that narrow the positions rather than the games. */
   const [cardFilter, setCardFilter] = useState<MistakeFilter>(() => readMoveFilter(address))
   const [exerciseFilter, setExerciseFilter] = useState<ExerciseFilter>(() => readExerciseFilter(address))
@@ -117,7 +116,7 @@ function LearnBody({ userId }: { userId: string }) {
     }),
     [source, cardFilter, exerciseFilter, recordFilter],
   )
-  const slice = useSlice(userId, extra)
+  const slice = useSlice(userId, extra, address)
   const { games, setGames, scoped, tree, positionKeys, filters, bar, search, crumb } = slice
 
   const [guides, setGuides] = useState<ExerciseGuide[] | null>(null)
@@ -283,7 +282,7 @@ function LearnBody({ userId }: { userId: string }) {
   if (error || loading) {
     return (
       <>
-        <PageHeader title="Practice" />
+        {head()}
         {error ? (
           <LoadError
             message={error}
@@ -490,15 +489,6 @@ function LearnBody({ userId }: { userId: string }) {
     </FilterRow>
   )
 
-  const from: { value: DrillSource; label: string; what: string; count: number }[] = [
-    {
-      value: 'games',
-      label: 'My games',
-      what: 'Moves you wrote up, starred, or the engine marked',
-      count: ofGames.length,
-    },
-    { value: 'exercises', label: 'Exercises', what: 'Positions you solved on your sheets', count: ofExercises.length },
-  ]
   // the rows the short form does not draw, so nothing narrowing the deal is out of sight
   const hidden = moveFilterPills(cardFilter, setCardFilter).filter(
     pill => !/^(marks|stood|phases|tags):|^(reviewed|starred)$/.test(pill.key),
@@ -506,39 +496,17 @@ function LearnBody({ userId }: { userId: string }) {
 
   return (
     <>
-      <PageHeader
-        title="Practice"
-        crumb={crumb}
-        sub="Pick what to practise. Positions you keep getting right come up less often."
-      />
+      {head({
+        // the games' filters stay in the address, and say nothing about a sheet
+        query: source === 'games' ? slice.query : new URLSearchParams(extra).toString(),
+        apply: params => {
+          setRecordFilter(readRecordFilter(params))
+          if (source === 'exercises') return setExerciseFilter(readExerciseFilter(params))
+          setCardFilter(readMoveFilter(params))
+          bar.setFilters(readFilters(params))
+        },
+      })}
       <div className="grid gap-6 nav:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_380px] items-start">
-        <div className="flex flex-col gap-6 min-w-0">
-          <div className="flex flex-col gap-3">
-            <h2 className="text-md font-semibold text-ink">Where from</h2>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {from.map(option => {
-                const on = source === option.value
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setSource(option.value)}
-                    className={`text-left px-[18px] py-4 rounded-card border transition-colors ${
-                      on ? 'border-you bg-fill-you' : 'border-line bg-surface hover:border-line-strong'
-                    }`}
-                  >
-                    <span className="flex justify-between gap-3 font-semibold text-ink">
-                      {option.label}
-                      <span>{option.count}</span>
-                    </span>
-                    <span className="block mt-1 text-sm">{option.what}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
           <Panel
             flush
             title="Narrow them down"
@@ -614,7 +582,6 @@ function LearnBody({ userId }: { userId: string }) {
               </div>
             )}
           </Panel>
-        </div>
 
         <div className="max-nav:sticky max-nav:bottom-0 max-nav:z-20 max-nav:-mx-4 nav:sticky nav:top-6">
           <section className="bg-surface border border-line max-nav:border-x-0 max-nav:border-b-0 nav:rounded-card px-4 py-3 nav:p-5 flex nav:flex-col max-nav:items-center gap-4">
@@ -677,6 +644,63 @@ function LearnBody({ userId }: { userId: string }) {
       </Modal>
     </>
   )
+}
+
+/** Both kinds of position are one component, so going from one to the other keeps its filters. */
+const bodyOf = (part: Training) => (part === 'exercises' ? 'games' : part)
+
+/**
+ * Practice: everything you can train, on one page. What there is to train is written up
+ * elsewhere, in your reviews, your patterns and your sheets; here you pick from it.
+ */
+function LearnBody({ userId }: { userId: string }) {
+  const searchParams = useSearchParams()
+  /** The part being shown, and the address it was opened with. A new visit starts it afresh. */
+  const [at, setAt] = useState(() => {
+    const address = new URLSearchParams(searchParams.toString())
+    return { part: trainingOf(address), address, visit: 0 }
+  })
+  /** Where each part was left, so coming back to it finds its filters. */
+  const [left, setLeft] = useState<Partial<Record<Training, string>>>({})
+  const [from] = useState(() => readFrom(searchParams.get('from')))
+  const crumb = from ? backTarget(from, { href: '/', label: 'Home' }) : undefined
+
+  function open(query: string) {
+    setLeft(now => ({ ...now, [bodyOf(at.part)]: window.location.search }))
+    const address = new URLSearchParams(query)
+    address.delete('from')
+    if (from) address.set('from', from)
+    setAt(now => ({ part: trainingOf(address), address, visit: now.visit + 1 }))
+  }
+
+  function pick(part: Training) {
+    if (bodyOf(part) === bodyOf(at.part)) return setAt(now => ({ ...now, part }))
+    const address = new URLSearchParams(left[bodyOf(part)] ?? '')
+    address.set('drill', part)
+    open(address.toString())
+  }
+
+  const head = (filters?: HeadProps['filters']) => (
+    <PracticeHead
+      userId={userId}
+      part={at.part}
+      crumb={crumb}
+      onPick={pick}
+      filters={filters}
+      onApply={query => {
+        if (query === null) return filters?.apply(new URLSearchParams())
+        const params = new URLSearchParams(query)
+        if (trainingOf(params) === at.part) filters?.apply(params)
+        else open(query)
+      }}
+    />
+  )
+  const body = { userId, address: at.address, crumb, head }
+
+  if (at.part === 'play') return <PatternPlay key={at.visit} {...body} />
+  if (at.part === 'internalise') return <PatternInternalise key={at.visit} {...body} />
+  if (at.part === 'stats') return <PracticeStats key={at.visit} {...body} onPractise={open} />
+  return <Positions key={at.visit} {...body} source={at.part} />
 }
 
 export default function LearnPage() {

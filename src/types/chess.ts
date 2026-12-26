@@ -709,8 +709,10 @@ export interface PatternLine {
    * idea. Absent on lines written before this existed, which read as White.
    */
   orientation?: Color
-  /** A pattern's example played out against Stockfish, to this result. Absent means it is not. */
+  /** A pattern's example played out against the engine, to this result. Absent means it is not. */
   drill?: DrillGoal
+  /** Who it is played against, where Stockfish does not test it well: Maia at her strongest. Absent is Stockfish. */
+  drillBot?: 'maia'
   /** What to notice about the line as a whole. */
   note: string
   /**

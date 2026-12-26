@@ -52,7 +52,7 @@ export const PHONE_TABS: { href: string; title: string; group: NavGroup; icon: I
 /**
  * Which section a path belongs to — the longest href that owns it.
  *
- * Longest rather than first, so `/patterns/internalise` is Patterns and not whatever happens to
+ * Longest rather than first, so `/patterns/{id}` is Patterns and not whatever happens to
  * come earlier in the list. A path that matches nothing belongs to no section, which is
  * how a `from` nobody wrote is told from one that was.
  */

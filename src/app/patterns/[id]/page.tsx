@@ -6,7 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import PageShell, { LoadError, errorText } from '@/components/PageShell'
 import PatternForm from '@/components/PatternForm'
 import PatternStudy from '@/components/PatternStudy'
-import DrillGoalRow from '@/components/DrillGoalRow'
+import { ExampleDrillRows } from '@/components/DrillGoalRow'
 import InternaliseRow from '@/components/InternaliseRow'
 import PlayFromHere from '@/components/PlayFromHere'
 import TagPractice from '@/components/TagPractice'
@@ -34,7 +34,7 @@ import {
   updatePattern,
 } from '@/lib/firestore'
 import ColorDot from '@/components/ColorDot'
-import { gamesTagged, lineHasContent, normalizePattern, withDrillGoal } from '@/lib/pattern'
+import { gamesTagged, lineHasContent, normalizePattern, withExampleDrill } from '@/lib/pattern'
 import { orderedStudyTags, studyTagName, type StudyTag } from '@/lib/study-tags'
 import { withTry } from '@/lib/practice'
 import { trainableMistakes } from '@/lib/review'
@@ -213,7 +213,7 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
             {cardsOf(pattern).length > 0 && (
               <Button
                 kind="default"
-                href={withFrom(`/patterns/internalise?pattern=${patternId}`, `/patterns/${patternId}`)}
+                href={withFrom(`/learn?drill=internalise&pattern=${patternId}&start=1`, `/patterns/${patternId}`)}
               >
                 Internalise
               </Button>
@@ -221,7 +221,7 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
             {playCardsOf(pattern).length > 0 && (
               <Button
                 icon="target"
-                href={withFrom(`/patterns/drill?pattern=${patternId}&start=1`, `/patterns/${patternId}`)}
+                href={withFrom(`/learn?drill=play&pattern=${patternId}&start=1`, `/patterns/${patternId}`)}
               >
                 Drill this pattern
               </Button>
@@ -236,12 +236,11 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
         pattern={studied}
         onTakeApart={() => setEditing(true)}
         under={index => (
-          <DrillGoalRow
-            inline
-            value={examples[index]?.drill}
-            onChange={goal =>
-              change('examples', withDrillGoal(examples, index, goal), () =>
-                setExampleDrill(userId, patternId, index, goal),
+          <ExampleDrillRows
+            line={examples[index] ?? {}}
+            onChange={changes =>
+              change('examples', withExampleDrill(examples, index, changes), () =>
+                setExampleDrill(userId, patternId, index, changes),
               )
             }
           />

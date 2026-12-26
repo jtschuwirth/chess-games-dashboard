@@ -21,7 +21,7 @@ import PageHeader from '@/components/ui/PageHeader'
 import { EmptyState, Skeleton } from '@/components/ui/States'
 import Tag from '@/components/ui/Tag'
 import { isStale, opponentMoves } from '@/lib/analysis'
-import { onAnalysed } from '@/lib/analysis-queue'
+import { onAnalysed, withAnalysed } from '@/lib/analysis-queue'
 import { replayGame } from '@/lib/board'
 import { branchLine, branchSources, gameTree, type BranchSource } from '@/lib/game-tree'
 import { formatDate } from '@/lib/days'
@@ -457,17 +457,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
    */
   useEffect(
     () =>
-      // not destructured as `gameId`, which is this page's own prop: the queue analyses
-      // whichever game it is on, which is not necessarily the one being read
-      onAnalysed(result =>
-        setGames(prev =>
-          (prev ?? []).map(entry =>
-            entry.id === result.gameId
-              ? { ...entry, analysis: result.analysis, annotatedPgn: result.annotatedPgn }
-              : entry,
-          ),
-        ),
-      ),
+      onAnalysed(result => setGames(prev => (prev ?? []).map(entry => withAnalysed(entry, result)))),
     [],
   )
 

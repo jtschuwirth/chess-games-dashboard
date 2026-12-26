@@ -6,12 +6,11 @@ import Button from '@/components/Button'
 import Chip from '@/components/Chip'
 import FilterBar from '@/components/FilterBar'
 import GameTable from '@/components/GameTable'
-import { useAnalysisQueue } from '@/components/AnalyseButton'
 import PageShell, { LoadError } from '@/components/PageShell'
+import QueueNotice from '@/components/QueueNotice'
 import Panel from '@/components/Section'
 import PageHeader from '@/components/ui/PageHeader'
-import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
-import { stopAll } from '@/lib/analysis-queue'
+import { EmptyState, Skeleton } from '@/components/ui/States'
 import { withFrom } from '@/lib/nav'
 import { reviewQueue } from '@/lib/review'
 import { openSync } from '@/lib/synced'
@@ -34,8 +33,6 @@ function GamesBody({ userId }: { userId: string }) {
   const slice = useSlice(userId, show === 'all' ? {} : { show })
   const { games, scoped, error, reload, bar, search, crumb, routeOf, changes } = slice
   const [limit, setLimit] = useState(PAGE)
-  const queue = useAnalysisQueue()
-  const queued = (queue.active ? 1 : 0) + queue.waiting.length
 
   const lists = useMemo<Record<Show, GameRecord[]>>(() => {
     // worst first is the queue's own order; this list is newest first like the others
@@ -72,18 +69,7 @@ function GamesBody({ userId }: { userId: string }) {
       ) : (
         <>
           <FilterBar {...bar} />
-          {queued > 0 && (
-            <Notice
-              tone="info"
-              action={
-                <Button kind="default" size="sm" onClick={stopAll}>
-                  Stop all
-                </Button>
-              }
-            >
-              Analysing {queued} game{queued === 1 ? '' : 's'}. You can carry on while it runs.
-            </Notice>
-          )}
+          <QueueNotice />
           <Panel flush>
             <div className="flex items-center gap-2 flex-wrap px-4 nav:px-5 py-3.5 border-b border-line">
               {SHOWS.map(entry => (

@@ -62,7 +62,7 @@ function useWaiting(userId: string): Waiting {
         const now = Date.now()
         last = {
           counts: {
-            '/patterns': drillSummary(patterns, now).due,
+            '/learn': drillSummary(patterns, now).due,
             '/daily': daily.filter(game => !game.finished && isYourMove(game.color, game.moves.length)).length,
           },
           synced: profile.lastSyncAt ? `Last synced ${ago(profile.lastSyncAt, now)}` : 'Not synced yet',

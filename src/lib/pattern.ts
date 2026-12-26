@@ -523,6 +523,7 @@ export function lineBody(line: PatternLine): PatternLine {
 
   if (!next.orientation) delete next.orientation
   if (!next.drill) delete next.drill
+  if (!next.drillBot) delete next.drillBot
   // kept rather than folded into the PGN here: an example the editor never opened still
   // holds its comments in the old map, and `lineTree` is what grafts them on
   if (!next.comments) delete next.comments
@@ -530,14 +531,17 @@ export function lineBody(line: PatternLine): PatternLine {
   return next
 }
 
-/** The examples with one of them, or every one, drilled to another result or to none. */
-export function withDrillGoal(
+/** How an example is drilled: to what, and against whom. */
+export type ExampleDrill = Pick<PatternLine, 'drill' | 'drillBot'>
+
+/** The examples with one of them, or every one, drilled another way. A field left out stays as it is. */
+export function withExampleDrill(
   examples: PatternLine[],
   which: number | 'all',
-  goal: DrillGoal | undefined,
+  changes: ExampleDrill,
 ): PatternLine[] {
   return examples.map((line, index) =>
-    which === 'all' || which === index ? lineBody({ ...line, drill: goal }) : line,
+    which === 'all' || which === index ? lineBody({ ...line, ...changes }) : line,
   )
 }
 

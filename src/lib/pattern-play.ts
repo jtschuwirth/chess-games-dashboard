@@ -1,6 +1,6 @@
 /**
  * Playing a pattern out: each of its examples marked to win or to draw is a position
- * to play against Stockfish until it is won, held or thrown away.
+ * to play against the engine until it is won, held or thrown away.
  */
 import { sideToMove } from './board'
 import { matchesRecord, type RecordState } from './drill'
@@ -16,6 +16,7 @@ export interface PlayCard {
   name: string
   tags: string[]
   goal: DrillGoal
+  bot: 'stockfish' | 'maia'
   fen: string
   /** The positions that led to it. */
   before: string[]
@@ -75,6 +76,7 @@ export function playCardsOf(pattern: PatternRecord): PlayCard[] {
       name: pattern.name,
       tags: pattern.tags,
       goal,
+      bot: example.drillBot ?? 'stockfish',
       fen,
       before,
       color: drillSide(example, fen, goal),

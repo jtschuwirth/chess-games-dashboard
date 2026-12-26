@@ -34,10 +34,6 @@ import type {
  */
 export type DrillSource = 'games' | 'exercises'
 
-export function isDrillSource(value: string): value is DrillSource {
-  return value === 'games' || value === 'exercises'
-}
-
 /** Which exercises to put in front of you: by the sheet's star and by your tick. */
 export interface ExerciseFilter {
   /** Whether the sheet is starred on the guides page. */

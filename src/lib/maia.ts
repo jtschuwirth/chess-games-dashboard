@@ -78,6 +78,29 @@ export function startMaia(onProgress: (share: number) => void): {
   }
 }
 
+/** Maia, started by the first move asked of her, for a run of positions that may never need her. */
+export function lazyMaia(): Maia {
+  let started: ReturnType<typeof startMaia> | null = null
+  const close = () => {
+    started?.maia.close()
+    started = null
+  }
+  return {
+    move: async ask => {
+      const one = (started ??= startMaia(() => {}))
+      try {
+        await one.ready
+      } catch (caught) {
+        // let go of, so asking again fetches her again
+        if (started === one) close()
+        throw caught
+      }
+      return one.maia.move(ask)
+    },
+    close,
+  }
+}
+
 /**
  * Stockfish behind Maia's face, for a position you want punished rather than played like
  * a person: full strength at `ENGINE_DEPTH`, the same search and cache every board uses.

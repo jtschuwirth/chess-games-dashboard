@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import PageShell, { errorText } from '@/components/PageShell'
-import { cardsOf, drillSummary } from '@/lib/internalise'
+import { cardsOf } from '@/lib/internalise'
 import PatternForm from '@/components/PatternForm'
 import DrillGoalRow from '@/components/DrillGoalRow'
 import InternaliseRow from '@/components/InternaliseRow'
@@ -30,7 +30,7 @@ import {
   patternBody,
   pointsBySection,
   timesTagged,
-  withDrillGoal,
+  withExampleDrill,
 } from '@/lib/pattern'
 import type { Description } from '@/lib/pattern'
 import {
@@ -236,7 +236,6 @@ function PatternsBody({ userId }: { userId: string }) {
   /** Whether the filters are unfolded, which only a phone asks. */
   const [filtering, setFiltering] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [mountedAt] = useState(() => Date.now())
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
 
@@ -381,7 +380,6 @@ function PatternsBody({ userId }: { userId: string }) {
   // how much Internalise has waiting, which is what the link says
   // read once at mount: calling the clock in a render is what the purity rule forbids,
   // and a due count that changed mid-render would be a different answer each time
-  const internalise = useMemo(() => drillSummary(patterns ?? [], mountedAt), [patterns, mountedAt])
   const swatch = (tag: string) => {
     const color = vocabulary.find(entry => entry.id === tag)?.color
     return color && color !== 'zinc' ? STUDY_TAG_SWATCH[color] : undefined
@@ -413,13 +411,8 @@ function PatternsBody({ userId }: { userId: string }) {
           <Button kind="default" href="/settings?tab=tags&kind=patterns">
             Manage tags
           </Button>
-          {internalise.total > 0 && (
-            <Button kind="default" href="/patterns/internalise">
-              {internalise.due > 0 ? `Internalise, ${internalise.due} due` : 'Internalise'}
-            </Button>
-          )}
-          <Button kind="default" icon="target" href="/patterns/drill">
-            Drill
+          <Button kind="default" icon="target" href="/learn?drill=play">
+            Practise
           </Button>
           <Button icon="plus" onClick={() => setAdding(true)}>
             New pattern
@@ -559,13 +552,13 @@ function PatternsBody({ userId }: { userId: string }) {
                                 label={examples.length > 1 ? `Drill all ${examples.length} examples` : 'Drill its example'}
                                 value={every}
                                 onChange={goal =>
-                                  change(row.pattern, 'examples', withDrillGoal(examples, 'all', goal), () =>
-                                    setExampleDrill(userId, id, 'all', goal),
+                                  change(row.pattern, 'examples', withExampleDrill(examples, 'all', { drill: goal }), () =>
+                                    setExampleDrill(userId, id, 'all', { drill: goal }),
                                   )
                                 }
                               />
                             ) : (
-                              <p className="text-sm">Add an example, and it can be drilled against Stockfish.</p>
+                              <p className="text-sm">Add an example, and it can be drilled.</p>
                             )}
                             {(row.questions > 0 || drillOff) && (
                               <InternaliseRow
