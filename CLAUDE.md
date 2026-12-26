@@ -5210,6 +5210,12 @@ behind `ui/Info`. Colours are the tokens in `globals.css`, never a Tailwind pale
   game matches by account and an imported one by name or another spelling, so nothing has to
   be linked when you next sync. The picker is for a game whose PGN names them some other way.
 
+- **A player is linked to the saved lines worth reading them in**, `openingIds` on the player.
+  The Caro-Kann of somebody who never plays your Panov is noise, and so is a line you will
+  not meet against an opponent. Linked lines are a list of their own above **Your openings**,
+  which still holds everything, and they show on the players list. A linked line whose
+  colour or period has no games stays listed, or there would be nowhere to take it off.
+
 - **Every score on the players pages is for your side of the board.** *Playing against* turns
   their games round; *Playing as* leaves them. `otherSide` is the one place that happens.
 

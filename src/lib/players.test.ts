@@ -7,6 +7,7 @@ import {
   gamesByLine,
   gamesOf,
   isAgainst,
+  linkedLines,
   normalizePlayer,
   otherSide,
   packGames,
@@ -101,6 +102,15 @@ describe('players', () => {
     expect(seated.get('advance')!.size).toBe(2)
     expect(seated.get('caro')!.size).toBe(2)
     expect([...seated.get('caro')!].every(game => game.result === 'loss')).toBe(true)
+  })
+
+  it('names linked lines from the top, without the deleted ones', () => {
+    const tree = buildOpeningTree([line('caro', '1. e4 c6', 'black'), line('advance', '1. e4 c6 2. d4 d5 3. e5', 'black')])
+    expect(linkedLines(tree, ['gone', 'advance']).map(({ node, name }) => [node.opening.id, name])).toEqual([
+      ['advance', 'caro › advance'],
+    ])
+    expect(playerBody({ ...keymer, openingIds: ['advance', 'advance'] }).openingIds).toEqual(['advance'])
+    expect(keymer.openingIds).toEqual([])
   })
 
   it('finds a position by any move order and what was played from it', () => {

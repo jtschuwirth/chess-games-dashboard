@@ -19,7 +19,7 @@ import { saveModelGame } from '@/lib/firestore'
 import { START_FEN, addLine, emptyTree, fenAt, mainPath, moveLabel, sansAlong, treeFromMoves, type MoveTree, type Path } from '@/lib/movetree'
 import { withFrom } from '@/lib/nav'
 import { formatMoves, positionKey, type OpeningNode } from '@/lib/opening'
-import { gamesAt, gamesByLine, otherSide, prepKeys, toModelGame, type PlayerGame } from '@/lib/players'
+import { gamesAt, gamesByLine, linkedLines, otherSide, prepKeys, toModelGame, type PlayerGame } from '@/lib/players'
 import { computeStats } from '@/lib/stats'
 import { SOURCE_LABEL, TIME_CLASSES, type Color, type GameRecord, type PlayerKind, type TimeClass } from '@/types/chess'
 
@@ -37,6 +37,8 @@ const plural = (count: number) => `${count} game${count === 1 ? '' : 's'}`
 
 /** Games of theirs as they look from your chair, keeping the one they came from. */
 type Seated = PlayerGame & { theirs: PlayerGame }
+
+type Row = { node: OpeningNode; name: string; key: string; depth: number }
 
 function Score({ games }: { games: GameRecord[] }) {
   const { wins, draws, losses, score } = computeStats(games)
@@ -61,6 +63,8 @@ export default function PlayerExplorer({
   tree,
   kind,
   from,
+  linked = [],
+  onLink,
 }: {
   userId: string
   games: PlayerGame[]
@@ -71,6 +75,9 @@ export default function PlayerExplorer({
   kind: PlayerKind
   /** This page, for the way back. */
   from: string
+  /** The saved lines linked to this player, and the press that links one or takes it off. */
+  linked?: string[]
+  onLink?: (openingId: string) => void
 }) {
   const [seat, setSeat] = useState<Seat>(kind === 'strong' ? 'as' : 'against')
   const [color, setColor] = useState<Color>('white')
@@ -115,15 +122,26 @@ export default function PlayerExplorer({
     setLimit(PAGE)
   }
 
-  const rows: OpeningNode[] = []
-  const list = (nodes: OpeningNode[]) => {
-    const count = (node: OpeningNode) => lines.get(node.opening.id)?.size ?? 0
-    for (const node of [...nodes].filter(count).sort((a, b) => count(b) - count(a))) {
-      rows.push(node)
-      if (open.includes(node.opening.id)) list(node.children)
-    }
-  }
-  list(tree)
+  const count = (node: OpeningNode) => lines.get(node.opening.id)?.size ?? 0
+  /** A line and what is unfolded under it. `key` is its place, since a linked line is in both lists. */
+  const unfold = (node: OpeningNode, name: string, key: string, depth: number): Row[] => [
+    { node, name, key, depth },
+    ...(open.includes(key) ? list(node.children, key, depth + 1) : []),
+  ]
+  const list = (nodes: OpeningNode[], under: string, depth: number): Row[] =>
+    [...nodes]
+      .filter(count)
+      .sort((a, b) => count(b) - count(a))
+      .flatMap(node => unfold(node, node.opening.name, `${under}/${node.opening.id}`, depth))
+  const rows = list(tree, 'all', 0)
+
+  const links = linkedLines(tree, linked)
+  // one with no games stays, or there would be nowhere to take it off
+  const linksHere = links
+    .filter(({ node }) => node.opening.color === 'any' || node.opening.color === color)
+    .sort((a, b) => count(b.node) - count(a.node))
+  const linkedRows = linksHere.flatMap(({ node, name }) => unfold(node, name, `linked/${node.opening.id}`, 0))
+  const linkedGames = new Set(linksHere.flatMap(({ node }) => [...(lines.get(node.opening.id) ?? [])]))
 
   async function keep(game: Seated) {
     setKeeping(game.id)
@@ -140,6 +158,58 @@ export default function PlayerExplorer({
   }
 
   const who = many ? 'them' : (games[0]?.player ?? 'them')
+
+  const drawRow = ({ node: { opening, children }, name, key, depth }: Row) => {
+    const reached = [...(lines.get(opening.id) ?? [])]
+    const own = [...(yours.get(opening.id) ?? [])]
+    const unfolds = children.some(count)
+    const on = opening.moves.join(' ') === sans.join(' ')
+    const isLinked = linked.includes(opening.id)
+    const linkLabel = isLinked ? `Unlink ${name} from ${who}` : `Link ${name} to ${who}`
+    return (
+      <div
+        key={key}
+        style={{ paddingLeft: 10 + depth * 18 }}
+        className={`flex items-center gap-2 pr-4 ${on ? 'bg-fill-you' : 'hover:bg-raised'}`}
+      >
+        {unfolds ? (
+          <Button
+            kind="quiet"
+            size="sm"
+            icon={open.includes(key) ? 'down' : 'right'}
+            aria-expanded={open.includes(key)}
+            aria-label={`The lines under ${name}`}
+            onClick={() => setOpen(all => (all.includes(key) ? all.filter(one => one !== key) : [...all, key]))}
+          />
+        ) : (
+          <span className="w-7 max-nav:w-9 shrink-0" />
+        )}
+        <button type="button" onClick={() => show(opening.moves)} className="flex-1 min-w-0 py-2.5 text-left">
+          <span className="block text-sm font-medium text-ink">{name}</span>
+          <span className="block text-sm text-ink-3">
+            {reached.length === 0
+              ? 'No games here'
+              : `${plural(reached.length)}, ${Math.round((100 * reached.length) / shown.length)}%`}
+          </span>
+        </button>
+        {reached.length > 0 && <Score games={reached} />}
+        <span className="w-20 max-nav:w-16 text-right text-sm text-ink-3 whitespace-nowrap" title={`Your own ${plural(own.length)} in this line`}>
+          {own.length > 0 ? `You ${Math.round(computeStats(own).score)}%` : 'Not met'}
+        </span>
+        {onLink && (
+          <Button
+            kind="quiet"
+            size="sm"
+            icon={isLinked ? 'check' : 'plus'}
+            className={isLinked ? 'text-you!' : ''}
+            aria-label={linkLabel}
+            title={linkLabel}
+            onClick={() => onLink(opening.id)}
+          />
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -188,65 +258,40 @@ export default function PlayerExplorer({
       </div>
 
       <div className="grid nav:grid-cols-2 gap-4 items-start">
-        <Panel
-          title="Your openings"
-          meta={plural(shown.length)}
-          actions={
-            <Info label="What these figures are">
-              Your saved lines their games reached, by any move order. A line counts the games in its sub-variations too, so it can
-              hold more than the board shows for its position. Every score is for your side of the board. The last
-              figure is how you have done in the line yourself.
-            </Info>
-          }
-          flush
-        >
-          {rows.length === 0 ? (
-            <EmptyState title="Nothing in common here">
-              {shown.length === 0 ? 'No games match. Try the other colour or a longer period.' : 'None of these games reached a line you have saved with this colour.'}
-            </EmptyState>
-          ) : (
-            <div className="max-h-[70dvh] overflow-y-auto divide-y divide-line">
-              {rows.map(({ opening, depth, children }) => {
-                const reached = [...lines.get(opening.id)!]
-                const own = [...(yours.get(opening.id) ?? [])]
-                const unfolds = children.some(child => (lines.get(child.opening.id)?.size ?? 0) > 0)
-                const on = opening.moves.join(' ') === sans.join(' ')
-                return (
-                  <div
-                    key={opening.id}
-                    style={{ paddingLeft: 10 + depth * 18 }}
-                    className={`flex items-center gap-2 pr-4 ${on ? 'bg-fill-you' : 'hover:bg-raised'}`}
-                  >
-                    {unfolds ? (
-                      <Button
-                        kind="quiet"
-                        size="sm"
-                        icon={open.includes(opening.id) ? 'down' : 'right'}
-                        aria-expanded={open.includes(opening.id)}
-                        aria-label={`The lines under ${opening.name}`}
-                        onClick={() =>
-                          setOpen(all => (all.includes(opening.id) ? all.filter(id => id !== opening.id) : [...all, opening.id]))
-                        }
-                      />
-                    ) : (
-                      <span className="w-7 max-nav:w-9 shrink-0" />
-                    )}
-                    <button type="button" onClick={() => show(opening.moves)} className="flex-1 min-w-0 py-2.5 text-left">
-                      <span className="block text-sm font-medium text-ink">{opening.name}</span>
-                      <span className="block text-sm text-ink-3">
-                        {plural(reached.length)}, {Math.round((100 * reached.length) / shown.length)}%
-                      </span>
-                    </button>
-                    <Score games={reached} />
-                    <span className="w-20 text-right text-sm text-ink-3 whitespace-nowrap" title={`Your own ${plural(own.length)} in this line`}>
-                      {own.length > 0 ? `You ${Math.round(computeStats(own).score)}%` : 'Not met'}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
+        <div className="flex flex-col gap-4 min-w-0">
+          {links.length > 0 && (
+            <Panel title="Linked openings" meta={plural(linkedGames.size)} flush>
+              {linkedRows.length === 0 ? (
+                <EmptyState title="None with this colour">The openings linked here are for the other colour.</EmptyState>
+              ) : (
+                <div className="max-h-[70dvh] overflow-y-auto divide-y divide-line">{linkedRows.map(drawRow)}</div>
+              )}
+            </Panel>
           )}
-        </Panel>
+          <Panel
+            title="Your openings"
+            meta={plural(shown.length)}
+            actions={
+              <Info label="What these figures are">
+                Your saved lines their games reached, by any move order. A line counts the games in its sub-variations too, so it can
+                hold more than the board shows for its position. Every score is for your side of the board. The last
+                figure is how you have done in the line yourself.
+                {onLink && ' The plus links a line to this player, which lists it on its own above.'}
+              </Info>
+            }
+            flush
+          >
+            {rows.length === 0 ? (
+              <EmptyState title="Nothing in common here">
+                {shown.length === 0 ? 'No games match. Try the other colour or a longer period.' : 'None of these games reached a line you have saved with this colour.'}
+              </EmptyState>
+            ) : (
+              <div className="max-h-[70dvh] overflow-y-auto divide-y divide-line">
+                {rows.map(drawRow)}
+              </div>
+            )}
+          </Panel>
+        </div>
 
         <Panel>
           <div className="w-full max-w-[28rem] mx-auto">

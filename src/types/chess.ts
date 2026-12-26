@@ -1598,6 +1598,8 @@ export interface PlayerRecord {
   /** Games of yours and model games tied to them by hand, where the name does not match. */
   gameIds: string[]
   modelIds: string[]
+  /** Your saved lines worth reading them in: the ones they share with you, or you expect to meet. */
+  openingIds: string[]
   createdAt: number
   /** What has been fetched from their accounts. Written by a fetch, never by the form. */
   reach?: SyncReach

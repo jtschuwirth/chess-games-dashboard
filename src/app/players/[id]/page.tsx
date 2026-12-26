@@ -90,13 +90,17 @@ function PlayerBody({ userId, playerId }: { userId: string; playerId: string }) 
     replace(normalizePlayer({ ...player, ...changed, id: playerId }))
     setSaves(count => count + 1)
   }
-  /** Ties a game to them by hand, or unties it, saving on the press. */
-  async function link(field: 'gameIds' | 'modelIds', id: string, to: PlayerRecord) {
+  /** Ties a game or an opening to them, or unties it, saving on the press. */
+  async function link(field: 'gameIds' | 'modelIds' | 'openingIds', id: string, to: PlayerRecord) {
     setSaveError(null)
     const ids = to[field]
+    const changed = { ...to, [field]: ids.includes(id) ? ids.filter(one => one !== id) : [...ids, id] }
+    // on screen before it is saved, or a second press while it saves would undo the first
+    replace(changed)
     try {
-      await save({ ...to, [field]: ids.includes(id) ? ids.filter(one => one !== id) : [...ids, id] })
+      await updatePlayer(userId, playerId, changed)
     } catch (caught) {
+      replace(to)
       setSaveError(errorText(caught, 'Could not save that link.'))
     }
   }
@@ -190,7 +194,17 @@ function PlayerBody({ userId, playerId }: { userId: string; playerId: string }) 
             </EmptyState>
           </Panel>
         ) : (
-          <PlayerExplorer key={player.kind} userId={userId} games={games} mine={mine ?? []} tree={tree} kind={player.kind} from={here} />
+          <PlayerExplorer
+            key={player.kind}
+            userId={userId}
+            games={games}
+            mine={mine ?? []}
+            tree={tree}
+            kind={player.kind}
+            from={here}
+            linked={player.openingIds}
+            onLink={id => link('openingIds', id, player)}
+          />
         ))}
 
       {tab === 'games' && (

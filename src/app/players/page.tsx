@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Button from '@/components/Button'
 import Chip from '@/components/Chip'
+import ColorDot from '@/components/ColorDot'
 import PageShell, { LoadError } from '@/components/PageShell'
 import PlayerExplorer from '@/components/PlayerExplorer'
 import PlayerFetch from '@/components/PlayerFetch'
@@ -15,7 +16,7 @@ import { Skeleton } from '@/components/ui/States'
 import Tag from '@/components/ui/Tag'
 import { savePlayer } from '@/lib/firestore'
 import { withFrom } from '@/lib/nav'
-import { PLAYER_KIND_LABEL, emptyPlayer, isAgainst, sideInModel } from '@/lib/players'
+import { PLAYER_KIND_LABEL, emptyPlayer, isAgainst, linkedLines, sideInModel } from '@/lib/players'
 import { computeStats } from '@/lib/stats'
 import { offeredStudyTags, studyTagName } from '@/lib/study-tags'
 import { usePlayerGames, usePlayers } from '@/lib/use-players'
@@ -155,6 +156,7 @@ function PlayersBody({ userId }: { userId: string }) {
         <List>
           {shown.map(player => {
             const met = (mine ?? []).filter(game => isAgainst(player, game))
+            const linked = linkedLines(tree, player.openingIds)
             const cited = (models ?? []).filter(game => sideInModel(player, game)).length
             return (
               <ListRow
@@ -168,13 +170,25 @@ function PlayersBody({ userId }: { userId: string }) {
                   </>
                 }
                 sub={
-                  [
-                    player.accounts.map(account => `${account.username} on ${SOURCE_LABEL[account.source]}`).join(', ') ||
-                      'No account linked',
-                    cited > 0 && `${cited} model game${cited === 1 ? '' : 's'}`,
-                  ]
-                    .filter(Boolean)
-                    .join('. ')
+                  <>
+                    {[
+                      player.accounts.map(account => `${account.username} on ${SOURCE_LABEL[account.source]}`).join(', ') ||
+                        'No account linked',
+                      cited > 0 && `${cited} model game${cited === 1 ? '' : 's'}`,
+                    ]
+                      .filter(Boolean)
+                      .join('. ')}
+                    {linked.length > 0 && (
+                      <span className="flex gap-x-4 gap-y-1 flex-wrap mt-1">
+                        {linked.map(({ node: { opening }, name }) => (
+                          <span key={opening.id} className="inline-flex items-center gap-1.5 text-ink-2">
+                            <ColorDot color={opening.color} size="w-2 h-2" />
+                            {name}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </>
                 }
               >
                 {met.length > 0 && (

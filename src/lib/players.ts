@@ -7,7 +7,7 @@
  */
 import { emptyModelGame } from './model-game'
 import { START_FEN, toPgn, treeFromMoves } from './movetree'
-import { gameMatchesOpening, gamePositionKeys, positionKey, type GameKeys, type OpeningNode } from './opening'
+import { findPath, flattenTree, gameMatchesOpening, gamePositionKeys, positionKey, type GameKeys, type OpeningNode } from './opening'
 import { readTags } from './study-tags'
 import type {
   Color,
@@ -35,6 +35,7 @@ export function emptyPlayer(createdAt: number): NewPlayer {
     tags: [],
     gameIds: [],
     modelIds: [],
+    openingIds: [],
     createdAt,
   }
 }
@@ -53,6 +54,7 @@ export function playerBody(player: NewPlayer): NewPlayer {
     tags: readTags(player.tags),
     gameIds: words(player.gameIds),
     modelIds: words(player.modelIds),
+    openingIds: words(player.openingIds),
     createdAt: player.createdAt,
   }
 }
@@ -69,6 +71,7 @@ export function normalizePlayer(raw: Partial<PlayerRecord> & { id: string }): Pl
       tags: raw.tags ?? [],
       gameIds: raw.gameIds ?? [],
       modelIds: raw.modelIds ?? [],
+      openingIds: raw.openingIds ?? [],
       createdAt: raw.createdAt ?? 0,
     }),
     ...(raw.reach && { reach: raw.reach }),
@@ -301,6 +304,13 @@ export function gamesByLine<T extends GameRecord>(
   }
   tree.forEach(walk)
   return out
+}
+
+/** The lines linked to a player, named from the top. One deleted since is left out. */
+export function linkedLines(tree: OpeningNode[], ids: string[]): { node: OpeningNode; name: string }[] {
+  return flattenTree(tree)
+    .filter(node => ids.includes(node.opening.id))
+    .map(node => ({ node, name: findPath(tree, node.opening.id).map(step => step.opening.name).join(' › ') }))
 }
 
 const START_KEY = positionKey(START_FEN)
