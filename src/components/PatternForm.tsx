@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import DrillGoalRow from '@/components/DrillGoalRow'
 import LineEditor from '@/components/LineEditor'
 import { buildOpeningTree, openingLabel, type OpeningNode } from '@/lib/opening'
 import {
@@ -12,6 +13,7 @@ import {
   fenIsValid,
   newPoint,
   lineHasContent,
+  withDrillGoal,
 } from '@/lib/pattern'
 import type { StudyTag } from '@/lib/study-tags'
 import type {
@@ -47,6 +49,12 @@ function rowsWithTrail(
     { node, trail },
     ...rowsWithTrail(node.children, [...trail, node.opening.id]),
   ])
+}
+
+/** A new example is drilled to what the one before it is, until you say otherwise. */
+function likeLast(examples: PatternLine[], line: PatternLine): PatternLine {
+  const drill = examples.at(-1)?.drill
+  return drill ? { ...line, drill } : line
 }
 
 /** Past this many, scanning the list beats scrolling it. */
@@ -205,11 +213,10 @@ export default function PatternForm({
    * for another empty game is a press that appears to do nothing.
    */
   function addPosition() {
-    setExamples(prev =>
-      prev.length === 1 && !lineHasContent(prev[0])
-        ? [emptyPositionLine()]
-        : [...prev, emptyPositionLine()],
-    )
+    setExamples(prev => {
+      const next = likeLast(prev, emptyPositionLine())
+      return prev.length === 1 && !lineHasContent(prev[0]) ? [next] : [...prev, next]
+    })
   }
 
   /**
@@ -362,7 +369,18 @@ export default function PatternForm({
 
       {/* nothing in this list is the main line: the first is first only because it was added first */}
       {examples.map((example, index) => (
-        <Panel key={index} title={`Example ${index + 1}`}>
+        <Panel
+          key={index}
+          title={`Example ${index + 1}`}
+          actions={
+            <DrillGoalRow
+              inline
+              label="Drill"
+              value={example.drill}
+              onChange={drill => setExamples(prev => withDrillGoal(prev, index, drill))}
+            />
+          }
+        >
           <LineEditor
             line={example}
             titlePlaceholder={`Example ${index + 1}`}
@@ -374,7 +392,7 @@ export default function PatternForm({
         </Panel>
       ))}
       <div className="flex items-center gap-2 flex-wrap">
-        <Button kind="default" icon="plus" onClick={() => setExamples(prev => [...prev, emptyLine()])}>
+        <Button kind="default" icon="plus" onClick={() => setExamples(prev => [...prev, likeLast(prev, emptyLine())])}>
           Add a game
         </Button>
         <Button kind="default" icon="plus" onClick={addPosition} title="Start from a FEN and play the moves on top of it">

@@ -6,7 +6,8 @@ import { useParams, useRouter } from 'next/navigation'
 import PageShell, { LoadError, errorText } from '@/components/PageShell'
 import PatternForm from '@/components/PatternForm'
 import PatternStudy from '@/components/PatternStudy'
-import PatternTrainingRows from '@/components/PatternTrainingRows'
+import DrillGoalRow from '@/components/DrillGoalRow'
+import InternaliseRow from '@/components/InternaliseRow'
 import PlayFromHere from '@/components/PlayFromHere'
 import TagPractice from '@/components/TagPractice'
 import Button from '@/components/Button'
@@ -28,16 +29,17 @@ import {
   getPatternTags,
   getPatterns,
   savePatternPractice,
-  setPatternTraining,
+  setExampleDrill,
+  setPatternDrillOff,
   updatePattern,
 } from '@/lib/firestore'
 import ColorDot from '@/components/ColorDot'
-import { gamesTagged, lineHasContent, normalizePattern } from '@/lib/pattern'
+import { gamesTagged, lineHasContent, normalizePattern, withDrillGoal } from '@/lib/pattern'
 import { orderedStudyTags, studyTagName, type StudyTag } from '@/lib/study-tags'
 import { withTry } from '@/lib/practice'
 import { trainableMistakes } from '@/lib/review'
 import { answersTwice } from '@/lib/changed-reads'
-import type { GameRecord, NewPattern, OpeningLine, PatternRecord, PatternTraining } from '@/types/chess'
+import type { GameRecord, NewPattern, OpeningLine, PatternRecord } from '@/types/chess'
 import ConfirmDelete from '@/components/ConfirmDelete'
 
 function PatternBody({ userId, patternId }: { userId: string; patternId: string }) {
@@ -87,8 +89,8 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
     try {
       await updatePattern(userId, patternId, next)
       // the form knows nothing of these, and saving leaves them on the document
-      const { practice, drills, drill, drillOff } = pattern ?? {}
-      setPattern(normalizePattern({ ...next, id: patternId, practice, drills, drill, drillOff } as PatternRecord))
+      const { practice, drills, drillOff } = pattern ?? {}
+      setPattern(normalizePattern({ ...next, id: patternId, practice, drills, drillOff } as PatternRecord))
       setEditing(false)
       setError(null)
     } catch (caught) {
@@ -98,15 +100,19 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
     }
   }
 
-  async function handleTraining(next: PatternTraining) {
-    const before = { drill: pattern?.drill, drillOff: pattern?.drillOff }
-    const set = (training: PatternTraining) => setPattern(current => current && { ...current, ...training })
-    set(next)
+  /** Shows a change at once, and takes back that field alone if it could not be kept. */
+  async function change<K extends 'examples' | 'drillOff'>(
+    field: K,
+    next: PatternRecord[K],
+    save: () => Promise<void>,
+  ) {
+    const before = pattern?.[field]
+    setPattern(current => current && { ...current, [field]: next })
     try {
-      await setPatternTraining(userId, patternId, next)
+      await save()
       setError(null)
     } catch (caught) {
-      set(before)
+      setPattern(current => current && { ...current, [field]: before })
       setError(errorText(caught, 'Could not change that.'))
     }
   }
@@ -167,7 +173,9 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
     )
   }
 
-  const studied = { ...pattern, examples: pattern.examples.filter(lineHasContent) }
+  const { examples } = pattern
+  // the examples keep their place in the list, which is what a goal is set by
+  const studied = examples.every(lineHasContent) ? pattern : { ...pattern, examples: examples.filter(lineHasContent) }
 
   return (
     <>
@@ -227,6 +235,17 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
       <PatternStudy
         pattern={studied}
         onTakeApart={() => setEditing(true)}
+        under={index => (
+          <DrillGoalRow
+            inline
+            value={examples[index]?.drill}
+            onChange={goal =>
+              change('examples', withDrillGoal(examples, index, goal), () =>
+                setExampleDrill(userId, patternId, index, goal),
+              )
+            }
+          />
+        )}
         playFrom={(startFen, line, color) => (
           <PlayFromHere
             practice={pattern.practice}
@@ -241,9 +260,16 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
           />
         )}
       >
-        <Panel title="Training">
-          <PatternTrainingRows pattern={pattern} onChange={handleTraining} />
-        </Panel>
+        {(pattern.drillOff || cardsOf(pattern).length > 0) && (
+          <Panel title="Training">
+            <InternaliseRow
+              off={Boolean(pattern.drillOff)}
+              onChange={off =>
+                change('drillOff', off ? true : undefined, () => setPatternDrillOff(userId, patternId, off))
+              }
+            />
+          </Panel>
+        )}
         <Panel title="Games where you missed it" flush>
           {flagged.length === 0 ? (
             <p className="px-5 py-4 text-sm text-ink-3">

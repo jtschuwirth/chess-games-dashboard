@@ -26,8 +26,8 @@ import type { DrillGoal, PatternRecord, PracticeGame } from '@/types/chess'
 const NO_FILTER: PlayFilter = { goal: null, patterns: [], tags: [], record: [] }
 
 /**
- * Endgames and other positions played out against Stockfish, one after another. A pattern is
- * drilled when it is marked to win or to draw, and each of its examples is a position.
+ * Endgames and other positions played out against Stockfish, one after another: the examples
+ * of your patterns that are marked to win or to draw.
  *
  * `?pattern=` picks one and `start` deals it at once, which is how a pattern's page opens it.
  */
@@ -140,8 +140,8 @@ function DrillBody({ userId }: { userId: string }) {
 
       {cards.length === 0 ? (
         <EmptyState title="Nothing to drill yet" action={<Button href="/patterns">Back to patterns</Button>}>
-          Mark a pattern to win or to draw, from the target beside it in the list. Each of its examples is then a
-          position to play.
+          Mark an example to win or to draw, under its board on the pattern&apos;s page. The target beside a pattern in the
+          list marks all of its examples at once.
         </EmptyState>
       ) : (
         <DrillSetup

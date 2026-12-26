@@ -709,6 +709,8 @@ export interface PatternLine {
    * idea. Absent on lines written before this existed, which read as White.
    */
   orientation?: Color
+  /** A pattern's example played out against Stockfish, to this result. Absent means it is not. */
+  drill?: DrillGoal
   /** What to notice about the line as a whole. */
   note: string
   /**
@@ -768,9 +770,9 @@ export interface PatternRecord {
    * answering one point never clears the rest.
    */
   drills?: Record<string, PatternDrillStat>
-  /** Its examples are played out against Stockfish, to this result. Absent means they are not. Written only by `setPatternTraining`. */
+  /** Legacy: one goal for every example, before each had its own. `normalizePattern` hands it to them. */
   drill?: DrillGoal
-  /** Kept out of Internalise, by hand. Absent means it is asked about. Written only by `setPatternTraining`. */
+  /** Kept out of Internalise, by hand. Absent means it is asked about. Written only by `setPatternDrillOff`. */
   drillOff?: true
   /** Games against a bot from its positions, keyed by when each started, as on a game. */
   practice?: Record<string, PracticeGame>
@@ -792,10 +794,7 @@ export interface PatternRecord {
   createdAt: number
 }
 
-/** How a pattern is trained, which is set apart from what is written on it. */
-export type PatternTraining = Pick<PatternRecord, 'drill' | 'drillOff'>
-
-export type NewPattern = Omit<PatternRecord, 'id' | 'main'>
+export type NewPattern = Omit<PatternRecord, 'id' | 'main' | 'drill'>
 
 /**
  * One thing to do on one day. No id: the array is rewritten whole on every change, and

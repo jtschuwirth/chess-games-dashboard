@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyLine, normalizePattern } from './pattern'
+import { drillGoals, emptyLine, normalizePattern, patternBody, withDrillGoal } from './pattern'
 import { matchesPlay, playCardsOf } from './pattern-play'
 import { HOLD_MOVES, drillOutcome, fitsGoal, makeMove, reachedGoal, settleWin, startGame } from './practice'
 import type { PatternLine, PatternRecord, PracticeGame } from '@/types/chess'
@@ -20,6 +20,21 @@ describe('the positions a pattern has to play', () => {
     expect(playCardsOf(pattern([at(LUCENA)]))).toEqual([])
     const cards = playCardsOf(pattern([at(LUCENA), at(LUCENA), at(PASSIVE)], { drill: 'win' }))
     expect(cards.map(card => card.fen)).toEqual([LUCENA, PASSIVE])
+  })
+
+  it('takes the goal of each example, and drills none that has none', () => {
+    const mixed = pattern([at(LUCENA, { drill: 'win' }), at(PASSIVE, { drill: 'draw' }), at('8/8/4k3/8/8/4K3/4P3/8 w - - 0 1')])
+    expect(playCardsOf(mixed).map(card => card.goal)).toEqual(['win', 'draw'])
+    expect(drillGoals(mixed)).toEqual(['win', 'draw'])
+  })
+
+  it('hands an old goal on the pattern to its examples, and turning one off sticks', () => {
+    const old = pattern([at(LUCENA), at(PASSIVE)], { drill: 'win' })
+    expect(old.drill).toBeUndefined()
+    const examples = withDrillGoal(old.examples, 1, undefined)
+    expect(examples.map(line => line.drill)).toEqual(['win', undefined])
+    // an undefined field would have the whole document refused
+    expect(patternBody({ ...old, examples }).examples.map(line => 'drill' in line)).toEqual([true, false])
   })
 
   it('gives you the weaker side of a draw, unless you turned the board', () => {

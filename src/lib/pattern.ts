@@ -13,6 +13,7 @@ import {
   type Path,
 } from './movetree'
 import type {
+  DrillGoal,
   EssentialsPoint,
   Color,
   GameRecord,
@@ -446,7 +447,9 @@ export function normalizeLine(raw: unknown): PatternLine | null {
  * the field, so a pattern rewrites itself the first time you edit it.
  */
 export function normalizePattern(raw: PatternRecord): PatternRecord {
-  const stored = Array.isArray(raw.examples) ? raw.examples : []
+  const held = Array.isArray(raw.examples) ? raw.examples : []
+  // the goal was the whole pattern's for a while, so its examples carry it until one is changed
+  const stored = raw.drill ? held.map(line => ({ ...line, drill: line.drill ?? raw.drill })) : held
 
   const normalized: PatternRecord = {
     ...raw,
@@ -461,11 +464,11 @@ export function normalizePattern(raw: PatternRecord): PatternRecord {
    * keeps no `essentials` at all rather than an empty shell, which is what `hasMethod`
    * reads and what stops a blank set counting as an answer.
    */
-  const held = (raw.essentials ?? {}) as Record<string, unknown>
+  const answers = (raw.essentials ?? {}) as Record<string, unknown>
   const answered = Object.fromEntries(
     ESSENTIALS_KEYS.map(key => [
       key,
-      (Array.isArray(held[key]) ? (held[key] as unknown[]) : [])
+      (Array.isArray(answers[key]) ? (answers[key] as unknown[]) : [])
         .map(normalizePoint)
         .filter((point): point is EssentialsPoint => point !== null),
     ]),
@@ -478,6 +481,7 @@ export function normalizePattern(raw: PatternRecord): PatternRecord {
   }
 
   delete normalized.main
+  delete normalized.drill
   return normalized
 }
 
@@ -498,9 +502,10 @@ export const PATTERN_OPTIONAL_FIELDS = ['essentials'] as const
  *
  * `main` was the single line before examples became a list. `type` and `patternIds`
  * are the essentials-as-its-own-document experiment: the method is a section of a
- * write-up now, so a document that used to be one must stop saying so.
+ * write-up now, so a document that used to be one must stop saying so. `drill` is each
+ * example's own.
  */
-export const PATTERN_RETIRED_FIELDS = ['main', 'type', 'patternIds'] as const
+export const PATTERN_RETIRED_FIELDS = ['main', 'type', 'patternIds', 'drill'] as const
 
 /**
  * A line in the shape Firestore will take: no key is ever present and undefined.
@@ -517,11 +522,28 @@ export function lineBody(line: PatternLine): PatternLine {
   else delete next.startFen
 
   if (!next.orientation) delete next.orientation
+  if (!next.drill) delete next.drill
   // kept rather than folded into the PGN here: an example the editor never opened still
   // holds its comments in the old map, and `lineTree` is what grafts them on
   if (!next.comments) delete next.comments
 
   return next
+}
+
+/** The examples with one of them, or every one, drilled to another result or to none. */
+export function withDrillGoal(
+  examples: PatternLine[],
+  which: number | 'all',
+  goal: DrillGoal | undefined,
+): PatternLine[] {
+  return examples.map((line, index) =>
+    which === 'all' || which === index ? lineBody({ ...line, drill: goal }) : line,
+  )
+}
+
+/** What a pattern's examples are drilled to, each said once: none, one of them or both. */
+export function drillGoals(pattern: Pick<PatternRecord, 'examples'>): DrillGoal[] {
+  return (['win', 'draw'] as const).filter(goal => pattern.examples.some(line => line.drill === goal))
 }
 
 /**

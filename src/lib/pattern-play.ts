@@ -1,5 +1,5 @@
 /**
- * Playing a pattern out: each example of a pattern marked to win or to draw is a position
+ * Playing a pattern out: each of its examples marked to win or to draw is a position
  * to play against Stockfish until it is won, held or thrown away.
  */
 import { sideToMove } from './board'
@@ -58,13 +58,13 @@ function statAt(practice: Record<string, PracticeGame> | undefined, fen: string)
   }
 }
 
-/** The positions one pattern has to play, whatever it is marked: none when it is not drilled. */
+/** The positions one pattern has to play: its examples that are drilled. */
 export function playCardsOf(pattern: PatternRecord): PlayCard[] {
-  const goal = pattern.drill
-  if (!goal) return []
   const cards = new Map<string, PlayCard>()
 
   for (const example of pattern.examples) {
+    const goal = example.drill
+    if (!goal) continue
     const tree = lineTree(example)
     const { fen, before, over } = positionAfter(tree.startFen, sansAlong(tree, lineHome(tree, example.startPly)))
     // two examples can open on one position, and it is one thing to play

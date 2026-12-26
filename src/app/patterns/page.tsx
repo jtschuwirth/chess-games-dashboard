@@ -5,7 +5,8 @@ import { useSearchParams } from 'next/navigation'
 import PageShell, { errorText } from '@/components/PageShell'
 import { cardsOf, drillSummary } from '@/lib/internalise'
 import PatternForm from '@/components/PatternForm'
-import PatternTrainingRows from '@/components/PatternTrainingRows'
+import DrillGoalRow from '@/components/DrillGoalRow'
+import InternaliseRow from '@/components/InternaliseRow'
 import TagPills from '@/components/TagPills'
 import Menu from '@/components/ui/Menu'
 import Tag from '@/components/ui/Tag'
@@ -18,16 +19,19 @@ import {
   getPatternTags,
   getPatterns,
   savePattern,
-  setPatternTraining,
+  setExampleDrill,
+  setPatternDrillOff,
 } from '@/lib/firestore'
 import {
   DESCRIPTIONS,
   ESSENTIALS_SECTIONS,
   describedBy,
+  drillGoals,
   normalizePattern,
   patternBody,
   pointsBySection,
   timesTagged,
+  withDrillGoal,
 } from '@/lib/pattern'
 import type { Description } from '@/lib/pattern'
 import {
@@ -45,7 +49,6 @@ import type {
   OpeningLine,
   DrillGoal,
   PatternRecord,
-  PatternTraining,
 } from '@/types/chess'
 import Button from '@/components/Button'
 
@@ -87,7 +90,11 @@ type AskState = 'in' | 'out'
 
 const ASK: Record<AskState, string> = { in: 'Asked about', out: 'Left out' }
 
-const drillState = ({ pattern }: Row): DrillState => pattern.drill ?? 'off'
+/** A pattern can be both: some of its examples to win and others to draw. */
+function drillStates({ pattern }: Row): DrillState[] {
+  const goals = drillGoals(pattern)
+  return goals.length > 0 ? goals : ['off']
+}
 
 function askState({ pattern, questions }: Row): AskState | null {
   return pattern.drillOff ? 'out' : questions > 0 ? 'in' : null
@@ -153,7 +160,7 @@ function matches(row: Row, find: Find, vocabulary: StudyTag[], ignore?: keyof Fi
   }
   if (ignore !== 'tags' && !find.tags.every(tag => row.pattern.tags.includes(tag))) return false
   if (ignore !== 'written' && find.written && row.written !== find.written) return false
-  if (ignore !== 'drill' && find.drill && drillState(row) !== find.drill) return false
+  if (ignore !== 'drill' && find.drill && !drillStates(row).includes(find.drill)) return false
   if (ignore !== 'internalise' && find.internalise && askState(row) !== find.internalise) return false
   return true
 }
@@ -287,15 +294,21 @@ function PatternsBody({ userId }: { userId: string }) {
     }
   }
 
-  async function handleTraining({ id, drill, drillOff }: PatternRecord, next: PatternTraining) {
-    const set = (training: PatternTraining) =>
-      setPatterns(prev => prev && prev.map(entry => (entry.id === id ? { ...entry, ...training } : entry)))
+  /** Shows a change at once, and takes back that field alone if it could not be kept. */
+  async function change<K extends 'examples' | 'drillOff'>(
+    pattern: PatternRecord,
+    field: K,
+    next: PatternRecord[K],
+    save: () => Promise<void>,
+  ) {
+    const set = (value: PatternRecord[K]) =>
+      setPatterns(prev => prev && prev.map(entry => (entry.id === pattern.id ? { ...entry, [field]: value } : entry)))
     set(next)
     try {
-      await setPatternTraining(userId, id, next)
+      await save()
       setError(null)
     } catch (caught) {
-      set({ drill, drillOff })
+      set(pattern[field])
       setError(errorText(caught, 'Could not change that pattern.'))
     }
   }
@@ -357,7 +370,7 @@ function PatternsBody({ userId }: { userId: string }) {
       written: new Map(
         DESCRIPTIONS.map(written => [written, of('written', row => row.written === written)]),
       ),
-      drill: new Map(DRILL_STATES.map(state => [state, of('drill', row => drillState(row) === state)])),
+      drill: new Map(DRILL_STATES.map(state => [state, of('drill', row => drillStates(row).includes(state))])),
       internalise: {
         in: of('internalise', row => askState(row) === 'in'),
         out: of('internalise', row => askState(row) === 'out'),
@@ -512,7 +525,9 @@ function PatternsBody({ userId }: { userId: string }) {
             </h2>
             <div className="grid gap-2 sm:grid-cols-2">
               {items.map(row => {
-                const { id, name, drill } = row.pattern
+                const { id, name, examples, drillOff } = row.pattern
+                const goals = drillGoals(row.pattern)
+                const every = new Set(examples.map(line => line.drill)).size > 1 ? 'mixed' : examples[0]?.drill
                 return (
                   <div key={id} className="bg-surface border border-line rounded-card overflow-hidden grid items-stretch">
                     <ListRow
@@ -522,7 +537,11 @@ function PatternsBody({ userId }: { userId: string }) {
                       tags={
                         <>
                           <TagPills tags={row.pattern.tags.filter(entry => entry !== tag)} vocabulary={vocabulary} />
-                          {drill && <Tag tone="you">{drill === 'win' ? 'Win drill' : 'Draw drill'}</Tag>}
+                          {goals.length > 0 && (
+                            <Tag tone="you">
+                              {goals.length > 1 ? 'Win and draw drill' : goals[0] === 'win' ? 'Win drill' : 'Draw drill'}
+                            </Tag>
+                          )}
                         </>
                       }
                       sub={writtenLine(row)}
@@ -532,13 +551,32 @@ function PatternsBody({ userId }: { userId: string }) {
                           Flagged {row.times} time{row.times === 1 ? '' : 's'}
                         </span>
                       )}
-                      <Menu icon="target" label={`Drill ${name}`} value={DRILL[drill ?? 'off']} set={Boolean(drill)}>
+                      <Menu icon="target" label={`Drill ${name}`} value={drillStates(row).map(state => DRILL[state]).join(', ')} set={goals.length > 0}>
                         {() => (
                           <div className="flex flex-col gap-4">
-                            <PatternTrainingRows
-                              pattern={row.pattern}
-                              onChange={next => handleTraining(row.pattern, next)}
-                            />
+                            {examples.length > 0 ? (
+                              <DrillGoalRow
+                                label={examples.length > 1 ? `Drill all ${examples.length} examples` : 'Drill its example'}
+                                value={every}
+                                onChange={goal =>
+                                  change(row.pattern, 'examples', withDrillGoal(examples, 'all', goal), () =>
+                                    setExampleDrill(userId, id, 'all', goal),
+                                  )
+                                }
+                              />
+                            ) : (
+                              <p className="text-sm">Add an example, and it can be drilled against Stockfish.</p>
+                            )}
+                            {(row.questions > 0 || drillOff) && (
+                              <InternaliseRow
+                                off={Boolean(drillOff)}
+                                onChange={off =>
+                                  change(row.pattern, 'drillOff', off ? true : undefined, () =>
+                                    setPatternDrillOff(userId, id, off),
+                                  )
+                                }
+                              />
+                            )}
                           </div>
                         )}
                       </Menu>

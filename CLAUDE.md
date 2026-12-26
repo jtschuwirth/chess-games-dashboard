@@ -393,14 +393,15 @@ app does; the old notes are kept until each one is upheld or removed.
     pattern out (absent means asked), and its own page still asks it. `?pattern=` skips the
     set-up.
 21. **Drill patterns, at `/patterns/drill`, is playing them out against Stockfish.** `drill` on
-    a pattern is `win` or `draw`, absent means not drilled, and every example is a position
-    (`lib/pattern-play.ts`). It is `PracticeBoard` with a `drill`, and it ends itself: a win when
+    an **example** is `win` or `draw`, absent means not drilled, since one idea can be won in one
+    position and drawn in the next (`lib/pattern-play.ts`). A new example copies the last one's.
+    It was one goal for the whole pattern, which `normalizePattern` still hands to its examples. It is `PracticeBoard` with a `drill`, and it ends itself: a win when
     you have a mating piece against a bare king, a miss once `practiceVerdict` says the win or
     the draw has gone, a draw after `HOLD_MOVES` of your moves. A position that *starts* with a
     bare king is mated out. You hold a draw with the side that has less, unless you flipped the
     board on the example. The record is read off `practice`: a first try carries `goal`, one
-    played again does not and is not counted. `setPatternTraining` is the only writer of `drill`
-    and `drillOff`.
+    played again does not and is not counted. The list sets every
+    example at once and the pattern's page one at a time, both through `setExampleDrill`.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red

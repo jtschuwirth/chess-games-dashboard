@@ -11,6 +11,7 @@ import {
   deleteDoc,
   deleteField,
   updateDoc,
+  runTransaction,
   query,
   orderBy,
   where,
@@ -26,6 +27,7 @@ import {
   PATTERN_RETIRED_FIELDS,
   normalizePattern,
   patternBody,
+  withDrillGoal,
 } from './pattern'
 import {
   normalizeSettings,
@@ -81,7 +83,7 @@ import type {
   NewStudySectionTemplate,
   OpeningLine,
   PatternDrillStat,
-  PatternTraining,
+  DrillGoal,
   PatternRecord,
   ReviewedMistake,
   Source,
@@ -890,15 +892,31 @@ export async function savePatternDrill(
   )
 }
 
-/** How a pattern is trained. Only these two fields, so the rest of the write-up is not touched. */
-export async function setPatternTraining(
+/** Whether Internalise leaves a pattern out. The one field, so the rest of the write-up is not touched. */
+export async function setPatternDrillOff(userId: string, patternId: string, off: boolean): Promise<void> {
+  await updateDoc(doc(db, 'users', userId, PATTERNS, patternId), { drillOff: off ? true : deleteField() })
+}
+
+/**
+ * What one example of a pattern is drilled to, or every one. The examples are one array, so
+ * it is set on the list as it stands now rather than on the copy a page loaded.
+ */
+export async function setExampleDrill(
   userId: string,
   patternId: string,
-  { drill, drillOff }: PatternTraining,
+  which: number | 'all',
+  goal: DrillGoal | undefined,
 ): Promise<void> {
-  await updateDoc(doc(db, 'users', userId, PATTERNS, patternId), {
-    drill: drill ?? deleteField(),
-    drillOff: drillOff ?? deleteField(),
+  const ref = doc(db, 'users', userId, PATTERNS, patternId)
+  await runTransaction(db, async transaction => {
+    const found = await transaction.get(ref)
+    if (!found.exists()) throw new Error('This pattern is gone.')
+    const { examples } = normalizePattern({ ...found.data(), id: patternId } as PatternRecord)
+    transaction.update(ref, {
+      examples: withDrillGoal(examples, which, goal),
+      main: deleteField(),
+      drill: deleteField(),
+    })
   })
 }
 
