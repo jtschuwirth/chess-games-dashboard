@@ -4,7 +4,7 @@ import { useMemo } from 'react'
 import Chip from '@/components/Chip'
 import FilterRow from '@/components/FilterRow'
 import { NO_TAG } from '@/lib/mistakes'
-import { groupTags } from '@/lib/tags'
+import { groupTags, type TagGroup } from '@/lib/tags'
 
 /**
  * Your own tags as filter rows, one per group, for anything that carries them: a move of
@@ -15,12 +15,15 @@ export default function TagFilterRows({
   picked,
   onChange,
   noun,
+  groups,
 }: {
   /** The tags on each thing being narrowed, with the other rows in force and not this one. */
   tagged: string[][]
   picked: string[]
   onChange: (tags: string[]) => void
   noun: string
+  /** The vocabulary the tags are from. The mistakes' own when absent. */
+  groups?: TagGroup[]
 }) {
   const counts = useMemo(() => {
     // each counts once under every tag it carries, and once under "no tag" if it has none
@@ -51,7 +54,7 @@ export default function TagFilterRows({
 
   return (
     <>
-      {groupTags(ids).map(group => (
+      {groupTags(ids, groups).map(group => (
         <FilterRow
           key={group.tags[0].ids[0]}
           label={group.name}

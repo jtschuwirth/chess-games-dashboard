@@ -102,6 +102,25 @@ export function orderedStudyTags(ids: string[], tags: StudyTag[]): string[] {
     .map(entry => entry.id)
 }
 
+/**
+ * A list in sections, each thing once, under the first of its tags in the vocabulary's
+ * order. So arranging the maintainer with the narrow words first is what decides whether
+ * a rook ending is listed under rook endings or under endgames. Untagged comes last, as ''.
+ */
+export function sectionsByTag<T>(
+  items: T[],
+  tagsOf: (item: T) => string[],
+  tags: StudyTag[],
+): { tag: string; items: T[] }[] {
+  const by = new Map<string, T[]>()
+  for (const item of items) {
+    const tag = orderedStudyTags(tagsOf(item), tags)[0] ?? ''
+    by.set(tag, [...(by.get(tag) ?? []), item])
+  }
+  const order = orderedStudyTags([...by.keys()].filter(Boolean).sort(), tags)
+  return [...order, ''].flatMap(tag => (by.has(tag) ? [{ tag, items: by.get(tag)! }] : []))
+}
+
 /** How many studies carry each tag — what the maintainer counts before it removes one. */
 export function studyTagUsage(studies: Tagged[]): Map<string, number> {
   const counts = new Map<string, number>()

@@ -26,6 +26,7 @@ import {
   getPatternTags,
   getPatterns,
   savePatternPractice,
+  setPatternDrillOff,
   updatePattern,
 } from '@/lib/firestore'
 import ColorDot from '@/components/ColorDot'
@@ -83,14 +84,28 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
     setBusy(true)
     try {
       await updatePattern(userId, patternId, next)
-      // the form knows nothing of the tries, and saving leaves them on the document
-      setPattern(normalizePattern({ ...next, id: patternId, practice: pattern?.practice } as PatternRecord))
+      // the form knows nothing of these, and saving leaves them on the document
+      const { practice, drills, drillOff } = pattern ?? {}
+      setPattern(normalizePattern({ ...next, id: patternId, practice, drills, drillOff } as PatternRecord))
       setEditing(false)
       setError(null)
     } catch (caught) {
       setError(errorText(caught, 'Could not save that pattern.'))
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function handleDrillOff(off: boolean) {
+    const set = (value: boolean) =>
+      setPattern(current => current && { ...current, drillOff: value || undefined })
+    set(off)
+    try {
+      await setPatternDrillOff(userId, patternId, off)
+      setError(null)
+    } catch (caught) {
+      set(!off)
+      setError(errorText(caught, 'Could not change that.'))
     }
   }
 
@@ -184,6 +199,9 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
           <>
             <Button kind="default" icon="edit" onClick={() => setEditing(true)}>
               Edit
+            </Button>
+            <Button kind="default" onClick={() => handleDrillOff(!pattern.drillOff)}>
+              {pattern.drillOff ? 'Put in the drill' : 'Leave out of the drill'}
             </Button>
             {cardsOf(pattern).length > 0 && (
               <Button icon="target" href={withFrom(`/patterns/drill?pattern=${patternId}`, `/patterns/${patternId}`)}>

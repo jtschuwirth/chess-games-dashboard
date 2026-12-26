@@ -3,28 +3,39 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Button from '@/components/Button'
+import Chip from '@/components/Chip'
+import FilterRow from '@/components/FilterRow'
 import MoveTreeBoard from '@/components/MoveTreeBoard'
 import PatternLineCard from '@/components/PatternLineCard'
 import PageShell, { LoadError, errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
+import TagFilterRows from '@/components/TagFilterRows'
 import PageHeader from '@/components/ui/PageHeader'
+import Segmented from '@/components/ui/Segmented'
 import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
 import { useCrumb } from '@/lib/use-crumb'
 import { withFrom } from '@/lib/nav'
 import { playLabel, sideToMove } from '@/lib/board'
-import { getOpenings, getPatterns, savePatternDrill } from '@/lib/firestore'
+import { answersTwice } from '@/lib/changed-reads'
+import { RECORD_HINT, RECORD_LABEL, RECORD_STATES, inRecordState, readRecordFilter } from '@/lib/drill'
+import { getOpenings, getPatterns, getVocabulary, savePatternDrill } from '@/lib/firestore'
+import { readTags } from '@/lib/study-tags'
+import type { TagGroup } from '@/lib/tags'
 import { openingLabel } from '@/lib/opening'
 import { emptyTree, fenAt, type MoveTree, type Path } from '@/lib/movetree'
 import {
   LADDER,
-  dueCards,
-  drillSummary,
+  cardsOf,
+  dealOrder,
+  drillCards,
   judge,
+  matchesPatternDrill,
   reschedule,
   type PatternAnswer,
   type PatternCard,
+  type PatternDrillFilter,
 } from '@/lib/pattern-drill'
-import type { OpeningLine, PatternRecord } from '@/types/chess'
+import type { OpeningLine, PatternDrillStat, PatternRecord } from '@/types/chess'
 
 /** The board as it currently stands, and the card it belongs to. */
 interface Scratch {
@@ -32,6 +43,8 @@ interface Scratch {
   tree: MoveTree
   path: Path
 }
+
+const NO_FILTER: PatternDrillFilter = { tags: [], record: [], due: true }
 
 /**
  * The boundary drill: does the pattern still work here?
@@ -49,10 +62,15 @@ interface Scratch {
  * The question asks for the reason as well, which is the half nothing here can mark. It
  * is asked on **every** card, written or not: making the prompt depend on whether a
  * reason is stored would tell you something about the answer before you had given one.
+ *
+ * Two screens, as Practice is: the first picks which questions and the second asks them.
+ * One pattern's own drill, `?pattern=`, goes straight to the second, and works on a
+ * pattern left out of the rest.
  */
 function DrillBody({ userId }: { userId: string }) {
   /** One pattern's cards alone, from its own page. */
-  const only = useSearchParams().get('pattern')
+  const params = useSearchParams()
+  const only = params.get('pattern')
   const crumb = useCrumb({ href: '/patterns', label: 'Patterns' })
   const [patterns, setPatterns] = useState<PatternRecord[] | null>(null)
   /*
@@ -61,6 +79,16 @@ function DrillBody({ userId }: { userId: string }) {
     are what turns a board out of its game into "this is the Catalan".
   */
   const [openings, setOpenings] = useState<OpeningLine[]>([])
+  const [vocabulary, setVocabulary] = useState<TagGroup[]>([])
+  const [filter, setFilter] = useState<PatternDrillFilter>(() => ({
+    tags: readTags(params.getAll('tag')),
+    record: readRecordFilter(new URLSearchParams(params.toString())),
+    due: params.get('when') !== 'all',
+  }))
+  /** The questions being asked, taken once: the next must not move while you look at this one. */
+  const [queue, setQueue] = useState<PatternCard[] | null>(null)
+  /** What has been answered since the patterns were read, by card. */
+  const [stats, setStats] = useState<Record<string, PatternDrillStat>>({})
   const [loadError, setLoadError] = useState<string | null>(null)
   const [index, setIndex] = useState(0)
   const [said, setSaid] = useState<PatternAnswer | null>(null)
@@ -79,37 +107,63 @@ function DrillBody({ userId }: { userId: string }) {
   const [scratch, setScratch] = useState<Scratch | null>(null)
   const [now] = useState(() => Date.now())
 
-  const load = useCallback(
-    () =>
-      Promise.all([getPatterns(userId), getOpenings(userId)])
-        .then(([loadedPatterns, loadedOpenings]) => {
-          setPatterns(only ? loadedPatterns.filter(entry => entry.id === only) : loadedPatterns)
-          setOpenings(loadedOpenings)
-          setLoadError(null)
-        })
-        .catch(caught => setLoadError(errorText(caught, 'Could not load your patterns.'))),
-    [userId, only],
-  )
+  const load = useCallback(() => {
+    const tagsRead = answersTwice<TagGroup[]>(setVocabulary)
+    return Promise.all([
+      getPatterns(userId),
+      getOpenings(userId),
+      getVocabulary(userId, 'patterns', { onFresh: tagsRead.onFresh }),
+    ])
+      .then(([loadedPatterns, loadedOpenings, loadedTags]) => {
+        const found = only ? loadedPatterns.filter(entry => entry.id === only) : loadedPatterns
+        setPatterns(found)
+        if (only) setQueue(dealOrder(found.flatMap(cardsOf).filter(card => card.due <= now)))
+        setOpenings(loadedOpenings)
+        tagsRead.first(loadedTags)
+        setLoadError(null)
+      })
+      .catch(caught => setLoadError(errorText(caught, 'Could not load your patterns.')))
+  }, [userId, only, now])
 
   useEffect(() => {
     load()
   }, [load])
 
-  /*
-   * Taken once. Re-deriving it as answers land would re-sort the queue under you, which
-   * is the rule the game drill already follows and for the same reason: the next card
-   * must not move while you are looking at this one.
-   */
-  const queue = useMemo(
-    () => (patterns ? dueCards(patterns, now) : []),
-    [patterns, now],
+  useEffect(() => {
+    if (only) return
+    // the rest of the address stays: it says where Back goes
+    const query = new URLSearchParams(window.location.search)
+    for (const key of ['tag', 'record', 'when']) query.delete(key)
+    for (const tag of filter.tags) query.append('tag', tag)
+    if (filter.record.length > 0) query.set('record', filter.record.join(','))
+    if (!filter.due) query.set('when', 'all')
+    const text = query.toString()
+    window.history.replaceState(null, '', window.location.pathname + (text && `?${text}`))
+  }, [filter, only])
+
+  /** Everything that can be asked. Replaying the examples is the slow half, so answers are laid over it. */
+  const written = useMemo(
+    () => (patterns ? (only ? patterns.flatMap(cardsOf) : drillCards(patterns)) : []),
+    [patterns, only],
   )
-  const summary = useMemo(
-    () => (patterns ? drillSummary(patterns, now) : null),
-    [patterns, now],
+  const cards = useMemo(
+    () =>
+      written.map(entry => {
+        const stat = stats[entry.key]
+        return stat ? { ...entry, stat, due: stat.due } : entry
+      }),
+    [written, stats],
+  )
+  const matching = useMemo(
+    () => cards.filter(entry => matchesPatternDrill(entry, filter, now)),
+    [cards, filter, now],
+  )
+  const tagged = useMemo(
+    () => cards.filter(entry => matchesPatternDrill(entry, filter, now, 'tags')).map(entry => entry.tags),
+    [cards, filter, now],
   )
 
-  const card: PatternCard | undefined = queue[index]
+  const card: PatternCard | undefined = queue?.[index]
 
   /**
    * The card's own position, untouched.
@@ -146,15 +200,12 @@ function DrillBody({ userId }: { userId: string }) {
    * place to forget the session's own tally or the ladder.
    */
   async function record(answeredCard: PatternCard, correct: boolean) {
+    const stat = reschedule(answeredCard.stat, correct, Date.now())
     setAnswered(current => ({ ...current, [answeredCard.key]: correct }))
+    setStats(current => ({ ...current, [answeredCard.key]: stat }))
 
     try {
-      await savePatternDrill(
-        userId,
-        answeredCard.patternId,
-        answeredCard.pointId,
-        reschedule(answeredCard.stat, correct, Date.now()),
-      )
+      await savePatternDrill(userId, answeredCard.patternId, answeredCard.pointId, stat)
     } catch {
       // the answer is on screen either way; a failed write costs this card's place in
       // the ladder, not the session
@@ -182,6 +233,109 @@ function DrillBody({ userId }: { userId: string }) {
     next()
   }
 
+  function startDrill() {
+    setQueue(dealOrder(matching))
+    setIndex(0)
+    setSaid(null)
+    setAnswered({})
+    setSkipped([])
+    setScratch(null)
+  }
+
+  if (!queue) {
+    const inRecord = cards.filter(entry => matchesPatternDrill(entry, filter, now, 'record'))
+    const inWhen = cards.filter(entry => matchesPatternDrill(entry, filter, now, 'due'))
+    const from = new Set(matching.map(entry => entry.patternId)).size
+    const narrowed = filter.tags.length > 0 || filter.record.length > 0 || !filter.due
+    return (
+      <>
+        <PageHeader title="Drill patterns" crumb={crumb} sub="Pick which patterns to be asked about." />
+        {cards.length === 0 ? (
+          <EmptyState title="Nothing to ask yet" action={<Button href="/patterns">Back to patterns</Button>}>
+            Write what stops a pattern working and what it survives, or add an example to one filed under an
+            opening. Patterns left out of the drill are not asked.
+          </EmptyState>
+        ) : (
+          <div className="grid gap-6 nav:grid-cols-[minmax(0,1fr)_320px] items-start">
+            <Panel
+              flush
+              title="Narrow them down"
+              actions={
+                narrowed && (
+                  <Button kind="quiet" onClick={() => setFilter(NO_FILTER)}>
+                    Reset
+                  </Button>
+                )
+              }
+            >
+              <div className="p-4 nav:p-5 flex flex-col gap-5">
+                <FilterRow label="When">
+                  <Segmented
+                    label="When"
+                    options={[
+                      { value: true, label: `Due now, ${inWhen.filter(entry => entry.due <= now).length}` },
+                      {
+                        value: false,
+                        label: `All, ${inWhen.length}`,
+                        title: 'A right answer before its time is practice and does not move its next date',
+                      },
+                    ]}
+                    value={filter.due}
+                    onChange={due => setFilter(current => ({ ...current, due }))}
+                  />
+                </FilterRow>
+                <TagFilterRows
+                  tagged={tagged}
+                  picked={filter.tags}
+                  onChange={tags => setFilter(current => ({ ...current, tags }))}
+                  noun="question"
+                  groups={vocabulary}
+                />
+                <FilterRow label="Your record" title="How you did on these questions before">
+                  {RECORD_STATES.map(state => {
+                    const on = filter.record.includes(state)
+                    const count = inRecord.filter(entry => inRecordState(entry.stat, state)).length
+                    return (
+                      <Chip
+                        key={state}
+                        active={on}
+                        disabled={count === 0 && !on}
+                        title={`${RECORD_HINT[state]}: ${count} question${count === 1 ? '' : 's'}`}
+                        onClick={() =>
+                          setFilter(current => ({
+                            ...current,
+                            record: RECORD_STATES.filter(other => (other === state) !== current.record.includes(other)),
+                          }))
+                        }
+                      >
+                        {RECORD_LABEL[state]}
+                      </Chip>
+                    )
+                  })}
+                </FilterRow>
+              </div>
+            </Panel>
+            <div className="max-nav:sticky max-nav:bottom-0 max-nav:z-20 max-nav:-mx-4 nav:sticky nav:top-6">
+              <section className="bg-surface border border-line max-nav:border-x-0 max-nav:border-b-0 nav:rounded-card px-4 py-3 nav:p-5 flex nav:flex-col max-nav:items-center gap-4">
+                <div className="max-nav:shrink-0">
+                  <div className="text-lg nav:text-2xl font-semibold text-ink">{matching.length}</div>
+                  <div className="text-sm text-ink-3">
+                    question{matching.length === 1 ? '' : 's'} from {from} pattern
+                    {from === 1 ? '' : 's'}
+                  </div>
+                </div>
+                <Button size="lg" className="w-full" disabled={matching.length === 0} onClick={startDrill}>
+                  Start drilling
+                </Button>
+              </section>
+            </div>
+          </div>
+        )}
+      </>
+    )
+  }
+
+  const total = queue.length
   const done = Object.keys(answered).length
   const got = Object.values(answered).filter(Boolean).length
 
@@ -204,7 +358,7 @@ function DrillBody({ userId }: { userId: string }) {
   function controls() {
     return (
       <div className="flex items-center gap-2 flex-wrap">
-        <Button onClick={next}>{index + 1 < queue.length ? 'Next' : 'Finish'}</Button>
+        <Button onClick={next}>{index + 1 < total ? 'Next' : 'Finish'}</Button>
         <Button kind="quiet" href={withFrom(`/patterns/${card!.patternId}`, '/patterns/drill')}>
           Open the pattern
         </Button>
@@ -225,19 +379,20 @@ function DrillBody({ userId }: { userId: string }) {
   const skippedLine =
     skipped.length === 0
       ? ''
-      : ` You skipped ${skipped.length}. Nothing was recorded, so ${skipped.length === 1 ? 'it is' : 'they are'} still due.`
+      : ` You skipped ${skipped.length}. Nothing was recorded, so ${skipped.length === 1 ? 'it is' : 'they are'} as due as before.`
 
   return (
     <>
       <PageHeader
         title={only && patterns[0] ? `Drill ${patterns[0].name}` : 'Drill patterns'}
         crumb={crumb}
-        sub={
-          card
-            ? `${index + 1} of ${queue.length}${done > 0 ? `, ${got} of ${done} right` : ''}`
-            : summary && summary.total > 0
-              ? `${summary.total} question${summary.total === 1 ? '' : 's'}, ${summary.due} due`
-              : undefined
+        sub={card && `${index + 1} of ${total}${done > 0 ? `, ${got} of ${done} right` : ''}`}
+        actions={
+          !only && (
+            <Button kind="default" onClick={() => setQueue(null)}>
+              Choose questions
+            </Button>
+          )
         }
       />
 
@@ -246,10 +401,10 @@ function DrillBody({ userId }: { userId: string }) {
           title={done > 0 ? `${got} of ${done} right` : skipped.length > 0 ? 'Nothing answered' : 'Nothing due'}
           action={<Button href="/patterns">Back to patterns</Button>}
         >
-          {summary && summary.total === 0
+          {cards.length === 0
             ? 'Nothing to ask yet. Write what stops a pattern working and what it survives, or add an example to one filed under an opening.'
             : done > 0
-              ? `That is everything due. A right answer comes back after ${LADDER.join(', ')} days in turn, a miss tomorrow.${skippedLine}`
+              ? `That is all of them. A right answer comes back after ${LADDER.join(', ')} days in turn, a miss tomorrow.${skippedLine}`
               : skipped.length > 0
                 ? skippedLine.trim()
                 : 'Everything is scheduled ahead. Come back when something falls due.'}

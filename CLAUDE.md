@@ -380,6 +380,14 @@ app does; the old notes are kept until each one is upheld or removed.
 17. **The drill's board and what is said about it sit side by side** from 900px. Replaces
     *The card is one column, and the board is on top of it*.
 18. **A list opens beside the board on Openings**: a press selects, a second one opens.
+19. **The patterns list is sections with the filters down the side** (`rail` on `Library`).
+    Each pattern is listed once, under the first of its tags in the vocabulary's order
+    (`sectionsByTag`), so arranging the tags arranges the list. Filter counts are drawn.
+    Replaces the one column of rows in *The overview is a finder, not a wall of cards*.
+20. **The pattern drill picks its questions first**, as Practice does: tags (any of), your
+    record, and due now or all, kept in the address. A right answer before a card is due
+    leaves its date alone. A pattern can be left out of the drill (`drillOff`, absent means
+    drilled), and its own page still drills it. `?pattern=` skips the set-up.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red

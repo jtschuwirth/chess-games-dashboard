@@ -3,14 +3,20 @@
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import PageShell, { errorText } from '@/components/PageShell'
-import { drillSummary } from '@/lib/pattern-drill'
-import Chip from '@/components/Chip'
+import { cardsOf, drillSummary } from '@/lib/pattern-drill'
 import PatternForm from '@/components/PatternForm'
 import TagPills from '@/components/TagPills'
-import Library, { List, ListRow } from '@/components/ui/Library'
+import Library, { ListRow } from '@/components/ui/Library'
 import PageHeader from '@/components/ui/PageHeader'
 import { Notice, Skeleton } from '@/components/ui/States'
-import { getGames, getOpenings, getPatternTags, getPatterns, savePattern } from '@/lib/firestore'
+import {
+  getGames,
+  getOpenings,
+  getPatternTags,
+  getPatterns,
+  savePattern,
+  setPatternDrillOff,
+} from '@/lib/firestore'
 import {
   DESCRIPTIONS,
   ESSENTIALS_SECTIONS,
@@ -22,8 +28,10 @@ import {
 } from '@/lib/pattern'
 import type { Description } from '@/lib/pattern'
 import {
+  STUDY_TAG_SWATCH,
   offeredStudyTags,
   readTags,
+  sectionsByTag,
   studyTagName,
   type StudyTag,
 } from '@/lib/study-tags'
@@ -44,12 +52,14 @@ interface Row {
   /** Points under each of the method's four questions, in the table's own order. */
   points: number[]
   times: number
+  /** How many questions the drill can ask about it, whether or not it is left out. */
+  questions: number
 }
 
 /**
  * What the finder is looking for.
  *
- * All four live in the query string, so a narrowed list is a link and Back from a
+ * All of it lives in the query string, so a narrowed list is a link and Back from a
  * write-up returns to the slice you came from rather than to everything — the
  * dashboard's rule, for the same reason.
  */
@@ -58,6 +68,16 @@ interface Find {
   /** Tags a row must carry — all of them, which is how two tags narrow a list. */
   tags: string[]
   written: Description | null
+  drill: DrillState | null
+}
+
+/** Asked about in the drill, or marked to be left out. A pattern with nothing to ask is neither. */
+type DrillState = 'in' | 'out'
+
+const DRILL: Record<DrillState, string> = { in: 'In the drill', out: 'Left out' }
+
+function drillState({ pattern, questions }: Row): DrillState | null {
+  return pattern.drillOff ? 'out' : questions > 0 ? 'in' : null
 }
 
 const WRITTEN: Record<Description, string> = {
@@ -66,10 +86,11 @@ const WRITTEN: Record<Description, string> = {
   nothing: 'Not written up',
 }
 
-const NOTHING: Find = { text: '', tags: [], written: null }
+const NOTHING: Find = { text: '', tags: [], written: null, drill: null }
 
 function readFind(params: ReturnType<typeof useSearchParams>): Find {
   const written = params.get('written')
+  const drill = params.get('drill')
   return {
     text: params.get('q') ?? '',
     // a tag is not checked against the vocabulary: one the list no longer offers may
@@ -78,6 +99,7 @@ function readFind(params: ReturnType<typeof useSearchParams>): Find {
     // an unknown value is dropped rather than passed through, so a hand-typed URL
     // cannot invent a category the list has no way to draw
     written: DESCRIPTIONS.includes(written as Description) ? (written as Description) : null,
+    drill: drill === 'in' || drill === 'out' ? drill : null,
   }
 }
 
@@ -86,6 +108,7 @@ function writeFind(find: Find): string {
   if (find.text.trim()) query.set('q', find.text.trim())
   for (const tag of find.tags) query.append('tag', tag)
   if (find.written) query.set('written', find.written)
+  if (find.drill) query.set('drill', find.drill)
   const text = query.toString()
   return text ? `?${text}` : ''
 }
@@ -114,6 +137,7 @@ function matches(row: Row, find: Find, vocabulary: StudyTag[], ignore?: keyof Fi
   }
   if (ignore !== 'tags' && !find.tags.every(tag => row.pattern.tags.includes(tag))) return false
   if (ignore !== 'written' && find.written && row.written !== find.written) return false
+  if (ignore !== 'drill' && find.drill && drillState(row) !== find.drill) return false
   return true
 }
 
@@ -130,9 +154,52 @@ function writtenLine({ pattern, written, points }: Row): string {
         ? 'Conditions only'
         : 'Not written up yet',
     examples > 0 ? `${examples} example${examples === 1 ? '' : 's'}` : '',
+    pattern.drillOff ? 'left out of the drill' : '',
   ]
     .filter(Boolean)
     .join(', ')
+}
+
+/** One filter down the side of the list, and a chip on a phone. */
+function RailItem({
+  on,
+  count,
+  dot,
+  onClick,
+  children,
+}: {
+  on: boolean
+  count: number
+  dot?: string
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      disabled={count === 0 && !on}
+      onClick={onClick}
+      className={`flex items-center gap-2 min-h-[30px] max-nav:min-h-[38px] px-2.5 py-1 rounded-control border text-sm text-left transition-colors disabled:opacity-45 ${
+        on
+          ? 'bg-fill-you border-you text-you'
+          : 'border-transparent max-nav:border-line-strong text-ink-2 enabled:hover:text-ink enabled:hover:bg-raised'
+      }`}
+    >
+      {dot && <span aria-hidden="true" className={`w-[7px] h-[7px] shrink-0 rounded-full ${dot}`} />}
+      <span className="min-w-0 flex-1">{children}</span>
+      <span className={`text-xs ${on ? '' : 'text-ink-3'}`}>{count}</span>
+    </button>
+  )
+}
+
+function RailGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-col gap-1.5">
+      <span className="text-sm font-medium text-ink nav:px-2.5">{label}</span>
+      <div className="flex nav:flex-col max-nav:flex-wrap gap-0.5 max-nav:gap-2">{children}</div>
+    </div>
+  )
 }
 
 function PatternsBody({ userId }: { userId: string }) {
@@ -143,6 +210,8 @@ function PatternsBody({ userId }: { userId: string }) {
   const [vocabulary, setVocabulary] = useState<StudyTag[]>([])
   const [adding, setAdding] = useState(false)
   const [find, setFind] = useState<Find>(() => readFind(searchParams))
+  /** Whether the filters are unfolded, which only a phone asks. */
+  const [filtering, setFiltering] = useState(false)
   const [busy, setBusy] = useState(false)
   const [mountedAt] = useState(() => Date.now())
   const [error, setError] = useState<string | null>(null)
@@ -202,6 +271,21 @@ function PatternsBody({ userId }: { userId: string }) {
     }
   }
 
+  async function handleDrillOff(id: string, off: boolean) {
+    const set = (value: boolean) =>
+      setPatterns(
+        prev => prev && prev.map(entry => (entry.id === id ? { ...entry, drillOff: value || undefined } : entry)),
+      )
+    set(off)
+    try {
+      await setPatternDrillOff(userId, id, off)
+      setError(null)
+    } catch (caught) {
+      set(!off)
+      setError(errorText(caught, 'Could not change that pattern.'))
+    }
+  }
+
   const rows = useMemo<Row[]>(
     () =>
       (patterns ?? [])
@@ -210,6 +294,7 @@ function PatternsBody({ userId }: { userId: string }) {
           written: describedBy(pattern),
           points: pointsBySection(pattern.essentials),
           times: timesTagged(games, pattern),
+          questions: cardsOf(pattern).length,
         }))
         .sort((a, b) => a.pattern.name.localeCompare(b.pattern.name)),
     [patterns, games],
@@ -218,6 +303,11 @@ function PatternsBody({ userId }: { userId: string }) {
   const shown = useMemo(
     () => rows.filter(row => matches(row, find, vocabulary)),
     [rows, find, vocabulary],
+  )
+
+  const sections = useMemo(
+    () => sectionsByTag(shown, row => row.pattern.tags, vocabulary),
+    [shown, vocabulary],
   )
 
   /*
@@ -233,13 +323,8 @@ function PatternsBody({ userId }: { userId: string }) {
   )
 
   /**
-   * How many each chip would give you, measured with the other rows in force but not
+   * How many each filter would give you, measured with the other rows in force but not
    * with its own.
-   *
-   * They are not drawn: a number on every chip is a column of digits to look past, and
-   * on a row of three it mostly repeats what the list underneath already says. What
-   * they decide is which chips have nothing behind them, and what the tooltip answers
-   * when you want the figure anyway.
    */
   const counts = useMemo(() => {
     const of = (ignore: keyof Find, test: (row: Row) => boolean) =>
@@ -258,13 +343,22 @@ function PatternsBody({ userId }: { userId: string }) {
       written: new Map(
         DESCRIPTIONS.map(written => [written, of('written', row => row.written === written)]),
       ),
+      drill: {
+        in: of('drill', row => drillState(row) === 'in'),
+        out: of('drill', row => drillState(row) === 'out'),
+      },
     }
   }, [rows, find, tags, vocabulary])
 
   // how much the boundary drill has waiting, which is what the link says
   // read once at mount: calling the clock in a render is what the purity rule forbids,
   // and a due count that changed mid-render would be a different answer each time
-  const drill = drillSummary(patterns ?? [], mountedAt)
+  const drill = useMemo(() => drillSummary(patterns ?? [], mountedAt), [patterns, mountedAt])
+  const swatch = (tag: string) => {
+    const color = vocabulary.find(entry => entry.id === tag)?.color
+    return color && color !== 'zinc' ? STUDY_TAG_SWATCH[color] : undefined
+  }
+  const picked = find.tags.length + (find.written ? 1 : 0) + (find.drill ? 1 : 0)
 
   if (adding) {
     return (
@@ -306,36 +400,69 @@ function PatternsBody({ userId }: { userId: string }) {
         onChange: text => setFind(current => ({ ...current, text })),
         placeholder: 'Name, tag or condition',
       }}
-      filters={
-        <>
-          {tags.map(tag => (
-            <Chip
-              key={tag}
-              active={find.tags.includes(tag)}
-              disabled={!find.tags.includes(tag) && (counts.tag.get(tag) ?? 0) === 0}
-              count={counts.tag.get(tag) ?? 0}
-              onClick={() =>
-                setFind(c => ({
-                  ...c,
-                  tags: c.tags.includes(tag) ? c.tags.filter(entry => entry !== tag) : [...c.tags, tag],
-                }))
-              }
-            >
-              {studyTagName(tag, vocabulary)}
-            </Chip>
-          ))}
-          {DESCRIPTIONS.map(written => (
-            <Chip
-              key={written}
-              active={find.written === written}
-              disabled={find.written !== written && (counts.written.get(written) ?? 0) === 0}
-              count={counts.written.get(written) ?? 0}
-              onClick={() => setFind(c => ({ ...c, written: c.written === written ? null : written }))}
-            >
-              {WRITTEN[written]}
-            </Chip>
-          ))}
-        </>
+      rail={
+        <div className="nav:sticky nav:top-6 flex flex-col gap-4 min-w-0">
+          <Button
+            kind="default"
+            icon="sliders"
+            className="nav:hidden self-start"
+            aria-expanded={filtering}
+            onClick={() => setFiltering(now => !now)}
+          >
+            {picked > 0 ? `Filters, ${picked} on` : 'Filters'}
+          </Button>
+          <div className={`flex flex-col gap-5 ${filtering ? '' : 'max-nav:hidden'}`}>
+            {tags.length > 0 && (
+              <RailGroup label="Tags">
+                {tags.map(tag => (
+                  <RailItem
+                    key={tag}
+                    on={find.tags.includes(tag)}
+                    count={counts.tag.get(tag) ?? 0}
+                    dot={swatch(tag)}
+                    onClick={() =>
+                      setFind(c => ({
+                        ...c,
+                        tags: c.tags.includes(tag) ? c.tags.filter(entry => entry !== tag) : [...c.tags, tag],
+                      }))
+                    }
+                  >
+                    {studyTagName(tag, vocabulary)}
+                  </RailItem>
+                ))}
+              </RailGroup>
+            )}
+            <RailGroup label="Written up">
+              {DESCRIPTIONS.map(written => (
+                <RailItem
+                  key={written}
+                  on={find.written === written}
+                  count={counts.written.get(written) ?? 0}
+                  onClick={() => setFind(c => ({ ...c, written: c.written === written ? null : written }))}
+                >
+                  {WRITTEN[written]}
+                </RailItem>
+              ))}
+            </RailGroup>
+            <RailGroup label="Drill">
+              {(['in', 'out'] as const).map(state => (
+                <RailItem
+                  key={state}
+                  on={find.drill === state}
+                  count={counts.drill[state]}
+                  onClick={() => setFind(c => ({ ...c, drill: c.drill === state ? null : state }))}
+                >
+                  {DRILL[state]}
+                </RailItem>
+              ))}
+            </RailGroup>
+            {picked > 0 && (
+              <Button kind="quiet" size="sm" className="self-start" onClick={() => setFind(c => ({ ...NOTHING, text: c.text }))}>
+                Clear filters
+              </Button>
+            )}
+          </div>
+        </div>
       }
       error={error}
       onRetry={() => setReload(n => n + 1)}
@@ -345,23 +472,53 @@ function PatternsBody({ userId }: { userId: string }) {
       onClear={() => setFind(NOTHING)}
       empty={{ title: 'No patterns yet', text: 'Start with the idea you keep missing.' }}
     >
-      <List>
-        {shown.map(row => (
-          <ListRow
-            key={row.pattern.id}
-            href={`/patterns/${row.pattern.id}`}
-            title={row.pattern.name}
-            tags={<TagPills tags={row.pattern.tags} vocabulary={vocabulary} />}
-            sub={writtenLine(row)}
-          >
-            {row.times > 0 && (
-              <span className="text-sm whitespace-nowrap">
-                Flagged {row.times} time{row.times === 1 ? '' : 's'}
-              </span>
-            )}
-          </ListRow>
+      <div className="flex flex-col gap-7 min-w-0">
+        {sections.map(({ tag, items }) => (
+          <section key={tag} className="flex flex-col gap-2.5">
+            <h2 className="flex items-center gap-2 text-md font-semibold text-ink">
+              {swatch(tag) && <span aria-hidden="true" className={`w-2 h-2 rounded-full ${swatch(tag)}`} />}
+              {tag ? studyTagName(tag, vocabulary) : 'No tag'}
+              <span className="text-sm font-normal text-ink-3">{items.length}</span>
+            </h2>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {items.map(row => {
+                const { id, name, drillOff } = row.pattern
+                const ask = drillOff
+                  ? `Put ${name} in the drill`
+                  : `Leave ${name} out of the drill`
+                return (
+                  <div key={id} className="bg-surface border border-line rounded-card overflow-hidden grid items-stretch">
+                    <ListRow
+                      href={`/patterns/${id}`}
+                      title={name}
+                      // the heading already says the first one
+                      tags={<TagPills tags={row.pattern.tags.filter(entry => entry !== tag)} vocabulary={vocabulary} />}
+                      sub={writtenLine(row)}
+                    >
+                      {row.times > 0 && (
+                        <span className="text-sm whitespace-nowrap">
+                          Flagged {row.times} time{row.times === 1 ? '' : 's'}
+                        </span>
+                      )}
+                      {(row.questions > 0 || drillOff) && (
+                        <Button
+                          kind="quiet"
+                          icon="target"
+                          className={drillOff ? 'opacity-50' : 'text-you!'}
+                          aria-label={ask}
+                          aria-pressed={!drillOff}
+                          title={ask}
+                          onClick={() => handleDrillOff(id, !drillOff)}
+                        />
+                      )}
+                    </ListRow>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
         ))}
-      </List>
+      </div>
     </Library>
   )
 }

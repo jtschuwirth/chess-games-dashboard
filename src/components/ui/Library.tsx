@@ -55,6 +55,7 @@ export default function Library({
   actions,
   search,
   filters,
+  rail,
   error,
   onRetry,
   loading,
@@ -71,6 +72,8 @@ export default function Library({
   search: { value: string; onChange: (value: string) => void; placeholder: string }
   /** Chips or a segmented control, beside the search box. */
   filters?: React.ReactNode
+  /** Filters down the side of the list instead, where there are too many for a row. */
+  rail?: React.ReactNode
   error?: string | null
   /** Offered while there is nothing to show, which is what a failed read leaves. */
   onRetry?: () => void
@@ -119,15 +122,18 @@ export default function Library({
             </div>
             {filters && <div className="flex items-center gap-2 flex-wrap">{filters}</div>}
           </div>
-          {shown === 0 ? (
-            <List>
-              <EmptyState title="Nothing matches" action={<Button kind="default" onClick={onClear}>Clear the search</Button>}>
-                Try another word, or take a filter off.
-              </EmptyState>
-            </List>
-          ) : (
-            children
-          )}
+          <div className={rail ? 'grid gap-6 nav:grid-cols-[200px_minmax(0,1fr)] items-start' : 'contents'}>
+            {rail}
+            {shown === 0 ? (
+              <List>
+                <EmptyState title="Nothing matches" action={<Button kind="default" onClick={onClear}>Clear the search</Button>}>
+                  Try another word, or take a filter off.
+                </EmptyState>
+              </List>
+            ) : (
+              children
+            )}
+          </div>
         </>
       )}
     </>

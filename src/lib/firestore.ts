@@ -889,6 +889,11 @@ export async function savePatternDrill(
   )
 }
 
+/** Whether the drill leaves a pattern out. The one field, so the rest of the write-up is not touched. */
+export async function setPatternDrillOff(userId: string, patternId: string, off: boolean): Promise<void> {
+  await updateDoc(doc(db, 'users', userId, PATTERNS, patternId), { drillOff: off ? true : deleteField() })
+}
+
 /** A finished game against a bot from one of a pattern's positions, kept on the pattern. */
 export async function savePatternPractice(
   userId: string,

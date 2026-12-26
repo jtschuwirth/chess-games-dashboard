@@ -21,6 +21,8 @@ import type { Color, PatternDrillStat, PatternLine, PatternRecord } from '@/type
 import { ESSENTIALS_SECTIONS, drillsItsLines, lineHome, lineTree, pointId } from './pattern'
 import { fenAt, mainLine, mainLineFrom, nodeAt } from './movetree'
 import { sideToMove } from './board'
+import { matchesRecord, type RecordState } from './drill'
+import { carriesTag } from './mistakes'
 
 /** Which way the card's question is answered. */
 export type PatternAnswer = 'works' | 'fails'
@@ -35,6 +37,8 @@ interface CardBase {
   /** What the drill record is filed under on the pattern. */
   pointId: string
   patternName: string
+  /** The pattern's own tags, which is what the drill is narrowed by. */
+  tags: string[]
   stat: PatternDrillStat | null
   /** When it next falls due. A card never answered is due now. */
   due: number
@@ -117,6 +121,9 @@ const DAY = 24 * 60 * 60 * 1000
  * A miss drops to the bottom of the ladder rather than one rung down. The boundaries are
  * the whole point of the method, and getting one wrong means the pattern is not learned
  * in the way that matters — which is worth seeing again tomorrow rather than in a week.
+ *
+ * A right answer before the card was due is practice: it counts as a try and leaves the
+ * schedule alone, or drilling one tag twice in an evening would push it out by weeks.
  */
 export function reschedule(
   stat: PatternDrillStat | null,
@@ -124,6 +131,9 @@ export function reschedule(
   now: number,
 ): PatternDrillStat {
   const attempts = (stat?.attempts ?? 0) + 1
+  if (stat && correct && now < stat.due) {
+    return { ...stat, attempts, correct: stat.correct + 1, lastAt: now, lastCorrect: true }
+  }
   const streak = correct ? (stat?.streak ?? 0) + 1 : 0
   const rung = Math.min(Math.max(streak - 1, 0), LADDER.length - 1)
 
@@ -194,6 +204,7 @@ function lineCard(pattern: PatternRecord, line: PatternLine): Omit<LineCard, 'st
     patternId: pattern.id,
     pointId: lineCardId(line, moves),
     patternName: pattern.name,
+    tags: pattern.tags,
     fen,
     orientation: line.orientation ?? 'white',
     moves,
@@ -236,6 +247,7 @@ export function cardsOf(pattern: PatternRecord): PatternCard[] {
         patternId: pattern.id,
         pointId: point.id,
         patternName: pattern.name,
+        tags: pattern.tags,
         fen: point.fen ?? null,
         originalFen: original,
         text: point.text,
@@ -268,7 +280,7 @@ export function cardsOf(pattern: PatternRecord): PatternCard[] {
 }
 
 /**
- * The cards to put in front of you now, soonest due first.
+ * The order cards are put in front of you, soonest due first.
  *
  * A card never answered is due at 0, so new material leads — the same instinct the game
  * drill follows, for the same reason: a boundary you have never been asked about is the
@@ -288,12 +300,10 @@ export function cardsOf(pattern: PatternRecord): PatternCard[] {
  * Nothing re-sorts mid-session. The queue is taken once and answered in that order, or
  * the next card would move while you were looking at it.
  */
-export function dueCards(patterns: PatternRecord[], now: number): PatternCard[] {
+export function dealOrder(cards: PatternCard[]): PatternCard[] {
   const seen = new Map<string, number>()
 
-  return patterns
-    .flatMap(cardsOf)
-    .filter(card => card.due <= now)
+  return [...cards]
     .sort((a, b) => a.due - b.due || a.key.localeCompare(b.key))
     .map(card => {
       const rank = seen.get(card.patternId) ?? 0
@@ -304,9 +314,40 @@ export function dueCards(patterns: PatternRecord[], now: number): PatternCard[] 
     .map(entry => entry.card)
 }
 
-/** Everything a pattern could ask, and how much of it is waiting. */
+/** Every card of the patterns you drill, which leaves out the ones marked `drillOff`. */
+export function drillCards(patterns: PatternRecord[]): PatternCard[] {
+  return patterns.filter(pattern => !pattern.drillOff).flatMap(cardsOf)
+}
+
+export function dueCards(patterns: PatternRecord[], now: number): PatternCard[] {
+  return dealOrder(drillCards(patterns).filter(card => card.due <= now))
+}
+
+/** Which cards to drill. The tags and the record are each any of the ones picked. */
+export interface PatternDrillFilter {
+  tags: string[]
+  record: RecordState[]
+  /** Only what the ladder says is due, rather than everything. */
+  due: boolean
+}
+
+/** `ignore` leaves one row out, which is how that row's own chips are counted. */
+export function matchesPatternDrill(
+  card: PatternCard,
+  filter: PatternDrillFilter,
+  now: number,
+  ignore?: keyof PatternDrillFilter,
+): boolean {
+  return (
+    (ignore === 'tags' || carriesTag(card.tags, filter.tags)) &&
+    (ignore === 'record' || matchesRecord(card.stat, filter.record)) &&
+    (ignore === 'due' || !filter.due || card.due <= now)
+  )
+}
+
+/** Everything the drill could ask, and how much of it is waiting. */
 export function drillSummary(patterns: PatternRecord[], now: number) {
-  const all = patterns.flatMap(cardsOf)
+  const all = drillCards(patterns)
   const due = all.filter(card => card.due <= now)
   const unseen = all.filter(card => card.stat === null)
   const withBoard = all.filter(card => card.fen !== null)
