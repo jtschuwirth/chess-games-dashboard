@@ -9,7 +9,6 @@ import DrillGoalRow from '@/components/DrillGoalRow'
 import InternaliseRow from '@/components/InternaliseRow'
 import TagPills from '@/components/TagPills'
 import Menu from '@/components/ui/Menu'
-import Tag from '@/components/ui/Tag'
 import Library, { ListRow } from '@/components/ui/Library'
 import PageHeader from '@/components/ui/PageHeader'
 import { Notice, Skeleton } from '@/components/ui/States'
@@ -166,7 +165,7 @@ function matches(row: Row, find: Find, vocabulary: StudyTag[], ignore?: keyof Fi
 }
 
 /** What is written, in words: which description it carries, how far it got, and its examples. */
-function writtenLine({ pattern, written, points }: Row): string {
+function writtenLine({ pattern, written, points, times }: Row): string {
   const examples = pattern.examples.length
   const answered = ESSENTIALS_SECTIONS.filter((_, at) => points[at] > 0).length
   return [
@@ -178,6 +177,7 @@ function writtenLine({ pattern, written, points }: Row): string {
         ? 'Conditions only'
         : 'Not written up yet',
     examples > 0 ? `${examples} example${examples === 1 ? '' : 's'}` : '',
+    times > 0 ? `flagged ${times} time${times === 1 ? '' : 's'}` : '',
   ]
     .filter(Boolean)
     .join(', ')
@@ -527,31 +527,31 @@ function PatternsBody({ userId }: { userId: string }) {
               {items.map(row => {
                 const { id, name, examples, drillOff } = row.pattern
                 const goals = drillGoals(row.pattern)
+                const others = row.pattern.tags.filter(entry => entry !== tag)
                 const every = new Set(examples.map(line => line.drill)).size > 1 ? 'mixed' : examples[0]?.drill
                 return (
                   <div key={id} className="bg-surface border border-line rounded-card overflow-hidden grid items-stretch">
                     <ListRow
                       href={`/patterns/${id}`}
                       title={name}
-                      // the heading already says the first one
-                      tags={
+                      sub={
                         <>
-                          <TagPills tags={row.pattern.tags.filter(entry => entry !== tag)} vocabulary={vocabulary} />
-                          {goals.length > 0 && (
-                            <Tag tone="you">
-                              {goals.length > 1 ? 'Win and draw drill' : goals[0] === 'win' ? 'Win drill' : 'Draw drill'}
-                            </Tag>
+                          {writtenLine(row)}
+                          {/* the heading already says the first one */}
+                          {others.length > 0 && (
+                            <span className="flex gap-1.5 flex-wrap mt-1.5">
+                              <TagPills tags={others} vocabulary={vocabulary} />
+                            </span>
                           )}
                         </>
                       }
-                      sub={writtenLine(row)}
                     >
-                      {row.times > 0 && (
-                        <span className="text-sm whitespace-nowrap">
-                          Flagged {row.times} time{row.times === 1 ? '' : 's'}
-                        </span>
-                      )}
-                      <Menu icon="target" label={`Drill ${name}`} value={drillStates(row).map(state => DRILL[state]).join(', ')} set={goals.length > 0}>
+                      <Menu
+                        compact
+                        label={`Drill ${name}`}
+                        value={goals.length > 1 ? 'Win and draw' : DRILL[goals[0] ?? 'off']}
+                        set={goals.length > 0}
+                      >
                         {() => (
                           <div className="flex flex-col gap-4">
                             {examples.length > 0 ? (

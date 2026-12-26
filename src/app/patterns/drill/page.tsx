@@ -140,8 +140,8 @@ function DrillBody({ userId }: { userId: string }) {
 
       {cards.length === 0 ? (
         <EmptyState title="Nothing to drill yet" action={<Button href="/patterns">Back to patterns</Button>}>
-          Mark an example to win or to draw, under its board on the pattern&apos;s page. The target beside a pattern in the
-          list marks all of its examples at once.
+          Mark an example to win or to draw, under its board on the pattern&apos;s page. The button on a pattern in the list
+          marks all of its examples at once.
         </EmptyState>
       ) : (
         <DrillSetup

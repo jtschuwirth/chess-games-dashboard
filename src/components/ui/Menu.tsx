@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useRef } from 'react'
-import Icon, { type IconName } from '@/components/ui/Icon'
+import Icon from '@/components/ui/Icon'
 
 /**
  * A button showing a value, and the small panel that changes it. A native popover, so it
@@ -12,7 +12,7 @@ export default function Menu({
   value,
   set,
   width = '18rem',
-  icon,
+  compact,
   children,
 }: {
   label: string
@@ -20,8 +20,8 @@ export default function Menu({
   /** Whether it narrows anything: a set filter is blue. */
   set: boolean
   width?: string
-  /** The button as an icon alone, where there is one a row. The label and value are its name. */
-  icon?: IconName
+  /** The value alone, at one width, where there is a button on every row. The label is still its name. */
+  compact?: boolean
   /** Handed a way to close itself, for a choice that ends the visit. */
   children: (close: () => void) => React.ReactNode
 }) {
@@ -46,21 +46,21 @@ export default function Menu({
         ref={button}
         type="button"
         popoverTarget={id}
-        aria-label={icon && `${label}: ${value}`}
-        title={icon && `${label}: ${value}`}
-        className={icon ? `inline-flex items-center justify-center w-[34px] h-[34px] max-nav:w-10 max-nav:h-10 shrink-0 rounded-control transition-colors hover:bg-raised ${set ? 'text-you' : 'text-ink-3 hover:text-ink'}` : `inline-flex items-center gap-2 h-[34px] max-nav:h-10 px-3 rounded-control border text-sm whitespace-nowrap shrink-0 transition-colors ${
+        aria-label={compact ? `${label}: ${value}` : undefined}
+        title={compact ? `${label}: ${value}` : undefined}
+        className={`inline-flex items-center gap-2 h-[34px] max-nav:h-10 px-3 rounded-control border text-sm whitespace-nowrap shrink-0 transition-colors ${
+          compact ? 'w-[8.25rem] justify-between' : ''
+        } ${
           set ? 'bg-fill-you border-you text-you' : 'bg-surface border-line-strong text-ink-2 hover:text-ink'
         }`}
       >
-        {icon ? (
-          <Icon name={icon} />
-        ) : (
-          <>
-            {label}
-            <span className={`font-medium max-w-48 truncate ${set ? 'text-you' : 'text-ink'}`}>{value}</span>
-            <Icon name="down" size="w-3.5 h-3.5" />
-          </>
-        )}
+        {!compact && label}
+        <span
+          className={`font-medium max-w-48 truncate ${set ? 'text-you' : compact ? 'text-ink-3' : 'text-ink'}`}
+        >
+          {value}
+        </span>
+        <Icon name="down" size="w-3.5 h-3.5" />
       </button>
       <div
         ref={panel}
