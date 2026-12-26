@@ -1,0 +1,65 @@
+/* Tokens. The only place a colour, size or radius is defined. */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces: graphite with a trace of the board's green in it */
+  --color-inset: #121411;        /* sidebar, inputs, wells */
+  --color-page: #171916;         /* page */
+  --color-surface: #1f221d;      /* cards, tables */
+  --color-raised: #292d26;       /* hover, segmented thumb, menus */
+  --color-line: #33382f;         /* hairlines */
+  --color-line-strong: #4b5246;  /* control borders */
+
+  /* Ink */
+  --color-ink: #ecede4;          /* headings, values */
+  --color-ink-2: #bcc0b3;        /* body, secondary */
+  --color-ink-3: #979d8f;        /* captions. The dimmest text allowed */
+
+  /* Action: the board's light square. One per view */
+  --color-action: #ebecd0;
+  --color-action-hover: #f7f8e4;
+  --color-action-ink: #171916;
+
+  /* Meaning. Each hue has one job */
+  --color-you: #86bbee;          /* selected, focused, or written by you */
+  --color-engine: #bba8f2;       /* said by the engine */
+  --color-win: #86c785;
+  --color-draw: #979d8f;
+  --color-loss: #ee7f74;
+  --color-blunder: #f4776b;      /* ?? */
+  --color-mistake: #ecb756;      /* ?  and anything that needs attention */
+
+  /* Fills for bars and dots, darker than the text versions */
+  --fill-win: #5f9f5f;
+  --fill-draw: #6d7366;
+  --fill-loss: #c5564c;
+  --fill-you: #86bbee24;
+  --fill-engine: #bba8f221;
+  --fill-mistake: #ecb75621;
+  --fill-loss-soft: #ee7f741f;
+  --fill-win-soft: #86c7851f;
+
+  /* Board */
+  --board-light: #ebecd0;
+  --board-dark: #7b9a5e;
+
+  /* Type: one family. Figures are always tabular */
+  --font-sans: "Fira Sans", "Segoe UI", system-ui, sans-serif;
+  --text-xs: 12px;    /* captions, tags. The smallest size allowed */
+  --text-sm: 13px;    /* tables, controls */
+  --text-base: 14px;  /* body */
+  --text-md: 16px;    /* card titles */
+  --text-lg: 20px;    /* section figures, detail titles */
+  --text-xl: 26px;    /* page title */
+  --text-2xl: 34px;   /* the one headline figure on a view */
+
+  /* Space: 4px steps */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px;
+
+  /* Shape: tight. Nothing is a pill except a dot */
+  --radius-sm: 3px;   /* tags, marks */
+  --radius: 5px;      /* controls */
+  --radius-lg: 7px;   /* cards, dialogs, boards */
+  --control: 34px;    /* control height, desktop */
+  --control-touch: 44px;
+}

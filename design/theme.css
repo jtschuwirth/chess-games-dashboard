@@ -1,0 +1,68 @@
+/* Paste into src/app/globals.css in place of the current :root and @theme blocks.
+   Load the font in layout.tsx:
+   Fira_Sans({ variable: "--font-fira", subsets: ["latin"], weight: ["400", "500", "600", "700"] }) */
+@import "tailwindcss";
+@source not "../../design";
+
+:root { color-scheme: dark; }
+
+@theme {
+  --color-inset: #121411;
+  --color-page: #171916;
+  --color-surface: #1f221d;
+  --color-raised: #292d26;
+  --color-line: #33382f;
+  --color-line-strong: #4b5246;
+  --color-ink: #ecede4;
+  --color-ink-2: #bcc0b3;
+  --color-ink-3: #979d8f;
+  --color-action: #ebecd0;
+  --color-action-hover: #f7f8e4;
+  --color-action-ink: #171916;
+  --color-you: #86bbee;
+  --color-engine: #bba8f2;
+  --color-win: #86c785;
+  --color-draw: #979d8f;
+  --color-loss: #ee7f74;
+  --color-blunder: #f4776b;
+  --color-mistake: #ecb756;
+
+  /* fills for bars, dots and tinted backgrounds */
+  --color-fill-win: #5f9f5f;
+  --color-fill-draw: #6d7366;
+  --color-fill-loss: #c5564c;
+  --color-fill-you: #86bbee24;
+  --color-fill-engine: #bba8f221;
+  --color-fill-mistake: #ecb75621;
+  --color-fill-loss-soft: #ee7f741f;
+  --color-fill-win-soft: #86c7851f;
+
+  --color-board-light: #ebecd0;
+  --color-board-dark: #7b9a5e;
+
+  --radius-tag: 3px;
+  --radius-control: 5px;
+  --radius-card: 7px;
+
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-xl: 26px;
+  --text-2xl: 34px;
+}
+
+@theme inline {
+  --font-sans: var(--font-fira), "Segoe UI", system-ui, sans-serif;
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-ink-2);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keep from the current file: the html touch-action rule and the 16px phone input rule. */
