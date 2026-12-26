@@ -10,7 +10,7 @@ import Icon from '@/components/ui/Icon'
 import { isYourMove } from '@/lib/daily'
 import { getDailyGames, getPatterns, getProfile } from '@/lib/firestore'
 import { NAV_GROUPS, NAV_SECTIONS, PHONE_TABS, sectionOf } from '@/lib/nav'
-import { drillSummary } from '@/lib/pattern-drill'
+import { drillSummary } from '@/lib/internalise'
 import { OPEN_SYNC, useSyncCount } from '@/lib/synced'
 import { useSectionHref } from '@/lib/use-section-href'
 

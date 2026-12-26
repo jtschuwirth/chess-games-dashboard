@@ -3,9 +3,12 @@
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import PageShell, { errorText } from '@/components/PageShell'
-import { cardsOf, drillSummary } from '@/lib/pattern-drill'
+import { cardsOf, drillSummary } from '@/lib/internalise'
 import PatternForm from '@/components/PatternForm'
+import PatternTrainingRows from '@/components/PatternTrainingRows'
 import TagPills from '@/components/TagPills'
+import Menu from '@/components/ui/Menu'
+import Tag from '@/components/ui/Tag'
 import Library, { ListRow } from '@/components/ui/Library'
 import PageHeader from '@/components/ui/PageHeader'
 import { Notice, Skeleton } from '@/components/ui/States'
@@ -15,7 +18,7 @@ import {
   getPatternTags,
   getPatterns,
   savePattern,
-  setPatternDrillOff,
+  setPatternTraining,
 } from '@/lib/firestore'
 import {
   DESCRIPTIONS,
@@ -40,7 +43,9 @@ import type {
   GameRecord,
   NewPattern,
   OpeningLine,
+  DrillGoal,
   PatternRecord,
+  PatternTraining,
 } from '@/types/chess'
 import Button from '@/components/Button'
 
@@ -52,7 +57,7 @@ interface Row {
   /** Points under each of the method's four questions, in the table's own order. */
   points: number[]
   times: number
-  /** How many questions the drill can ask about it, whether or not it is left out. */
+  /** How many questions Internalise can ask about it, whether or not it is left out. */
   questions: number
 }
 
@@ -69,14 +74,22 @@ interface Find {
   tags: string[]
   written: Description | null
   drill: DrillState | null
+  internalise: AskState | null
 }
 
-/** Asked about in the drill, or marked to be left out. A pattern with nothing to ask is neither. */
-type DrillState = 'in' | 'out'
+type DrillState = DrillGoal | 'off'
 
-const DRILL: Record<DrillState, string> = { in: 'In the drill', out: 'Left out' }
+const DRILL: Record<DrillState, string> = { win: 'To win', draw: 'To draw', off: 'Not drilled' }
+const DRILL_STATES = Object.keys(DRILL) as DrillState[]
 
-function drillState({ pattern, questions }: Row): DrillState | null {
+/** Asked about in Internalise, or marked to be left out. A pattern with nothing to ask is neither. */
+type AskState = 'in' | 'out'
+
+const ASK: Record<AskState, string> = { in: 'Asked about', out: 'Left out' }
+
+const drillState = ({ pattern }: Row): DrillState => pattern.drill ?? 'off'
+
+function askState({ pattern, questions }: Row): AskState | null {
   return pattern.drillOff ? 'out' : questions > 0 ? 'in' : null
 }
 
@@ -86,11 +99,12 @@ const WRITTEN: Record<Description, string> = {
   nothing: 'Not written up',
 }
 
-const NOTHING: Find = { text: '', tags: [], written: null, drill: null }
+const NOTHING: Find = { text: '', tags: [], written: null, drill: null, internalise: null }
 
 function readFind(params: ReturnType<typeof useSearchParams>): Find {
   const written = params.get('written')
   const drill = params.get('drill')
+  const internalise = params.get('internalise')
   return {
     text: params.get('q') ?? '',
     // a tag is not checked against the vocabulary: one the list no longer offers may
@@ -99,7 +113,8 @@ function readFind(params: ReturnType<typeof useSearchParams>): Find {
     // an unknown value is dropped rather than passed through, so a hand-typed URL
     // cannot invent a category the list has no way to draw
     written: DESCRIPTIONS.includes(written as Description) ? (written as Description) : null,
-    drill: drill === 'in' || drill === 'out' ? drill : null,
+    drill: DRILL_STATES.includes(drill as DrillState) ? (drill as DrillState) : null,
+    internalise: internalise === 'in' || internalise === 'out' ? internalise : null,
   }
 }
 
@@ -109,6 +124,7 @@ function writeFind(find: Find): string {
   for (const tag of find.tags) query.append('tag', tag)
   if (find.written) query.set('written', find.written)
   if (find.drill) query.set('drill', find.drill)
+  if (find.internalise) query.set('internalise', find.internalise)
   const text = query.toString()
   return text ? `?${text}` : ''
 }
@@ -138,6 +154,7 @@ function matches(row: Row, find: Find, vocabulary: StudyTag[], ignore?: keyof Fi
   if (ignore !== 'tags' && !find.tags.every(tag => row.pattern.tags.includes(tag))) return false
   if (ignore !== 'written' && find.written && row.written !== find.written) return false
   if (ignore !== 'drill' && find.drill && drillState(row) !== find.drill) return false
+  if (ignore !== 'internalise' && find.internalise && askState(row) !== find.internalise) return false
   return true
 }
 
@@ -154,7 +171,6 @@ function writtenLine({ pattern, written, points }: Row): string {
         ? 'Conditions only'
         : 'Not written up yet',
     examples > 0 ? `${examples} example${examples === 1 ? '' : 's'}` : '',
-    pattern.drillOff ? 'left out of the drill' : '',
   ]
     .filter(Boolean)
     .join(', ')
@@ -271,17 +287,15 @@ function PatternsBody({ userId }: { userId: string }) {
     }
   }
 
-  async function handleDrillOff(id: string, off: boolean) {
-    const set = (value: boolean) =>
-      setPatterns(
-        prev => prev && prev.map(entry => (entry.id === id ? { ...entry, drillOff: value || undefined } : entry)),
-      )
-    set(off)
+  async function handleTraining({ id, drill, drillOff }: PatternRecord, next: PatternTraining) {
+    const set = (training: PatternTraining) =>
+      setPatterns(prev => prev && prev.map(entry => (entry.id === id ? { ...entry, ...training } : entry)))
+    set(next)
     try {
-      await setPatternDrillOff(userId, id, off)
+      await setPatternTraining(userId, id, next)
       setError(null)
     } catch (caught) {
-      set(!off)
+      set({ drill, drillOff })
       setError(errorText(caught, 'Could not change that pattern.'))
     }
   }
@@ -343,22 +357,23 @@ function PatternsBody({ userId }: { userId: string }) {
       written: new Map(
         DESCRIPTIONS.map(written => [written, of('written', row => row.written === written)]),
       ),
-      drill: {
-        in: of('drill', row => drillState(row) === 'in'),
-        out: of('drill', row => drillState(row) === 'out'),
+      drill: new Map(DRILL_STATES.map(state => [state, of('drill', row => drillState(row) === state)])),
+      internalise: {
+        in: of('internalise', row => askState(row) === 'in'),
+        out: of('internalise', row => askState(row) === 'out'),
       },
     }
   }, [rows, find, tags, vocabulary])
 
-  // how much the boundary drill has waiting, which is what the link says
+  // how much Internalise has waiting, which is what the link says
   // read once at mount: calling the clock in a render is what the purity rule forbids,
   // and a due count that changed mid-render would be a different answer each time
-  const drill = useMemo(() => drillSummary(patterns ?? [], mountedAt), [patterns, mountedAt])
+  const internalise = useMemo(() => drillSummary(patterns ?? [], mountedAt), [patterns, mountedAt])
   const swatch = (tag: string) => {
     const color = vocabulary.find(entry => entry.id === tag)?.color
     return color && color !== 'zinc' ? STUDY_TAG_SWATCH[color] : undefined
   }
-  const picked = find.tags.length + (find.written ? 1 : 0) + (find.drill ? 1 : 0)
+  const picked = find.tags.length + (find.written ? 1 : 0) + (find.drill ? 1 : 0) + (find.internalise ? 1 : 0)
 
   if (adding) {
     return (
@@ -385,11 +400,14 @@ function PatternsBody({ userId }: { userId: string }) {
           <Button kind="default" href="/settings?tab=tags&kind=patterns">
             Manage tags
           </Button>
-          {drill.total > 0 && (
-            <Button kind="default" href="/patterns/drill">
-              {drill.due > 0 ? `Drill ${drill.due} due` : 'Drill'}
+          {internalise.total > 0 && (
+            <Button kind="default" href="/patterns/internalise">
+              {internalise.due > 0 ? `Internalise, ${internalise.due} due` : 'Internalise'}
             </Button>
           )}
+          <Button kind="default" icon="target" href="/patterns/drill">
+            Drill
+          </Button>
           <Button icon="plus" onClick={() => setAdding(true)}>
             New pattern
           </Button>
@@ -445,14 +463,26 @@ function PatternsBody({ userId }: { userId: string }) {
               ))}
             </RailGroup>
             <RailGroup label="Drill">
-              {(['in', 'out'] as const).map(state => (
+              {DRILL_STATES.map(state => (
                 <RailItem
                   key={state}
                   on={find.drill === state}
-                  count={counts.drill[state]}
+                  count={counts.drill.get(state) ?? 0}
                   onClick={() => setFind(c => ({ ...c, drill: c.drill === state ? null : state }))}
                 >
                   {DRILL[state]}
+                </RailItem>
+              ))}
+            </RailGroup>
+            <RailGroup label="Internalise">
+              {(['in', 'out'] as const).map(state => (
+                <RailItem
+                  key={state}
+                  on={find.internalise === state}
+                  count={counts.internalise[state]}
+                  onClick={() => setFind(c => ({ ...c, internalise: c.internalise === state ? null : state }))}
+                >
+                  {ASK[state]}
                 </RailItem>
               ))}
             </RailGroup>
@@ -482,17 +512,19 @@ function PatternsBody({ userId }: { userId: string }) {
             </h2>
             <div className="grid gap-2 sm:grid-cols-2">
               {items.map(row => {
-                const { id, name, drillOff } = row.pattern
-                const ask = drillOff
-                  ? `Put ${name} in the drill`
-                  : `Leave ${name} out of the drill`
+                const { id, name, drill } = row.pattern
                 return (
                   <div key={id} className="bg-surface border border-line rounded-card overflow-hidden grid items-stretch">
                     <ListRow
                       href={`/patterns/${id}`}
                       title={name}
                       // the heading already says the first one
-                      tags={<TagPills tags={row.pattern.tags.filter(entry => entry !== tag)} vocabulary={vocabulary} />}
+                      tags={
+                        <>
+                          <TagPills tags={row.pattern.tags.filter(entry => entry !== tag)} vocabulary={vocabulary} />
+                          {drill && <Tag tone="you">{drill === 'win' ? 'Win drill' : 'Draw drill'}</Tag>}
+                        </>
+                      }
                       sub={writtenLine(row)}
                     >
                       {row.times > 0 && (
@@ -500,17 +532,16 @@ function PatternsBody({ userId }: { userId: string }) {
                           Flagged {row.times} time{row.times === 1 ? '' : 's'}
                         </span>
                       )}
-                      {(row.questions > 0 || drillOff) && (
-                        <Button
-                          kind="quiet"
-                          icon="target"
-                          className={drillOff ? 'opacity-50' : 'text-you!'}
-                          aria-label={ask}
-                          aria-pressed={!drillOff}
-                          title={ask}
-                          onClick={() => handleDrillOff(id, !drillOff)}
-                        />
-                      )}
+                      <Menu icon="target" label={`Drill ${name}`} value={DRILL[drill ?? 'off']} set={Boolean(drill)}>
+                        {() => (
+                          <div className="flex flex-col gap-4">
+                            <PatternTrainingRows
+                              pattern={row.pattern}
+                              onChange={next => handleTraining(row.pattern, next)}
+                            />
+                          </div>
+                        )}
+                      </Menu>
                     </ListRow>
                   </div>
                 )

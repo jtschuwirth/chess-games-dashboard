@@ -242,7 +242,8 @@ src/
 │   ├── models/[id]/page.tsx    # One model game: the board and the commentary
 │   ├── models/[id]/drill/page.tsx # Guess the next move, from the marked start
 │   ├── patterns/page.tsx       # Thematic patterns: list + create
-│   ├── patterns/drill/page.tsx # Does the pattern still work here?
+│   ├── patterns/internalise/page.tsx # Does the pattern still work here?
+│   ├── patterns/drill/page.tsx # Play its examples out against Stockfish
 │   ├── tags/page.tsx           # Redirects to settings
 │   ├── guides/page.tsx         # Exercise guides: list + create
 │   ├── guides/[id]/page.tsx    # One sheet: the positions, solved on a board
@@ -315,7 +316,8 @@ src/
 │   ├── pattern.ts              # thematic patterns: kinds, PGN parsing, tag plumbing
 │   ├── maia.ts                 # Maia-3, the human-like bot, in a worker of its own
 │   ├── practice.ts             # a game against Maia from a position: clocks, endings, tries
-│   ├── pattern-drill.ts        # the boundary drill: cards off 3a/3b, and when they come back
+│   ├── pattern-play.ts         # a pattern's examples as positions to win or hold
+│   ├── internalise.ts          # the boundary drill: cards off 3a/3b, and when they come back
 │   ├── mistakes.ts             # marked moves as rows: the square, the piece, the heatmap
 │   ├── endgame.ts              # which ending a position is, by what each side has left
 │   ├── exercise.ts             # a coach's sheet: guides, exercises, how far through
@@ -384,10 +386,21 @@ app does; the old notes are kept until each one is upheld or removed.
     Each pattern is listed once, under the first of its tags in the vocabulary's order
     (`sectionsByTag`), so arranging the tags arranges the list. Filter counts are drawn.
     Replaces the one column of rows in *The overview is a finder, not a wall of cards*.
-20. **The pattern drill picks its questions first**, as Practice does: tags (any of), your
-    record, and due now or all, kept in the address. A right answer before a card is due
-    leaves its date alone. A pattern can be left out of the drill (`drillOff`, absent means
-    drilled), and its own page still drills it. `?pattern=` skips the set-up.
+20. **The boundary drill is Internalise**, at `/patterns/internalise` (`lib/internalise.ts`):
+    where the notes below say *pattern drill* or `/patterns/drill`, they mean it. It picks its
+    questions first, as Practice does: tags (any of), your record, and due now or all, kept in
+    the address. A right answer before a card is due leaves its date alone. `drillOff` leaves a
+    pattern out (absent means asked), and its own page still asks it. `?pattern=` skips the
+    set-up.
+21. **Drill patterns, at `/patterns/drill`, is playing them out against Stockfish.** `drill` on
+    a pattern is `win` or `draw`, absent means not drilled, and every example is a position
+    (`lib/pattern-play.ts`). It is `PracticeBoard` with a `drill`, and it ends itself: a win when
+    you have a mating piece against a bare king, a miss once `practiceVerdict` says the win or
+    the draw has gone, a draw after `HOLD_MOVES` of your moves. A position that *starts* with a
+    bare king is mated out. You hold a draw with the side that has less, unless you flipped the
+    board on the example. The record is read off `practice`: a first try carries `goal`, one
+    played again does not and is not counted. `setPatternTraining` is the only writer of `drill`
+    and `drillOff`.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red

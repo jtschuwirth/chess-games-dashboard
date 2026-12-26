@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useRef } from 'react'
-import Icon from '@/components/ui/Icon'
+import Icon, { type IconName } from '@/components/ui/Icon'
 
 /**
  * A button showing a value, and the small panel that changes it. A native popover, so it
@@ -12,6 +12,7 @@ export default function Menu({
   value,
   set,
   width = '18rem',
+  icon,
   children,
 }: {
   label: string
@@ -19,6 +20,8 @@ export default function Menu({
   /** Whether it narrows anything: a set filter is blue. */
   set: boolean
   width?: string
+  /** The button as an icon alone, where there is one a row. The label and value are its name. */
+  icon?: IconName
   /** Handed a way to close itself, for a choice that ends the visit. */
   children: (close: () => void) => React.ReactNode
 }) {
@@ -30,8 +33,10 @@ export default function Menu({
     const at = button.current?.getBoundingClientRect()
     const node = panel.current
     if (!at || !node) return
-    node.style.top = `${at.bottom + 6}px`
-    node.style.maxHeight = `${Math.max(200, window.innerHeight - at.bottom - 20)}px`
+    // from low on the page it moves up, but never past what leaves it 200px
+    const top = Math.min(at.bottom + 6, window.innerHeight - Math.min(node.offsetHeight, 200) - 12)
+    node.style.top = `${top}px`
+    node.style.maxHeight = `${Math.max(200, window.innerHeight - top - 14)}px`
     node.style.left = `${Math.max(12, Math.min(at.left, window.innerWidth - node.offsetWidth - 12))}px`
   }
 
@@ -41,13 +46,21 @@ export default function Menu({
         ref={button}
         type="button"
         popoverTarget={id}
-        className={`inline-flex items-center gap-2 h-[34px] max-nav:h-10 px-3 rounded-control border text-sm whitespace-nowrap shrink-0 transition-colors ${
+        aria-label={icon && `${label}: ${value}`}
+        title={icon && `${label}: ${value}`}
+        className={icon ? `inline-flex items-center justify-center w-[34px] h-[34px] max-nav:w-10 max-nav:h-10 shrink-0 rounded-control transition-colors hover:bg-raised ${set ? 'text-you' : 'text-ink-3 hover:text-ink'}` : `inline-flex items-center gap-2 h-[34px] max-nav:h-10 px-3 rounded-control border text-sm whitespace-nowrap shrink-0 transition-colors ${
           set ? 'bg-fill-you border-you text-you' : 'bg-surface border-line-strong text-ink-2 hover:text-ink'
         }`}
       >
-        {label}
-        <span className={`font-medium max-w-48 truncate ${set ? 'text-you' : 'text-ink'}`}>{value}</span>
-        <Icon name="down" size="w-3.5 h-3.5" />
+        {icon ? (
+          <Icon name={icon} />
+        ) : (
+          <>
+            {label}
+            <span className={`font-medium max-w-48 truncate ${set ? 'text-you' : 'text-ink'}`}>{value}</span>
+            <Icon name="down" size="w-3.5 h-3.5" />
+          </>
+        )}
       </button>
       <div
         ref={panel}

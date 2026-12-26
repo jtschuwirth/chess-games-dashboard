@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import PageShell, { LoadError, errorText } from '@/components/PageShell'
 import PatternForm from '@/components/PatternForm'
 import PatternStudy from '@/components/PatternStudy'
+import PatternTrainingRows from '@/components/PatternTrainingRows'
 import PlayFromHere from '@/components/PlayFromHere'
 import TagPractice from '@/components/TagPractice'
 import Button from '@/components/Button'
@@ -16,7 +17,8 @@ import { ListRow } from '@/components/ui/Library'
 import PageHeader from '@/components/ui/PageHeader'
 import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
 import { formatDate } from '@/lib/days'
-import { cardsOf } from '@/lib/pattern-drill'
+import { cardsOf } from '@/lib/internalise'
+import { playCardsOf } from '@/lib/pattern-play'
 import { useCrumb } from '@/lib/use-crumb'
 import { withFrom } from '@/lib/nav'
 import {
@@ -26,7 +28,7 @@ import {
   getPatternTags,
   getPatterns,
   savePatternPractice,
-  setPatternDrillOff,
+  setPatternTraining,
   updatePattern,
 } from '@/lib/firestore'
 import ColorDot from '@/components/ColorDot'
@@ -35,7 +37,7 @@ import { orderedStudyTags, studyTagName, type StudyTag } from '@/lib/study-tags'
 import { withTry } from '@/lib/practice'
 import { trainableMistakes } from '@/lib/review'
 import { answersTwice } from '@/lib/changed-reads'
-import type { GameRecord, NewPattern, OpeningLine, PatternRecord } from '@/types/chess'
+import type { GameRecord, NewPattern, OpeningLine, PatternRecord, PatternTraining } from '@/types/chess'
 import ConfirmDelete from '@/components/ConfirmDelete'
 
 function PatternBody({ userId, patternId }: { userId: string; patternId: string }) {
@@ -85,8 +87,8 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
     try {
       await updatePattern(userId, patternId, next)
       // the form knows nothing of these, and saving leaves them on the document
-      const { practice, drills, drillOff } = pattern ?? {}
-      setPattern(normalizePattern({ ...next, id: patternId, practice, drills, drillOff } as PatternRecord))
+      const { practice, drills, drill, drillOff } = pattern ?? {}
+      setPattern(normalizePattern({ ...next, id: patternId, practice, drills, drill, drillOff } as PatternRecord))
       setEditing(false)
       setError(null)
     } catch (caught) {
@@ -96,15 +98,15 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
     }
   }
 
-  async function handleDrillOff(off: boolean) {
-    const set = (value: boolean) =>
-      setPattern(current => current && { ...current, drillOff: value || undefined })
-    set(off)
+  async function handleTraining(next: PatternTraining) {
+    const before = { drill: pattern?.drill, drillOff: pattern?.drillOff }
+    const set = (training: PatternTraining) => setPattern(current => current && { ...current, ...training })
+    set(next)
     try {
-      await setPatternDrillOff(userId, patternId, off)
+      await setPatternTraining(userId, patternId, next)
       setError(null)
     } catch (caught) {
-      set(!off)
+      set(before)
       setError(errorText(caught, 'Could not change that.'))
     }
   }
@@ -200,11 +202,19 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
             <Button kind="default" icon="edit" onClick={() => setEditing(true)}>
               Edit
             </Button>
-            <Button kind="default" onClick={() => handleDrillOff(!pattern.drillOff)}>
-              {pattern.drillOff ? 'Put in the drill' : 'Leave out of the drill'}
-            </Button>
             {cardsOf(pattern).length > 0 && (
-              <Button icon="target" href={withFrom(`/patterns/drill?pattern=${patternId}`, `/patterns/${patternId}`)}>
+              <Button
+                kind="default"
+                href={withFrom(`/patterns/internalise?pattern=${patternId}`, `/patterns/${patternId}`)}
+              >
+                Internalise
+              </Button>
+            )}
+            {playCardsOf(pattern).length > 0 && (
+              <Button
+                icon="target"
+                href={withFrom(`/patterns/drill?pattern=${patternId}&start=1`, `/patterns/${patternId}`)}
+              >
                 Drill this pattern
               </Button>
             )}
@@ -231,6 +241,9 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
           />
         )}
       >
+        <Panel title="Training">
+          <PatternTrainingRows pattern={pattern} onChange={handleTraining} />
+        </Panel>
         <Panel title="Games where you missed it" flush>
           {flagged.length === 0 ? (
             <p className="px-5 py-4 text-sm text-ink-3">

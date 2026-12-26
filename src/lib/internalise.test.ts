@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { NO_TAG } from './mistakes'
 import { normalizePattern } from './pattern'
-import { cardsOf, drillCards, dueCards, matchesPatternDrill, reschedule } from './pattern-drill'
+import { cardsOf, drillCards, dueCards, matchesPatternDrill, reschedule } from './internalise'
 import { sectionsByTag } from './study-tags'
 import type { PatternRecord } from '@/types/chess'
 

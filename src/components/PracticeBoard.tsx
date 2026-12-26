@@ -6,6 +6,7 @@ import Button from '@/components/Button'
 import ColorDot from '@/components/ColorDot'
 import ConfirmDelete from '@/components/ConfirmDelete'
 import { errorText } from '@/components/PageShell'
+import { Notice } from '@/components/ui/States'
 import TryList, { TRY_RESULT } from '@/components/TryList'
 import { ENGINE_DEPTH } from '@/lib/analysis'
 import { STANDING_LABEL, standingOf, type Standing } from '@/lib/bands'
@@ -15,23 +16,28 @@ import { analyzePosition, search } from '@/lib/engine'
 import { MAIA_MAX, MAIA_STEP, type Maia } from '@/lib/maia'
 import { moveNumberAt } from '@/lib/movetree'
 import {
+  HOLD_MOVES,
+  adjudicate,
   botLabel,
   checkFlag,
-  claimDraw,
   claimWin,
   clockAt,
+  drillOutcome,
+  fitsGoal,
   makeMove,
   matesLoneKing,
   practiceVerdict,
   priorFens,
+  reachedGoal,
   resign,
+  settleWin,
   startGame,
   takeBack,
   takeBackPlies,
   type LiveGame,
 } from '@/lib/practice'
 import { formatEval } from '@/lib/review'
-import type { Color, PracticeGame } from '@/types/chess'
+import { COLOR_LABEL, type Color, type DrillGoal, type PracticeGame } from '@/types/chess'
 
 const OUTCOME = { win: 'You won', draw: 'Draw', loss: 'You lost' }
 
@@ -39,6 +45,29 @@ const OUTCOME = { win: 'You won', draw: 'Draw', loss: 'You lost' }
 function clockText(seconds: number): string {
   // rounded up, so a clock still running never reads as nothing left
   return seconds < 10 ? (Math.ceil(seconds * 10) / 10).toFixed(1) : formatClock(Math.ceil(seconds))
+}
+
+/** One of a run of positions, each with a result to reach. It ends by itself, and Next follows. */
+interface Drill {
+  goal: DrillGoal
+  name: string
+  /** `3 of 12`. */
+  place: string
+  last: boolean
+  onNext: () => void
+}
+
+const GOAL: Record<DrillGoal, string> = { win: 'win', draw: 'hold the draw' }
+
+/** How a drilled position went, said against what was asked of it. */
+function drillLine(goal: DrillGoal, { result, ending }: NonNullable<LiveGame['over']>): string {
+  if (ending === 'adjudication') {
+    if (result === 'loss') return 'This is lost now.'
+    return goal === 'win' ? 'This is no longer winning.' : `Held for ${HOLD_MOVES} moves.`
+  }
+  if (ending === 'claim') return 'What you have left mates the bare king.'
+  if (ending === 'resignation') return 'You gave up.'
+  return `${OUTCOME[result]} by ${ending}.`
 }
 
 /**
@@ -54,6 +83,7 @@ export default function PracticeBoard({
   onFinished,
   onLevel,
   onLeave,
+  drill,
 }: {
   from: { fen: string; before: string[] }
   setup: { bot: 'maia' | 'stockfish'; level: number; control: string; color: Color }
@@ -61,17 +91,21 @@ export default function PracticeBoard({
   tries: PracticeGame[]
   /** Called once, when the game ends. Rejects when it could not be kept. */
   onFinished: (played: PracticeGame) => Promise<void>
-  onLevel: (level: number) => void
+  onLevel?: (level: number) => void
   onLeave: () => void
+  drill?: Drill
 }) {
   const { color, control, level } = setup
   const stockfish = setup.bot === 'stockfish'
+  const goal = drill?.goal
   const name = botLabel({ level, bot: stockfish ? 'stockfish' : undefined })
   // the position's own numbering, which a pasted one brings with it
   const startPly = (moveNumberAt(from.fen, 0) - 1) * 2 + (sideToMove(from.fen) === 'black' ? 1 : 0)
   const [startedAt, setStartedAt] = useState(() => Date.now())
   const [game, setGame] = useState<LiveGame>(() => startGame(from.fen, color, control, startedAt))
   const [now, setNow] = useState(startedAt)
+  /** Set by playing the position again, which a drill does not count. */
+  const [retried, setRetried] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** Asked again after Maia failed to answer. */
   const [asks, setAsks] = useState(0)
@@ -108,19 +142,24 @@ export default function PracticeBoard({
       .then(uci => {
         if (dropped) return
         const at = Date.now()
-        setGame(current =>
-          makeMove(current, { from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4) || undefined }, at),
-        )
+        setGame(current => {
+          const moved = makeMove(
+            current,
+            { from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4) || undefined },
+            at,
+          )
+          return goal ? settleWin(moved, at) : moved
+        })
         setNow(at)
       })
       .catch(caught => {
-        if (!dropped) setError(errorText(caught, 'Maia did not answer.'))
+        if (!dropped) setError(errorText(caught, `${name} did not answer.`))
       })
 
     return () => {
       dropped = true
     }
-  }, [maiaToMove, game, from.before, level, maia, asks])
+  }, [maiaToMove, game, from.before, level, maia, asks, goal, name])
 
   /** Where you stood at the start, at depth: what a verdict is measured against. */
   const [start, setStart] = useState<{ fen: string; band: Standing } | null>(null)
@@ -151,6 +190,14 @@ export default function PracticeBoard({
     job.promise
       .then(found => {
         const cp = found.moves[0].cp
+        if (goal) {
+          const at = Date.now()
+          setGame(current => {
+            const result = current.fen === game.fen && drillOutcome(goal, startBand, standingOf(cp), current)
+            return result ? adjudicate(current, result, at) : current
+          })
+          return
+        }
         const kind = practiceVerdict(startBand, standingOf(cp))
         if (!kind) return
         setVerdict(current =>
@@ -161,7 +208,7 @@ export default function PracticeBoard({
       })
       .catch(() => {})
     return () => job.cancel()
-  }, [game.fen, game.over, game.sans.length, startBand, color, startedAt])
+  }, [game.fen, game.over, game.sans.length, startBand, color, startedAt, goal])
 
   const keep = useCallback(
     (ended: LiveGame) =>
@@ -174,10 +221,12 @@ export default function PracticeBoard({
         control,
         result: ended.over!.result,
         ending: ended.over!.ending,
+        // the first try is the one that counts, as in Practice
+        ...(goal && !retried ? { goal } : {}),
         ...(ended.tookBack ? { tookBack: true } : {}),
         moves: ended.sans,
       }).catch(caught => setError(errorText(caught, 'This game could not be saved.'))),
-    [onFinished, startedAt, color, level, stockfish, control],
+    [onFinished, startedAt, color, level, stockfish, control, goal, retried],
   )
 
   useEffect(() => {
@@ -198,10 +247,11 @@ export default function PracticeBoard({
   function again(nextLevel: number) {
     const at = Date.now()
     setError(null)
+    setRetried(true)
     setStartedAt(at)
     setNow(at)
     setGame(startGame(from.fen, color, control, at))
-    if (nextLevel !== level) onLevel(nextLevel)
+    if (nextLevel !== level) onLevel?.(nextLevel)
   }
 
   const side = (who: Color) => {
@@ -259,9 +309,18 @@ export default function PracticeBoard({
               Back
             </Button>
           )}
-          <span>
-            From move {moveNumberAt(from.fen, 0)}, {control ? formatTimeControl(control) : 'no clock'}
-          </span>
+          {drill ? (
+            <>
+              <span className="min-w-0 truncate text-ink">
+                <span className="font-medium">{drill.name}</span>: {GOAL[drill.goal]} as {COLOR_LABEL[color]}
+              </span>
+              <span className="ml-auto whitespace-nowrap">{drill.place}</span>
+            </>
+          ) : (
+            <span>
+              From move {moveNumberAt(from.fen, 0)}, {control ? formatTimeControl(control) : 'no clock'}
+            </span>
+          )}
         </div>
 
         {side(color === 'white' ? 'black' : 'white')}
@@ -283,6 +342,21 @@ export default function PracticeBoard({
 
         {game.over ? (
           <div className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4">
+            {drill ? (
+              <div className="text-sm text-ink-2">
+                <p>
+                  <span
+                    className={`text-base font-semibold ${
+                      reachedGoal(drill.goal, game.over.result) ? 'text-win' : 'text-loss'
+                    }`}
+                  >
+                    {reachedGoal(drill.goal, game.over.result) ? 'Done.' : 'Missed.'}
+                  </span>{' '}
+                  {drillLine(drill.goal, game.over)}
+                </p>
+                {retried && <p className="text-ink-3">A second try is practice and is not counted.</p>}
+              </div>
+            ) : (
             <p className="text-sm">
               <span className={`text-base font-semibold ${TRY_RESULT[game.over.result].ink}`}>
                 {OUTCOME[game.over.result]}
@@ -291,8 +365,14 @@ export default function PracticeBoard({
                 {game.over.ending === 'time' ? 'on time' : `by ${game.over.ending}`}
               </span>
             </p>
+            )}
             <div className="flex flex-wrap gap-2">
-              <Button size="md" onClick={() => again(level)}>
+              {drill && (
+                <Button size="md" onClick={drill.onNext}>
+                  {drill.last ? 'Finish' : 'Next'}
+                </Button>
+              )}
+              <Button kind={drill ? 'default' : 'primary'} size="md" onClick={() => again(level)}>
                 Play again
               </Button>
               {game.over.result === 'win' && !stockfish && level < MAIA_MAX && (
@@ -300,14 +380,22 @@ export default function PracticeBoard({
                   Try Maia {level + MAIA_STEP}
                 </Button>
               )}
-              <Button kind="default" size="md" onClick={onLeave}>
-                Back
-              </Button>
+              {!drill && (
+                <Button kind="default" size="md" onClick={onLeave}>
+                  Back
+                </Button>
+              )}
             </div>
             {tries.length > 0 && <TryList tries={tries} />}
           </div>
         ) : (
           <>
+          {drill && startBand && !fitsGoal(drill.goal, startBand) && (
+            <Notice>
+              The engine calls this start {STANDING_LABEL[startBand]} for {COLOR_LABEL[color]}. If you should have the
+              other side, flip the board on this example when you edit the pattern.
+            </Notice>
+          )}
           {called && startBand && (
             <div className="flex flex-wrap items-center gap-3 rounded-card border border-mistake/40 bg-fill-mistake p-3 text-sm">
               <p className="text-mistake">
@@ -319,7 +407,7 @@ export default function PracticeBoard({
                 onClick={() => {
                   const at = Date.now()
                   setNow(at)
-                  setGame(current => (called.kind === 'draw' ? claimDraw(current, at) : resign(current, at)))
+                  setGame(current => (called.kind === 'draw' ? adjudicate(current, 'draw', at) : resign(current, at)))
                 }}
               >
                 {called.kind === 'draw' ? 'Claim draw' : 'Resign'}
@@ -327,7 +415,7 @@ export default function PracticeBoard({
             </div>
           )}
           <div className="flex items-center gap-3">
-            {matesLoneKing(game.fen, color) && (
+            {!drill && matesLoneKing(game.fen, color) && (
               <Button
                 size="md"
                 disabled={maiaToMove}
@@ -341,21 +429,23 @@ export default function PracticeBoard({
                 Claim win
               </Button>
             )}
-            <Button kind="default" size="md"
-              disabled={takeBackPlies(game) === 0}
-              onClick={() => {
-                const at = Date.now()
-                setNow(at)
-                setGame(current => takeBack(current, at))
-              }}
-            >
-              Take back
-            </Button>
+            {!drill && (
+              <Button kind="default" size="md"
+                disabled={takeBackPlies(game) === 0}
+                onClick={() => {
+                  const at = Date.now()
+                  setNow(at)
+                  setGame(current => takeBack(current, at))
+                }}
+              >
+                Take back
+              </Button>
+            )}
             {underway ? (
               <ConfirmDelete
-                label="Resign"
-                ask="Resign this game?"
-                confirm="Resign"
+                label={drill ? 'Give up' : 'Resign'}
+                ask={drill ? 'Give this one up?' : 'Resign this game?'}
+                confirm={drill ? 'Give up' : 'Resign'}
                 onConfirm={() => {
                   const at = Date.now()
                   setNow(at)
@@ -363,8 +453,15 @@ export default function PracticeBoard({
                 }}
               />
             ) : (
-              <Button kind="default" size="md" onClick={onLeave}>
-                Leave
+              !drill && (
+                <Button kind="default" size="md" onClick={onLeave}>
+                  Leave
+                </Button>
+              )
+            )}
+            {drill && (
+              <Button kind="quiet" size="md" title="Nothing is recorded" onClick={drill.onNext}>
+                Skip
               </Button>
             )}
           </div>

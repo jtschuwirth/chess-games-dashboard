@@ -119,6 +119,9 @@ export interface GameRecord extends SyncedGame {
   practice?: Record<string, PracticeGame>
 }
 
+/** What a drilled position has to be played to. */
+export type DrillGoal = 'win' | 'draw'
+
 /** One try at beating Maia from a position. */
 export interface PracticeGame {
   /** When it started, which is also its key. */
@@ -134,6 +137,8 @@ export interface PracticeGame {
   control: string
   result: GameResult
   ending: PracticeEnding
+  /** Set on a drill's first try, which is the one counted: what had to be got from the position. */
+  goal?: DrillGoal
   /** Set when a move was taken back, so a win says how it was won. */
   tookBack?: boolean
   moves: string[]
@@ -149,7 +154,7 @@ export type PracticeEnding =
   | 'time'
   /** You had a mate you know against a lone king, and did not play it out. */
   | 'claim'
-  /** The engine said a winning start had become a draw, and you took it. */
+  /** The engine said what the game had become, and it was ended there: by you, or by the drill. */
   | 'adjudication'
 
 /** Your record on one position in the drill. */
@@ -763,7 +768,9 @@ export interface PatternRecord {
    * answering one point never clears the rest.
    */
   drills?: Record<string, PatternDrillStat>
-  /** Kept out of the drill, by hand. Absent means it is drilled. Written only by `setPatternDrillOff`. */
+  /** Its examples are played out against Stockfish, to this result. Absent means they are not. Written only by `setPatternTraining`. */
+  drill?: DrillGoal
+  /** Kept out of Internalise, by hand. Absent means it is asked about. Written only by `setPatternTraining`. */
   drillOff?: true
   /** Games against a bot from its positions, keyed by when each started, as on a game. */
   practice?: Record<string, PracticeGame>
@@ -784,6 +791,9 @@ export interface PatternRecord {
   openingIds: string[]
   createdAt: number
 }
+
+/** How a pattern is trained, which is set apart from what is written on it. */
+export type PatternTraining = Pick<PatternRecord, 'drill' | 'drillOff'>
 
 export type NewPattern = Omit<PatternRecord, 'id' | 'main'>
 

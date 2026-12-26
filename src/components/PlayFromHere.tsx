@@ -1,6 +1,5 @@
 'use client'
 
-import { Chess } from 'chess.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Button from '@/components/Button'
 import Segmented from '@/components/ui/Segmented'
@@ -11,11 +10,11 @@ import PracticeBoard from '@/components/PracticeBoard'
 import TryList from '@/components/TryList'
 import { INPUT_SM } from '@/components/ui'
 import { STANDING_LABEL, standingOf } from '@/lib/bands'
-import { legalMoveCount, playLabel, playLine, sideToMove } from '@/lib/board'
+import { playLabel, sideToMove } from '@/lib/board'
 import { formatTimeControl, parseControlInput } from '@/lib/clocks'
 import { MAIA_MAX, MAIA_MIN, MAIA_STEP, startMaia, stockfishBot, type Maia } from '@/lib/maia'
 import { START_FEN, moveNumberAt } from '@/lib/movetree'
-import { triesAt } from '@/lib/practice'
+import { positionAfter, triesAt } from '@/lib/practice'
 import { formatEval } from '@/lib/review'
 import { COLOR_LABEL, type Color, type PracticeGame } from '@/types/chess'
 
@@ -106,13 +105,7 @@ export default function PlayFromHere({
     [],
   )
 
-  const position = useMemo(() => {
-    const { fens } = playLine(startFen, line, line.length)
-    // a pasted FEN may leave its counters off, and everything below reads them
-    const all = [new Chess(startFen).fen(), ...fens]
-    const fen = all[all.length - 1]
-    return { fen, before: all.slice(0, -1), over: legalMoveCount(fen) === 0 }
-  }, [startFen, line])
+  const position = useMemo(() => positionAfter(startFen, line), [startFen, line])
   const tries = triesAt(practice, position.fen)
   const won = tries.filter(one => one.result === 'win').length
 

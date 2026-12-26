@@ -20,7 +20,7 @@ import { buildDrillCards, dealCard, inRecordState, matchesRecord, type RecordSta
 import { getPatterns, getPlans, getRatingHistory } from '@/lib/firestore'
 import { sinceTimestamp } from '@/lib/game-filters'
 import { withFrom } from '@/lib/nav'
-import { dueCards } from '@/lib/pattern-drill'
+import { dueCards } from '@/lib/internalise'
 import { resolveDay, taskComplete, templateFor, todayPosition } from '@/lib/plan'
 import { TRACKED_POOLS, historyRange, seriesInRange, type RatingHistory } from '@/lib/rating-history'
 import { reviewQueue } from '@/lib/review'
@@ -138,8 +138,8 @@ function PatternsCard({ patterns, now }: { patterns: PatternRecord[]; now: numbe
             {names.length > 1 && ` and ${plural(names.length - 1, 'other')}`}
           </div>
         </div>
-        <Button kind="default" href="/patterns/drill">
-          Drill
+        <Button kind="default" href="/patterns/internalise">
+          Internalise
         </Button>
       </div>
     </Panel>

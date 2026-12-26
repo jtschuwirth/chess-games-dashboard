@@ -4,10 +4,11 @@
  * screen only has to say what happened and when.
  */
 import { Chess } from 'chess.js'
+import { legalMoveCount, playLine } from './board'
 import { parseTimeControl } from './clocks'
 import type { BoardMove } from '@/components/Board'
 import type { Standing } from '@/lib/bands'
-import type { Color, GameRecord, GameResult, PracticeEnding, PracticeGame } from '@/types/chess'
+import type { Color, DrillGoal, GameRecord, GameResult, PracticeEnding, PracticeGame } from '@/types/chess'
 
 export interface LiveGame {
   startFen: string
@@ -151,11 +152,11 @@ export function claimWin(game: LiveGame, at: number): LiveGame {
   return { ...current, clocks: stopped(current, at), over: { result: 'win', ending: 'claim' } }
 }
 
-/** A draw the engine has called, taken rather than played out. */
-export function claimDraw(game: LiveGame, at: number): LiveGame {
+/** What the engine has called the game, taken rather than played out. */
+export function adjudicate(game: LiveGame, result: GameResult, at: number): LiveGame {
   const current = checkFlag(game, at)
   if (current.over) return current
-  return { ...current, clocks: stopped(current, at), over: { result: 'draw', ending: 'adjudication' } }
+  return { ...current, clocks: stopped(current, at), over: { result, ending: 'adjudication' } }
 }
 
 /**
@@ -164,10 +165,40 @@ export function claimDraw(game: LiveGame, at: number): LiveGame {
  * already lost now losing is a loss. Null while it is still what it was.
  */
 export function practiceVerdict(start: Standing, now: Standing): 'draw' | 'loss' | null {
-  const lost = (band: Standing) => band === 'losing' || band === 'mate'
-  if (lost(now) && !lost(start)) return 'loss'
+  if (isLost(now) && !isLost(start)) return 'loss'
   if ((start === 'winning' || start === 'better') && (now === 'level' || now === 'worse')) return 'draw'
   return null
+}
+
+/** How many of your own moves a drawn position has to be held for before it counts. */
+export const HOLD_MOVES = 20
+
+const isLost = (band: Standing) => band === 'losing' || band === 'mate'
+
+/**
+ * How a drilled position has ended without being played out, or null to play on: the same
+ * verdict a practice game offers, taken by itself. A draw is held once it has lasted.
+ */
+export function drillOutcome(goal: DrillGoal, start: Standing, now: Standing, game: LiveGame): GameResult | null {
+  const verdict = practiceVerdict(start, now)
+  if (verdict === 'loss' || goal === 'win') return verdict
+  const played = Math.floor(game.sans.length / 2)
+  return played >= HOLD_MOVES && !isLost(now) ? 'draw' : null
+}
+
+/** Whether the engine's reading of the start fits what is asked of it. */
+export function fitsGoal(goal: DrillGoal, start: Standing): boolean {
+  if (goal === 'win') return start === 'winning' || start === 'better'
+  return start !== 'winning' && !isLost(start)
+}
+
+/** A win taken as soon as it is one, unless mating the lone king is the position itself. */
+export function settleWin(game: LiveGame, at: number): LiveGame {
+  return matesLoneKing(game.startFen, game.color) ? game : claimWin(game, at)
+}
+
+export function reachedGoal(goal: DrillGoal, result: GameResult): boolean {
+  return result === 'win' || (goal === 'draw' && result === 'draw')
 }
 
 /** How many half-moves taking back undoes: to your last turn, or none when there is none. */
@@ -193,6 +224,15 @@ export function takeBack(game: LiveGame, at: number): LiveGame {
     since: at,
     tookBack: true,
   }
+}
+
+/** The position a line reaches and the ones before it, as a game is started from them. */
+export function positionAfter(startFen: string, line: string[]) {
+  const { fens } = playLine(startFen, line, line.length)
+  // a pasted FEN may leave its counters off, and everything here reads them
+  const all = [new Chess(startFen).fen(), ...fens]
+  const fen = all[all.length - 1]
+  return { fen, before: all.slice(0, -1), over: legalMoveCount(fen) === 0 }
 }
 
 /** The positions before the one on the board, oldest first: Maia reads the last eight. */

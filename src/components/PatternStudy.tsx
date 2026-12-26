@@ -112,7 +112,7 @@ export default function PatternStudy({
                 </Button>
               }
             >
-              Write what each piece does, the weakness it needs, and what stops it. That is what the drill asks about.
+              Write what each piece does, the weakness it needs, and what stops it. That is what Internalise asks about.
             </Notice>
           </div>
         )}

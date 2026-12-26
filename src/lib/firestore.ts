@@ -81,6 +81,7 @@ import type {
   NewStudySectionTemplate,
   OpeningLine,
   PatternDrillStat,
+  PatternTraining,
   PatternRecord,
   ReviewedMistake,
   Source,
@@ -889,9 +890,16 @@ export async function savePatternDrill(
   )
 }
 
-/** Whether the drill leaves a pattern out. The one field, so the rest of the write-up is not touched. */
-export async function setPatternDrillOff(userId: string, patternId: string, off: boolean): Promise<void> {
-  await updateDoc(doc(db, 'users', userId, PATTERNS, patternId), { drillOff: off ? true : deleteField() })
+/** How a pattern is trained. Only these two fields, so the rest of the write-up is not touched. */
+export async function setPatternTraining(
+  userId: string,
+  patternId: string,
+  { drill, drillOff }: PatternTraining,
+): Promise<void> {
+  await updateDoc(doc(db, 'users', userId, PATTERNS, patternId), {
+    drill: drill ?? deleteField(),
+    drillOff: drillOff ?? deleteField(),
+  })
 }
 
 /** A finished game against a bot from one of a pattern's positions, kept on the pattern. */

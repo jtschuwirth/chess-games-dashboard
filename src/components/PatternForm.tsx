@@ -491,7 +491,7 @@ function PointRow({
           </Field>
           <Field
             label="Position"
-            hint="A FEN of the board with this change made. The drill shows it."
+            hint="A FEN of the board with this change made. Internalise shows it."
             error={valid ? null : 'That FEN will not read, so it is not stored yet.'}
           >
             <input

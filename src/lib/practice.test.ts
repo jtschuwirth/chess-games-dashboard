@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkFlag,
-  claimDraw,
+  adjudicate,
   claimWin,
   clockAt,
   makeMove,
@@ -101,9 +101,9 @@ describe('practiceVerdict', () => {
   })
 })
 
-describe('claimDraw', () => {
+describe('adjudicate', () => {
   it('ends the game as a draw by adjudication', () => {
-    const over = claimDraw(startGame(ROOK_UP, 'white', '', 0), 1).over
+    const over = adjudicate(startGame(ROOK_UP, 'white', '', 0), 'draw', 1).over
     expect(over).toEqual({ result: 'draw', ending: 'adjudication' })
   })
 })

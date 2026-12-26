@@ -7,7 +7,7 @@ import Panel from '@/components/Section'
 import { Notice } from '@/components/ui/States'
 import { playLabel, sideToMove } from '@/lib/board'
 import { fenAt, mainPath, sansAlong, treeFromMoves, type MoveTree, type Path } from '@/lib/movetree'
-import { yoursAt, type LineCard } from '@/lib/pattern-drill'
+import { yoursAt, type LineCard } from '@/lib/internalise'
 
 /**
  * Play the line, which is what an opening pattern is actually for.
