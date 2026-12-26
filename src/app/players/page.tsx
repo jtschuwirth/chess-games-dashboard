@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useState } from 'react'
+import { Fragment, Suspense, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Button from '@/components/Button'
 import Chip from '@/components/Chip'
@@ -156,7 +156,10 @@ function PlayersBody({ userId }: { userId: string }) {
         <List>
           {shown.map(player => {
             const met = (mine ?? []).filter(game => isAgainst(player, game))
-            const linked = linkedLines(tree, player.openingIds)
+            const linked = linkedLines(tree, player.openingIds).map(({ node, name }) => {
+              const [top, ...rest] = name.split(' › ')
+              return { node, top, rest: rest.join(' › ') }
+            })
             const cited = (models ?? []).filter(game => sideInModel(player, game)).length
             return (
               <ListRow
@@ -179,13 +182,25 @@ function PlayersBody({ userId }: { userId: string }) {
                       .filter(Boolean)
                       .join('. ')}
                     {linked.length > 0 && (
-                      <span className="flex gap-x-4 gap-y-1 flex-wrap mt-1">
-                        {linked.map(({ node: { opening }, name }) => (
-                          <span key={opening.id} className="inline-flex items-center gap-1.5 text-ink-2">
-                            <ColorDot color={opening.color} size="w-2 h-2" />
-                            {name}
-                          </span>
-                        ))}
+                      <span className="grid grid-cols-[10rem_minmax(0,1fr)] max-nav:grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 mt-1.5">
+                        {linked.map(({ node: { opening }, top, rest }, index) => {
+                          const before = linked[index - 1]
+                          // The opening is named once, on the first of its lines.
+                          const first = before?.top !== top || before.node.opening.color !== opening.color
+                          return (
+                            <Fragment key={opening.id}>
+                              <span className="flex items-baseline gap-1.5">
+                                {first && (
+                                  <>
+                                    <ColorDot color={opening.color} size="w-2 h-2" />
+                                    {top}
+                                  </>
+                                )}
+                              </span>
+                              <span className="text-ink-2">{rest || 'Every line'}</span>
+                            </Fragment>
+                          )
+                        })}
                       </span>
                     )}
                   </>
