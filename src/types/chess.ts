@@ -122,6 +122,34 @@ export interface GameRecord extends SyncedGame {
 /** What a drilled position has to be played to. */
 export type DrillGoal = 'win' | 'draw'
 
+/** Where a drilled position came from. `at` is the half-move of the game, or the exercise's id. */
+export type DrillOrigin =
+  | { kind: 'game'; id: string; at?: number }
+  | { kind: 'exercise'; id: string; at: string }
+  | { kind: 'pattern'; id: string }
+  | { kind: 'own' }
+
+/** A position played out against the engine until it is won, held or thrown away. */
+export interface DrillPosition {
+  /** Made from the position, so the same one cannot be there twice. */
+  id: string
+  name: string
+  fen: string
+  /** The positions that led to it, oldest first. */
+  before: string[]
+  /** The side you play. */
+  color: Color
+  goal: DrillGoal
+  /** Maia at her strongest, where Stockfish does not test it well. Absent is Stockfish. */
+  bot?: 'maia'
+  /** Ids from the `drillTags` vocabulary. */
+  tags: string[]
+  origin: DrillOrigin
+  /** Every try, keyed by when it started, as on a game. */
+  practice?: Record<string, PracticeGame>
+  createdAt: number
+}
+
 /** One try at beating Maia from a position. */
 export interface PracticeGame {
   /** When it started, which is also its key. */
@@ -709,9 +737,8 @@ export interface PatternLine {
    * idea. Absent on lines written before this existed, which read as White.
    */
   orientation?: Color
-  /** A pattern's example played out against the engine, to this result. Absent means it is not. */
+  /** Legacy: how an example was drilled, before drills were documents of their own. Moved by `getDrills`. */
   drill?: DrillGoal
-  /** Who it is played against, where Stockfish does not test it well: Maia at her strongest. Absent is Stockfish. */
   drillBot?: 'maia'
   /** What to notice about the line as a whole. */
   note: string

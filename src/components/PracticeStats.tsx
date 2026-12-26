@@ -12,16 +12,16 @@ import { EmptyState, Skeleton } from '@/components/ui/States'
 import { thinkWords } from '@/lib/accuracy'
 import { gamePhases } from '@/lib/clocks'
 import { buildDrillCards, buildExerciseCards } from '@/lib/drill'
-import { getGames, getGuides, getPatterns, getTagGroups } from '@/lib/firestore'
+import { ORIGIN_LABEL, drillStat, originLink } from '@/lib/drill-position'
+import { getDrills, getGames, getGuides, getPatterns, getTagGroups, getVocabulary } from '@/lib/firestore'
 import { drillCards } from '@/lib/internalise'
-import { NO_MISTAKE_FILTER, PIECE_LABEL, writeMoveFilter, type MoveFacts } from '@/lib/mistakes'
+import { NO_MISTAKE_FILTER, NO_TAG, PIECE_LABEL, writeMoveFilter, type MoveFacts } from '@/lib/mistakes'
 import { withFrom } from '@/lib/nav'
-import { playCardsOf } from '@/lib/pattern-play'
-import { hardest, scoreOf, scoresBy, trouble, type Score } from '@/lib/practice-stats'
+import { hardest, scoreOf, scoresBy, type Score } from '@/lib/practice-stats'
 import { ARC_LABEL } from '@/lib/shape'
 import { tagName, type TagGroup } from '@/lib/tags'
 import { BREADTH_LABEL, STANDING_LABEL } from '@/lib/verdict'
-import type { DrillStat, ExerciseGuide, GameRecord, PatternRecord } from '@/types/chess'
+import type { DrillOrigin, DrillPosition, DrillStat, ExerciseGuide, GameRecord, PatternRecord } from '@/types/chess'
 
 const TOP = 8
 
@@ -42,11 +42,21 @@ const SPLITS = {
 }
 type Split = keyof typeof SPLITS
 
+/** The ways to split your drills: their own filters, so each row is one too. */
+const DRILL_SPLITS = {
+  tag: { label: 'Tag', param: 'ptag', name: (key: string, tags: TagGroup[]) => (key === NO_TAG ? 'No tag' : tagName(key, tags)) },
+  from: { label: 'From', param: 'of', name: (key: string) => ORIGIN_LABEL[key as DrillOrigin['kind']] },
+  goal: { label: 'Play for', param: 'goal', name: (key: string) => (key === 'win' ? 'A win' : 'A draw') },
+}
+type DrillSplit = keyof typeof DRILL_SPLITS
+
 interface Loaded {
   games: GameRecord[]
   guides: ExerciseGuide[]
   patterns: PatternRecord[]
+  drills: DrillPosition[]
   vocabulary: TagGroup[]
+  drillTags: TagGroup[]
 }
 
 interface Row extends Score {
@@ -119,14 +129,27 @@ export default function PracticeStats({
   const [error, setError] = useState<string | null>(null)
   const [asked, setAsked] = useState(0)
   const [split, setSplit] = useState<Split>('pieces')
+  const [drillSplit, setDrillSplit] = useState<DrillSplit>('tag')
   useAddress('drill=stats', address)
 
   useEffect(() => {
     let live = true
-    Promise.all([getGames(userId), getGuides(userId), getPatterns(userId), getTagGroups(userId)])
-      .then(([games, guides, patterns, vocabulary]) => {
+    // moving old drills over changes the patterns and the tags, so they are read after it
+    const read = async (): Promise<Loaded> => {
+      const drills = await getDrills(userId)
+      const [games, guides, patterns, vocabulary, drillTags] = await Promise.all([
+        getGames(userId),
+        getGuides(userId),
+        getPatterns(userId),
+        getTagGroups(userId),
+        getVocabulary(userId, 'drills'),
+      ])
+      return { drills, games, guides, patterns, vocabulary, drillTags }
+    }
+    read()
+      .then(found => {
         if (!live) return
-        setLoaded({ games, guides, patterns, vocabulary })
+        setLoaded(found)
         setError(null)
       })
       .catch(caught => live && setError(errorText(caught, 'Could not load your practice.')))
@@ -139,7 +162,7 @@ export default function PracticeStats({
     if (!loaded) return null
     return {
       games: buildDrillCards(loaded.games),
-      play: loaded.patterns.flatMap(playCardsOf),
+      play: loaded.drills.map(drill => ({ ...drill, stat: drillStat(drill) })),
       internalise: drillCards(loaded.patterns),
       exercises: buildExerciseCards(loaded.guides, { sheet: 'any', solved: 'any', tags: [] }),
     }
@@ -171,7 +194,7 @@ export default function PracticeStats({
   /* ---- each kind of training: the ones wrong last time, or all of it when none is */
   const kinds = [
     { key: 'games', name: 'My mistakes', of: scoreOf(cards.games) },
-    { key: 'play', name: 'Drill patterns', of: scoreOf(cards.play) },
+    { key: 'play', name: 'Drills', of: scoreOf(cards.play) },
     { key: 'internalise', name: 'Internalise patterns', of: scoreOf(cards.internalise) },
     { key: 'exercises', name: 'Exercises', of: scoreOf(cards.exercises) },
   ].map(({ key, name, of }): Row => {
@@ -213,26 +236,23 @@ export default function PracticeStats({
     }
   })
 
-  /* ---- patterns, a row for each way of training one */
+  /* ---- patterns */
   const named = new Map(loaded.patterns.map(pattern => [pattern.id, pattern.name]))
-  const byPattern = [
-    { drill: 'play', word: 'Drill', scores: scoresBy(cards.play, card => [card.patternId]) },
-    { drill: 'internalise', word: 'Internalise', scores: scoresBy(cards.internalise, card => [card.patternId]) },
-  ]
-    .flatMap(({ drill, word, scores }) =>
-      scores.map((score): Row => ({
-        ...score,
-        key: `${drill}:${score.key}`,
-        name: (
-          <>
-            {named.get(score.key)}
-            <span className="block text-xs font-normal text-ink-3">{word}</span>
-          </>
-        ),
-        query: new URLSearchParams({ drill, pattern: score.key, start: '1', ...(drill === 'internalise' && { when: 'all' }) }).toString(),
-      })),
-    )
-    .sort((a, b) => trouble(b) - trouble(a) || b.attempts - a.attempts)
+  const byPattern = scoresBy(cards.internalise, card => [card.patternId]).map((score): Row => ({
+    ...score,
+    name: named.get(score.key),
+    query: new URLSearchParams({ drill: 'internalise', pattern: score.key, start: '1', when: 'all' }).toString(),
+  }))
+
+  /* ---- drills, split by their own tags, by where they came from or by what was asked */
+  const { param, name: drillName } = DRILL_SPLITS[drillSplit]
+  const byDrill = scoresBy(cards.play, card =>
+    drillSplit === 'tag' ? (card.tags.length > 0 ? card.tags : [NO_TAG]) : [drillSplit === 'from' ? card.origin.kind : card.goal],
+  ).map((score): Row => ({
+    ...score,
+    name: drillName(score.key, loaded.drillTags),
+    query: new URLSearchParams({ drill: 'play', [param]: score.key, start: '1' }).toString(),
+  }))
 
   /* ---- the moves out of your games, split the way the moves filter is */
   const { of, name } = SPLITS[split]
@@ -259,11 +279,11 @@ export default function PracticeStats({
       href: `/guides/${card.gameId}`,
     })),
     ...cards.play.map(card => ({
-      key: `play:${card.key}`,
+      key: `play:${card.id}`,
       stat: card.stat,
       name: card.name,
       sub: card.goal === 'win' ? 'Drill, to win' : 'Drill, to hold the draw',
-      href: `/patterns/${card.patternId}`,
+      href: originLink(card.origin)?.href ?? '/learn?drill=play',
     })),
     ...cards.internalise.map(card => ({
       key: `internalise:${card.key}`,
@@ -289,6 +309,22 @@ export default function PracticeStats({
         <Scores what="Training" rows={kinds} onPractise={onPractise} />
       </Panel>
 
+      <Panel flush title="Drills you miss most">
+        <div className="px-4 nav:px-5 py-3.5 border-b border-line">
+          <Segmented<DrillSplit>
+            label="Split the drills by"
+            options={(Object.keys(DRILL_SPLITS) as DrillSplit[]).map(value => ({ value, label: DRILL_SPLITS[value].label }))}
+            value={drillSplit}
+            onChange={setDrillSplit}
+          />
+        </div>
+        {byDrill.length > 0 ? (
+          <Scores key={drillSplit} what={DRILL_SPLITS[drillSplit].label} rows={byDrill} onPractise={onPractise} />
+        ) : (
+          <p className="px-4 nav:px-5 py-4 text-sm text-ink-3">Play a few of your drills to see this.</p>
+        )}
+      </Panel>
+
       <div className="grid gap-4 xl:grid-cols-2 items-start">
         <Panel flush title="Tags you miss most">
           {byTag.length > 0 ? (
@@ -301,7 +337,7 @@ export default function PracticeStats({
           {byPattern.length > 0 ? (
             <Scores what="Pattern" rows={byPattern} onPractise={onPractise} />
           ) : (
-            <p className="px-4 nav:px-5 py-4 text-sm text-ink-3">Drill or internalise a pattern to see this.</p>
+            <p className="px-4 nav:px-5 py-4 text-sm text-ink-3">Internalise a pattern to see this.</p>
           )}
         </Panel>
       </div>

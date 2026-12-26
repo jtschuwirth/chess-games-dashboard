@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import AddToDrills from '@/components/AddToDrills'
 import Button from '@/components/Button'
 import { Field, Label } from '@/components/Label'
 import MoveNotes from '@/components/MoveNotes'
@@ -22,8 +23,11 @@ import {
   type Path,
 } from '@/lib/movetree'
 import { useLineEditor } from '@/lib/use-line-editor'
-import type { TagGroup } from '@/lib/tags'
+import { tagName, type TagGroup } from '@/lib/tags'
 import type { Exercise, PatternLine, PracticeGame } from '@/types/chess'
+
+/** No moves in: one array, so that the position is not worked out on every render. */
+const START: string[] = []
 
 /**
  * One position to solve: the board you solve it on, and what you wrote about it once you
@@ -33,6 +37,8 @@ import type { Exercise, PatternLine, PracticeGame } from '@/types/chess'
  * screen is an answer spoiled. Key it by the exercise, so going to another hides it again.
  */
 export default function ExerciseCard({
+  userId,
+  guide,
   exercise,
   index,
   onChange,
@@ -44,6 +50,8 @@ export default function ExerciseCard({
   practice,
   onPlayed,
 }: {
+  userId: string
+  guide: { id: string; name: string }
   exercise: Exercise
   index: number
   onChange: (next: Exercise) => void
@@ -142,7 +150,7 @@ export default function ExerciseCard({
         Save
       </Button>
       {justSaved && !unsaved && <span className="text-sm text-win">Saved</span>}
-      <div className="ml-auto">
+      <div className="ml-auto flex gap-2 flex-wrap">
         {/* from the tree and not the position box, which may hold half a FEN */}
         <PlayFromHere
           practice={practice}
@@ -151,6 +159,16 @@ export default function ExerciseCard({
           line={boardLine}
           cp={null}
           onPlayed={onPlayed}
+        />
+        {/* the exercise's own position, whatever is being tried on the board */}
+        <AddToDrills
+          userId={userId}
+          startFen={tree.startFen}
+          line={START}
+          color={toPlay(exercise)}
+          name={`${guide.name}: ${exerciseTitle(exercise, index)}`}
+          origin={{ kind: 'exercise', id: guide.id, at: exercise.id }}
+          tagNames={(exercise.tags ?? []).map(id => tagName(id, tagGroups))}
         />
       </div>
     </div>

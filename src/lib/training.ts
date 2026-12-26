@@ -14,6 +14,8 @@ export function movedToPractice(part: Training, asked: Record<string, string | s
     // `tag` is the games' own filter in Practice, so a pattern's tag has another name there
     for (const one of [value ?? []].flat()) params.append(key === 'tag' ? 'ptag' : key, one)
   }
-  if (params.has('pattern')) params.set('start', '1')
+  // a drill is a position now, and not a pattern: the old link opens the set-up
+  if (part === 'play') params.delete('pattern')
+  else if (params.has('pattern')) params.set('start', '1')
   return `/learn?${params}`
 }

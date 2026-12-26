@@ -19,8 +19,8 @@ export default function DrillSetup({
   onReset: () => void
   count: number
   noun: string
-  /** How many patterns they come from. */
-  patterns: number
+  /** How many patterns they come from, where they come from patterns. */
+  patterns?: number
   onStart: () => void
   children: React.ReactNode
 }) {
@@ -45,7 +45,8 @@ export default function DrillSetup({
             <div className="text-lg nav:text-2xl font-semibold text-ink">{count}</div>
             <div className="text-sm text-ink-3">
               {noun}
-              {count === 1 ? '' : 's'} from {patterns} pattern{patterns === 1 ? '' : 's'}
+              {count === 1 ? '' : 's'}
+              {patterns !== undefined && ` from ${patterns} pattern${patterns === 1 ? '' : 's'}`}
             </div>
           </div>
           <Button size="lg" className="w-full" disabled={count === 0} onClick={onStart}>

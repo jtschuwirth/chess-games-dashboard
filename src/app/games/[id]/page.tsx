@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from 'next/navigation'
 import { AnalysedBoard, AnalysisSettingsButton } from '@/components/BoardAnalysis'
 import Button from '@/components/Button'
 import ColorDot from '@/components/ColorDot'
+import AddToDrills from '@/components/AddToDrills'
 import CurrentMovePanel from '@/components/CurrentMovePanel'
 import EvalGraph from '@/components/EvalGraph'
 import Modal from '@/components/Modal'
@@ -60,8 +61,9 @@ import {
   hasReview,
   isFault,
   reviewedPlies,
+  trainableMistakes,
 } from '@/lib/review'
-import { DEFAULT_TAG_GROUPS, type TagGroup } from '@/lib/tags'
+import { DEFAULT_TAG_GROUPS, tagName, type TagGroup } from '@/lib/tags'
 import { endingWord } from '@/lib/termination'
 import { withTry } from '@/lib/practice'
 import { SOURCE_LABEL } from '@/types/chess'
@@ -192,7 +194,10 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
   const replay = useMemo(() => replayGame(game?.moves ?? []), [game])
 
   /** Where the board opens: the first move the review names, else the engine's worst find. */
+  const askedPly = Number(searchParams.get('ply') ?? NaN)
   const openingPly = useMemo(() => {
+    // a link that names the move, which is how a drill comes back to it
+    if (Number.isInteger(askedPly) && askedPly >= 0 && askedPly < (game?.moves.length ?? 0)) return askedPly
     const reviewed = game?.review?.mistakes.map(mistake => mistake.ply) ?? []
     if (reviewed.length > 0) return Math.min(...reviewed)
 
@@ -201,7 +206,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
       .sort((a, b) => b.cpLoss - a.cpLoss)[0]
 
     return worst?.ply ?? -1
-  }, [game])
+  }, [game, askedPly])
 
   /**
    * The game, your saved variations and the review's lines, as one tree.
@@ -240,6 +245,11 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
   const path = moved ?? openingPath
   /** The moves that reach the position on the board, down whichever line it is on. */
   const boardLine = useMemo(() => sansAlong(moveTree, path), [moveTree, path])
+  /** The last position on it where it was your move: with a mistake of yours on the board, the one before it. */
+  const drillLine = useMemo(() => {
+    const yours = boardLine.length % 2 === (game?.color === 'black' ? 1 : 0)
+    return yours ? boardLine : boardLine.slice(0, -1)
+  }, [boardLine, game?.color])
   const onLine = useMemo(
     () => mainPath(moveTree, path.length).join('/') === path.join('/'),
     [moveTree, path],
@@ -780,17 +790,29 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
               setEdited({ gameId: game.id, tree: grown.tree })
             }}
             playFromHere={
-              <PlayFromHere
-                practice={game.practice}
-                color={game.color}
-                opponentRating={game.opponentRating}
-                line={boardLine}
-                cp={standingCp}
-                onPlayed={played => {
-                  setGames(current => withTry(current ?? [], game.id, played))
-                  return savePracticeGame(userId, game.id, played)
-                }}
-              />
+              <>
+                <PlayFromHere
+                  practice={game.practice}
+                  color={game.color}
+                  opponentRating={game.opponentRating}
+                  line={boardLine}
+                  cp={standingCp}
+                  onPlayed={played => {
+                    setGames(current => withTry(current ?? [], game.id, played))
+                    return savePracticeGame(userId, game.id, played)
+                  }}
+                />
+                <AddToDrills
+                  userId={userId}
+                  line={drillLine}
+                  color={game.color}
+                  name={`Against ${game.opponent}, move ${Math.floor(drillLine.length / 2) + 1}`}
+                  origin={{ kind: 'game', id: game.id, ...(onLine && { at: drillLine.length }) }}
+                  tagNames={trainableMistakes(game.review)
+                    .filter(mistake => onLine && mistake.ply === drillLine.length)
+                    .flatMap(mistake => mistake.tags.map(id => tagName(id, vocabulary)))}
+                />
+              </>
             }
           />
         </div>

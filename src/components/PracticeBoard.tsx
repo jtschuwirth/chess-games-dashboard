@@ -54,6 +54,8 @@ interface Drill {
   /** `3 of 12`. */
   place: string
   last: boolean
+  /** Where the position is from, to go and write it up. */
+  source: { href: string; label: string } | null
   onNext: () => void
 }
 
@@ -380,6 +382,11 @@ export default function PracticeBoard({
                   Try Maia {level + MAIA_STEP}
                 </Button>
               )}
+              {drill?.source && (
+                <Button kind="default" size="md" href={drill.source.href} external>
+                  {drill.source.label}
+                </Button>
+              )}
               {!drill && (
                 <Button kind="default" size="md" onClick={onLeave}>
                   Back
@@ -393,7 +400,7 @@ export default function PracticeBoard({
           {drill && startBand && !fitsGoal(drill.goal, startBand) && (
             <Notice>
               The engine calls this start {STANDING_LABEL[startBand]} for {COLOR_LABEL[color]}. If you should have the
-              other side, flip the board on this example when you edit the pattern.
+              other side, edit this drill and change who you play.
             </Notice>
           )}
           {called && startBand && (

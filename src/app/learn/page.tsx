@@ -5,14 +5,15 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import Button from '@/components/Button'
 import Chip from '@/components/Chip'
+import AddToDrills from '@/components/AddToDrills'
 import DrillCardView from '@/components/DrillCard'
+import Drills from '@/components/Drills'
 import FilterBar from '@/components/FilterBar'
 import FilterRow from '@/components/FilterRow'
 import Modal from '@/components/Modal'
 import MoveFilterRows, { moveFilterPills } from '@/components/MoveFilterRows'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import PatternInternalise from '@/components/PatternInternalise'
-import PatternPlay from '@/components/PatternPlay'
 import PlayFromHere from '@/components/PlayFromHere'
 import PracticeHead, { type HeadProps, type TrainingProps } from '@/components/PracticeHead'
 import PracticeStats from '@/components/PracticeStats'
@@ -408,23 +409,38 @@ function Positions({ userId, address, head, source }: TrainingProps & { source: 
             onReviewed={review => setReviews(prev => ({ ...prev, [current.gameId]: review }))}
             analysis={currentGame?.analysis}
             playFromHere={answerShown => (
-              <PlayFromHere
-                practice={currentGame?.practice ?? currentGuide?.practice}
-                color={current.color}
-                opponentRating={currentGame?.opponentRating}
-                startFen={currentGame ? undefined : current.fen}
-                line={currentLine}
-                cp={answerShown ? current.cpBefore : null}
-                // a try changes nothing the deal is made from, so it can go into the lists
-                onPlayed={played => {
-                  if (currentGame) {
-                    setGames(list => withTry(list ?? [], currentGame.id, played))
-                    return savePracticeGame(userId, currentGame.id, played)
+              <>
+                <PlayFromHere
+                  practice={currentGame?.practice ?? currentGuide?.practice}
+                  color={current.color}
+                  opponentRating={currentGame?.opponentRating}
+                  startFen={currentGame ? undefined : current.fen}
+                  line={currentLine}
+                  cp={answerShown ? current.cpBefore : null}
+                  // a try changes nothing the deal is made from, so it can go into the lists
+                  onPlayed={played => {
+                    if (currentGame) {
+                      setGames(list => withTry(list ?? [], currentGame.id, played))
+                      return savePracticeGame(userId, currentGame.id, played)
+                    }
+                    setGuides(list => withTry(list ?? [], current.gameId, played))
+                    return saveExercisePractice(userId, current.gameId, played)
+                  }}
+                />
+                <AddToDrills
+                  userId={userId}
+                  startFen={currentGame ? undefined : current.fen}
+                  line={currentLine}
+                  color={current.color}
+                  name={current.origin ? `${current.origin.guideName}: ${current.origin.title}` : `Against ${current.opponent}, move ${current.moveNumber}`}
+                  origin={
+                    current.origin
+                      ? { kind: 'exercise', id: current.gameId, at: current.origin.exerciseId }
+                      : { kind: 'game', id: current.gameId, at: current.ply }
                   }
-                  setGuides(list => withTry(list ?? [], current.gameId, played))
-                  return saveExercisePractice(userId, current.gameId, played)
-                }}
-              />
+                  tagNames={current.tags.map(id => tagName(id, vocabulary))}
+                />
+              </>
             )}
             counted={current.key in results}
             onNext={() => setIndex(value => value + 1)}
@@ -697,7 +713,7 @@ function LearnBody({ userId }: { userId: string }) {
   )
   const body = { userId, address: at.address, crumb, head }
 
-  if (at.part === 'play') return <PatternPlay key={at.visit} {...body} />
+  if (at.part === 'play') return <Drills key={at.visit} {...body} />
   if (at.part === 'internalise') return <PatternInternalise key={at.visit} {...body} />
   if (at.part === 'stats') return <PracticeStats key={at.visit} {...body} onPractise={open} />
   return <Positions key={at.visit} {...body} source={at.part} />

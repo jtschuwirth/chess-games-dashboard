@@ -24,13 +24,10 @@ export default function LineBoards({
   /** Whether the commentary sits beside the board, for a caller with a page's width. */
   split = false,
   playFrom,
-  under,
 }: {
   lines: PatternLine[]
   split?: boolean
   playFrom?: PlayFrom
-  /** What goes under a line's board, by its place in the list. */
-  under?: (index: number) => React.ReactNode
 }) {
   const [shown, setShown] = useState(0)
 
@@ -68,7 +65,6 @@ export default function LineBoards({
 
       {/* keyed by which line is showing, so the cursor goes home when you swap */}
       <OneBoard key={at} line={line} split={split} playFrom={playFrom} />
-      {under?.(at)}
     </div>
   )
 }

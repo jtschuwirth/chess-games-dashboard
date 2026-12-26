@@ -1,7 +1,6 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ExampleDrillRows } from '@/components/DrillGoalRow'
 import LineEditor from '@/components/LineEditor'
 import { buildOpeningTree, openingLabel, type OpeningNode } from '@/lib/opening'
 import {
@@ -13,7 +12,6 @@ import {
   fenIsValid,
   newPoint,
   lineHasContent,
-  withExampleDrill,
 } from '@/lib/pattern'
 import type { StudyTag } from '@/lib/study-tags'
 import type {
@@ -49,12 +47,6 @@ function rowsWithTrail(
     { node, trail },
     ...rowsWithTrail(node.children, [...trail, node.opening.id]),
   ])
-}
-
-/** A new example is drilled the way the one before it is, until you say otherwise. */
-function likeLast(examples: PatternLine[], line: PatternLine): PatternLine {
-  const { drill, drillBot } = examples.at(-1) ?? {}
-  return { ...line, ...(drill && { drill }), ...(drillBot && { drillBot }) }
 }
 
 /** Past this many, scanning the list beats scrolling it. */
@@ -214,7 +206,7 @@ export default function PatternForm({
    */
   function addPosition() {
     setExamples(prev => {
-      const next = likeLast(prev, emptyPositionLine())
+      const next = emptyPositionLine()
       return prev.length === 1 && !lineHasContent(prev[0]) ? [next] : [...prev, next]
     })
   }
@@ -373,10 +365,6 @@ export default function PatternForm({
           key={index}
           title={`Example ${index + 1}`}
         >
-          <ExampleDrillRows
-            line={example}
-            onChange={changes => setExamples(prev => withExampleDrill(prev, index, changes))}
-          />
           <LineEditor
             line={example}
             titlePlaceholder={`Example ${index + 1}`}
@@ -388,7 +376,7 @@ export default function PatternForm({
         </Panel>
       ))}
       <div className="flex items-center gap-2 flex-wrap">
-        <Button kind="default" icon="plus" onClick={() => setExamples(prev => [...prev, likeLast(prev, emptyLine())])}>
+        <Button kind="default" icon="plus" onClick={() => setExamples(prev => [...prev, emptyLine()])}>
           Add a game
         </Button>
         <Button kind="default" icon="plus" onClick={addPosition} title="Start from a FEN and play the moves on top of it">

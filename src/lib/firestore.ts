@@ -27,8 +27,7 @@ import {
   PATTERN_RETIRED_FIELDS,
   normalizePattern,
   patternBody,
-  withExampleDrill,
-  type ExampleDrill,
+  lineBody,
 } from './pattern'
 import {
   normalizeSettings,
@@ -50,6 +49,7 @@ import { normalizeStudyRecord, studyRecordBody } from './studies'
 import type { StudyTag } from './study-tags'
 import { normalizeSectionTemplate, sectionTemplateBody } from './study-sections'
 import { modelGameBody, normalizeModelGame } from './model-game'
+import { drillBody, drillsFromPatterns, normalizeDrill, withCopiedTags } from './drill-position'
 import { normalizePlayer, packGames, playerBody, unpackGames, type FetchedGame } from './players'
 import { differs, isUnnamed, type UploadPatch } from './upload'
 import {
@@ -65,6 +65,7 @@ import type {
   DailyGame,
   DrillStat,
   PracticeGame,
+  DrillPosition,
   ExerciseGuide,
   GameRecord,
   GameReview,
@@ -898,29 +899,6 @@ export async function setPatternDrillOff(userId: string, patternId: string, off:
   await updateDoc(doc(db, 'users', userId, PATTERNS, patternId), { drillOff: off ? true : deleteField() })
 }
 
-/**
- * How one example of a pattern is drilled, or every one. The examples are one array, so
- * it is set on the list as it stands now rather than on the copy a page loaded.
- */
-export async function setExampleDrill(
-  userId: string,
-  patternId: string,
-  which: number | 'all',
-  changes: ExampleDrill,
-): Promise<void> {
-  const ref = doc(db, 'users', userId, PATTERNS, patternId)
-  await runTransaction(db, async transaction => {
-    const found = await transaction.get(ref)
-    if (!found.exists()) throw new Error('This pattern is gone.')
-    const { examples } = normalizePattern({ ...found.data(), id: patternId } as PatternRecord)
-    transaction.update(ref, {
-      examples: withExampleDrill(examples, which, changes),
-      main: deleteField(),
-      drill: deleteField(),
-    })
-  })
-}
-
 /** A finished game against a bot from one of a pattern's positions, kept on the pattern. */
 export async function savePatternPractice(
   userId: string,
@@ -1379,7 +1357,7 @@ export async function removeTagsFrom(
   items: { id: string; tags?: string[] }[],
   tagIds: string[],
 ): Promise<number> {
-  const collectionId = { studies: STUDIES, patterns: PATTERNS, openings: 'patterns', players: PLAYERS }[kind]
+  const collectionId = { studies: STUDIES, patterns: PATTERNS, openings: 'patterns', drills: DRILLS, players: PLAYERS }[kind]
   const affected = items.filter(item => item.tags?.some(tag => tagIds.includes(tag)))
   await Promise.all(
     affected.map(item =>
@@ -1582,6 +1560,100 @@ export async function saveModelDrill(
 
 export async function deleteModelGame(userId: string, gameId: string): Promise<void> {
   await deleteDoc(doc(db, 'users', userId, MODELS, gameId))
+}
+
+/* -------------------------------------------------------------------- drills */
+
+const DRILLS = 'drills'
+
+/**
+ * The positions to drill. The ones still marked on a pattern's examples, which is where a
+ * drill used to be kept, are moved here first; once they are, there are none to find.
+ */
+export async function getDrills(
+  userId: string,
+  options?: LiveReadOptions<DrillPosition[]>,
+): Promise<DrillPosition[]> {
+  // what could not be moved is still on the patterns, and is tried again next time
+  await moveOldDrills(userId).catch(() => {})
+  return readLive(
+    collection(db, 'users', userId, DRILLS),
+    snapshot =>
+      snapshot.docs
+        .flatMap(d => normalizeDrill({ ...d.data(), id: d.id }) ?? [])
+        .sort((a, b) => b.createdAt - a.createdAt),
+    options,
+    true,
+  )
+}
+
+/**
+ * Written before anything is taken off the patterns, so stopping half way loses nothing. A
+ * position already among the drills keeps what you set there and gains the tries.
+ */
+async function moveOldDrills(userId: string): Promise<void> {
+  const isMarked = (pattern: PatternRecord) => pattern.examples.some(line => line.drill)
+  if (!(await getPatterns(userId, { fresh: false })).some(isMarked)) return
+  // asked of the server too: a copy from before another device moved them would bring back ones deleted since
+  const marked = (await getPatterns(userId)).filter(isMarked)
+  if (marked.length === 0) return
+
+  const old = drillsFromPatterns(marked)
+  const [groups, from, there] = await Promise.all([
+    getVocabulary(userId, 'drills'),
+    getVocabulary(userId, 'patterns'),
+    getDocs(collection(db, 'users', userId, DRILLS)),
+  ])
+  await saveVocabulary(userId, 'drills', withCopiedTags(groups, from, old.flatMap(drill => drill.tags)))
+  const kept = new Set(there.docs.map(d => d.id))
+  const batch = writeBatch(db)
+  for (const drill of old) {
+    batch.set(
+      doc(db, 'users', userId, DRILLS, drill.id),
+      { ...(kept.has(drill.id) ? {} : drillBody(drill)), practice: drill.practice ?? {} },
+      { merge: true },
+    )
+  }
+  await batch.commit()
+
+  for (const { id } of marked) {
+    const ref = doc(db, 'users', userId, PATTERNS, id)
+    await runTransaction(db, async transaction => {
+      const found = await transaction.get(ref)
+      if (!found.exists()) return
+      const { examples } = normalizePattern({ ...found.data(), id } as PatternRecord)
+      transaction.update(ref, {
+        examples: examples.map(line => lineBody({ ...line, drill: undefined, drillBot: undefined })),
+        main: deleteField(),
+        drill: deleteField(),
+      })
+    })
+  }
+}
+
+/** One position, off this device when `cached`, or null when it is not among the drills. */
+export async function getDrill(userId: string, id: string, cached = false): Promise<DrillPosition | null> {
+  const ref = doc(db, 'users', userId, DRILLS, id)
+  const found = await (cached ? getDocFromCache(ref) : getDoc(ref))
+  return found.exists() ? normalizeDrill({ ...found.data(), id }) : null
+}
+
+/** Merges, so the tries, which the form has no say in, stay. */
+export async function saveDrill(userId: string, drill: DrillPosition): Promise<void> {
+  await setDoc(
+    doc(db, 'users', userId, DRILLS, drill.id),
+    { ...drillBody(drill), bot: drill.bot ?? deleteField() },
+    { merge: true },
+  )
+}
+
+export async function deleteDrill(userId: string, id: string): Promise<void> {
+  await deleteDoc(doc(db, 'users', userId, DRILLS, id))
+}
+
+/** One finished try, kept on the position. */
+export async function saveDrillTry(userId: string, id: string, played: PracticeGame): Promise<void> {
+  await setDoc(doc(db, 'users', userId, DRILLS, id), { practice: { [String(played.at)]: played } }, { merge: true })
 }
 
 /* ------------------------------------------------------------------- players */

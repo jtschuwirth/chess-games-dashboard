@@ -7,6 +7,7 @@ import { useAnalysisQueue } from '@/components/AnalyseButton'
 import Button from '@/components/Button'
 import Chip from '@/components/Chip'
 import FilterBar from '@/components/FilterBar'
+import DrillDialog, { type DrillOffer } from '@/components/DrillDialog'
 import MistakeEditDialog from '@/components/MistakeEditDialog'
 import MistakeHeatmap from '@/components/MistakeHeatmap'
 import MoveFilterRows, { moveFilterPills } from '@/components/MoveFilterRows'
@@ -24,7 +25,7 @@ import { enqueue } from '@/lib/analysis-queue'
 import { formatDuration } from '@/lib/clocks'
 import { readFilters } from '@/lib/dashboard-filters'
 import { formatDate } from '@/lib/days'
-import { getPatterns, getTagGroups } from '@/lib/firestore'
+import { getDrills, getPatterns, getTagGroups } from '@/lib/firestore'
 import {
   NO_MISTAKE_FILTER,
   PIECES,
@@ -42,10 +43,12 @@ import {
   type MistakeFilter,
   type MistakeRow,
 } from '@/lib/mistakes'
+import { START_FEN } from '@/lib/movetree'
 import { withFrom } from '@/lib/nav'
 import { patternTags } from '@/lib/pattern'
+import { positionAfter } from '@/lib/practice'
 import { formatEval, markColor } from '@/lib/review'
-import type { TagGroup } from '@/lib/tags'
+import { tagName, type TagGroup } from '@/lib/tags'
 import { useSlice } from '@/lib/use-slice'
 import {
   BREADTHS,
@@ -63,7 +66,7 @@ import {
   verdictRecipe,
   verdictTally,
 } from '@/lib/verdict'
-import type { GameRecord, PatternRecord, VerdictKind } from '@/types/chess'
+import type { DrillPosition, GameRecord, PatternRecord, VerdictKind } from '@/types/chess'
 
 const FIRST = 25
 const PAGE = 50
@@ -140,7 +143,20 @@ function Kinds({ rows }: { rows: MistakeRow[] }) {
   )
 }
 
-function Row({ row, href, onEdit }: { row: MistakeRow; href: string; onEdit: () => void }) {
+function Row({
+  row,
+  href,
+  drilled,
+  onDrill,
+  onEdit,
+}: {
+  row: MistakeRow
+  href: string
+  /** The position before this move is in your drills already. */
+  drilled: boolean
+  onDrill: () => void
+  onEdit: () => void
+}) {
   const { verdict, game } = row
   const breadth = verdict && breadthOf(verdict.holds, verdict.looked)
   const imbalance = verdict && imbalanceAt(verdict)
@@ -199,6 +215,14 @@ function Row({ row, href, onEdit }: { row: MistakeRow; href: string; onEdit: () 
               aria-label={`Practise the game against ${game.opponent}`}
             />
           </span>
+          <Button
+            kind="quiet"
+            icon={drilled ? 'check' : 'plus'}
+            className={drilled ? 'text-win' : ''}
+            onClick={onDrill}
+            title={drilled ? 'In your drills' : 'Add to drills'}
+            aria-label={drilled ? `${row.san} is in your drills` : `Add ${row.san} to drills`}
+          />
           <Button kind="default" onClick={onEdit} aria-label={`Write up ${row.san}`}>
             {row.reviewed ? 'Edit write-up' : 'Write up'}
           </Button>
@@ -219,6 +243,9 @@ function MistakesBody({ userId }: { userId: string }) {
   const [vocabulary, setVocabulary] = useState<TagGroup[]>([])
   const [editing, setEditing] = useState<MistakeRow | null>(null)
   const [limit, setLimit] = useState(FIRST)
+  /** The mistake being put in the drills, and the ones that are there. */
+  const [offer, setOffer] = useState<DrillOffer | null>(null)
+  const [drilled, setDrilled] = useState<DrillPosition[]>([])
 
   useEffect(() => {
     // the page reads without these; a write-up without them still saves
@@ -228,7 +255,26 @@ function MistakesBody({ userId }: { userId: string }) {
         setVocabulary(loadedTags)
       })
       .catch(() => {})
+    getDrills(userId, { onFresh: setDrilled })
+      .then(setDrilled)
+      .catch(() => {})
   }, [userId])
+  const drilledMoves = useMemo(
+    () => new Set(drilled.flatMap(({ origin }) => (origin.kind === 'game' ? [`${origin.id}:${origin.at}`] : []))),
+    [drilled],
+  )
+
+  function drill({ game, ply, moveNumber, tags }: MistakeRow) {
+    const { fen, before } = positionAfter(START_FEN, game.moves.slice(0, ply))
+    setOffer({
+      fen,
+      before,
+      color: game.color,
+      name: `Against ${game.opponent}, move ${moveNumber}`,
+      origin: { kind: 'game', id: game.id, at: ply },
+      tagNames: tags.map(id => tagName(id, vocabulary)),
+    })
+  }
 
   /** Games analysed before the second pass came with the first, or stopped half way. */
   const unread = useMemo(() => verdictTally(scoped).pending, [scoped])
@@ -485,6 +531,8 @@ function MistakesBody({ userId }: { userId: string }) {
                             key={`${row.game.id}:${row.ply}`}
                             row={row}
                             href={withFrom(`/games/${row.game.id}${search}`, '/mistakes')}
+                            drilled={drilledMoves.has(`${row.game.id}:${row.ply}`)}
+                            onDrill={() => drill(row)}
                             onEdit={() => setEditing(row)}
                           />
                         ))}
@@ -507,6 +555,12 @@ function MistakesBody({ userId }: { userId: string }) {
           )}
         </>
       )}
+      <DrillDialog
+        userId={userId}
+        offer={offer}
+        onClose={() => setOffer(null)}
+        onChanged={(id, drill) => setDrilled(now => [...now.filter(one => one.id !== id), ...(drill ? [drill] : [])])}
+      />
       <MistakeEditDialog
         userId={userId}
         row={editingRow}

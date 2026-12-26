@@ -401,6 +401,8 @@ function GuideBody({ userId, guideId }: { userId: string; guideId: string }) {
 
           <ExerciseCard
             key={current.id}
+            userId={userId}
+            guide={guide}
             exercise={current}
             index={at}
             onChange={next =>

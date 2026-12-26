@@ -109,6 +109,7 @@ export const TAG_KINDS = {
   studies: { label: 'Studies', field: 'studyTags', noun: ['study', 'studies'] },
   patterns: { label: 'Patterns', field: 'patternTags', noun: ['pattern', 'patterns'] },
   openings: { label: 'Openings', field: 'openingTags', noun: ['line', 'lines'] },
+  drills: { label: 'Drills', field: 'drillTags', noun: ['position', 'positions'] },
   players: { label: 'Players', field: 'playerTags', noun: ['player', 'players'] },
 } as const
 

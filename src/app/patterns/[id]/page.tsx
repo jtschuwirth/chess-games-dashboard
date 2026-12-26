@@ -6,7 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import PageShell, { LoadError, errorText } from '@/components/PageShell'
 import PatternForm from '@/components/PatternForm'
 import PatternStudy from '@/components/PatternStudy'
-import { ExampleDrillRows } from '@/components/DrillGoalRow'
+import AddToDrills from '@/components/AddToDrills'
 import InternaliseRow from '@/components/InternaliseRow'
 import PlayFromHere from '@/components/PlayFromHere'
 import TagPractice from '@/components/TagPractice'
@@ -19,7 +19,6 @@ import PageHeader from '@/components/ui/PageHeader'
 import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
 import { formatDate } from '@/lib/days'
 import { cardsOf } from '@/lib/internalise'
-import { playCardsOf } from '@/lib/pattern-play'
 import { useCrumb } from '@/lib/use-crumb'
 import { withFrom } from '@/lib/nav'
 import {
@@ -29,12 +28,11 @@ import {
   getPatternTags,
   getPatterns,
   savePatternPractice,
-  setExampleDrill,
   setPatternDrillOff,
   updatePattern,
 } from '@/lib/firestore'
 import ColorDot from '@/components/ColorDot'
-import { gamesTagged, lineHasContent, normalizePattern, withExampleDrill } from '@/lib/pattern'
+import { gamesTagged, lineHasContent, normalizePattern } from '@/lib/pattern'
 import { orderedStudyTags, studyTagName, type StudyTag } from '@/lib/study-tags'
 import { withTry } from '@/lib/practice'
 import { trainableMistakes } from '@/lib/review'
@@ -101,18 +99,14 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
   }
 
   /** Shows a change at once, and takes back that field alone if it could not be kept. */
-  async function change<K extends 'examples' | 'drillOff'>(
-    field: K,
-    next: PatternRecord[K],
-    save: () => Promise<void>,
-  ) {
-    const before = pattern?.[field]
-    setPattern(current => current && { ...current, [field]: next })
+  async function leaveOut(off: boolean) {
+    const before = pattern?.drillOff
+    setPattern(current => current && { ...current, drillOff: off ? true : undefined })
     try {
-      await save()
+      await setPatternDrillOff(userId, patternId, off)
       setError(null)
     } catch (caught) {
-      setPattern(current => current && { ...current, [field]: before })
+      setPattern(current => current && { ...current, drillOff: before })
       setError(errorText(caught, 'Could not change that.'))
     }
   }
@@ -174,7 +168,6 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
   }
 
   const { examples } = pattern
-  // the examples keep their place in the list, which is what a goal is set by
   const studied = examples.every(lineHasContent) ? pattern : { ...pattern, examples: examples.filter(lineHasContent) }
 
   return (
@@ -212,18 +205,10 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
             </Button>
             {cardsOf(pattern).length > 0 && (
               <Button
-                kind="default"
+                icon="target"
                 href={withFrom(`/learn?drill=internalise&pattern=${patternId}&start=1`, `/patterns/${patternId}`)}
               >
                 Internalise
-              </Button>
-            )}
-            {playCardsOf(pattern).length > 0 && (
-              <Button
-                icon="target"
-                href={withFrom(`/learn?drill=play&pattern=${patternId}&start=1`, `/patterns/${patternId}`)}
-              >
-                Drill this pattern
               </Button>
             )}
           </>
@@ -235,37 +220,36 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
       <PatternStudy
         pattern={studied}
         onTakeApart={() => setEditing(true)}
-        under={index => (
-          <ExampleDrillRows
-            line={examples[index] ?? {}}
-            onChange={changes =>
-              change('examples', withExampleDrill(examples, index, changes), () =>
-                setExampleDrill(userId, patternId, index, changes),
-              )
-            }
-          />
-        )}
         playFrom={(startFen, line, color) => (
-          <PlayFromHere
-            practice={pattern.practice}
-            color={color}
-            startFen={startFen}
-            line={line}
-            cp={null}
-            onPlayed={played => {
-              setPattern(current => current && withTry([current], patternId, played)[0])
-              return savePatternPractice(userId, patternId, played)
-            }}
-          />
+          <span className="flex gap-2 flex-wrap">
+            <PlayFromHere
+              practice={pattern.practice}
+              color={color}
+              startFen={startFen}
+              line={line}
+              cp={null}
+              onPlayed={played => {
+                setPattern(current => current && withTry([current], patternId, played)[0])
+                return savePatternPractice(userId, patternId, played)
+              }}
+            />
+            <AddToDrills
+              userId={userId}
+              startFen={startFen}
+              line={line}
+              color={color}
+              name={pattern.name}
+              origin={{ kind: 'pattern', id: patternId }}
+              tagNames={pattern.tags.map(tag => studyTagName(tag, vocabulary))}
+            />
+          </span>
         )}
       >
         {(pattern.drillOff || cardsOf(pattern).length > 0) && (
           <Panel title="Training">
             <InternaliseRow
               off={Boolean(pattern.drillOff)}
-              onChange={off =>
-                change('drillOff', off ? true : undefined, () => setPatternDrillOff(userId, patternId, off))
-              }
+              onChange={leaveOut}
             />
           </Panel>
         )}
@@ -307,7 +291,7 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
           disabled={busy}
           label="Delete pattern"
           ask={`Delete ${pattern.name}?`}
-          warning="The answers, the examples, the drill record and your practice games go with it."
+          warning="The answers, the examples, what you answered in Internalise and your practice games go with it. Positions in your drills stay."
         />
       </div>
     </>

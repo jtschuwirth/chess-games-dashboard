@@ -255,7 +255,7 @@ src/
 │   ├── daily/page.tsx          # Daily games: the list, and the move loop written out
 │   ├── daily/[id]/page.tsx     # One game: the board, and the loop asked move by move
 │   ├── daily/steps/page.tsx    # The loop: the steps it is made of, as documents
-│   ├── learn/page.tsx          # Practice: mistakes, pattern drills, exercises, stats
+│   ├── learn/page.tsx          # Practice: mistakes, drills, internalise, exercises, stats
 │   └── api/
 │       └── export/route.ts     # read-only JSON export, for ADMIN_IDS only
 ├── components/                 # One file per component, named for what it draws
@@ -315,7 +315,7 @@ src/
 │   ├── pattern.ts              # thematic patterns: kinds, PGN parsing, tag plumbing
 │   ├── maia.ts                 # Maia-3, the human-like bot, in a worker of its own
 │   ├── practice.ts             # a game against Maia from a position: clocks, endings, tries
-│   ├── pattern-play.ts         # a pattern's examples as positions to win or hold
+│   ├── drill-position.ts       # a position to win or hold: its id, record, filter, the move off patterns
 │   ├── training.ts             # the parts of Practice, and the old drill addresses
 │   ├── practice-stats.ts       # what your answers in Practice add up to
 │   ├── saved-filters.ts        # sets of filters you named, kept as query strings
@@ -394,27 +394,31 @@ app does; the old notes are kept until each one is upheld or removed.
     the address. A right answer before a card is due leaves its date alone. `drillOff` leaves a
     pattern out (absent means asked), and its own page still asks it. `?pattern=` skips the
     set-up.
-21. **Drill patterns, in Practice, is playing them out against an engine.** `drill` on
-    an **example** is `win` or `draw`, absent means not drilled, since one idea can be won in one
-    position and drawn in the next (`lib/pattern-play.ts`). A new example copies the last one's.
-    It was one goal for the whole pattern, which `normalizePattern` still hands to its examples. It is `PracticeBoard` with a `drill`, and it ends itself: a win when
-    you have a mating piece against a bare king, a miss once `practiceVerdict` says the win or
-    the draw has gone, a draw after `HOLD_MOVES` of your moves. A position that *starts* with a
-    bare king is mated out. You hold a draw with the side that has less, unless you flipped the
-    board on the example. The record is read off `practice`: a first try carries `goal`, one
-    played again does not and is not counted. The list sets every
-    example at once and the pattern's page one at a time, both through `setExampleDrill`.
+21. **Drills, in Practice, are positions you picked, played out against an engine.** Each is a
+    document in `drills` (`lib/drill-position.ts`, `Drills.tsx`), from a move of a game, a
+    pattern's example, an exercise or a pasted FEN, and `origin` is the way back to write it up.
+    **Its id is made from the position**, so the same one is there once however often it was met,
+    and adding it again opens the one you have. Its `drillTags` are a vocabulary of their own, so
+    a saved filter on one is a set across every source. `AddToDrills` is the one button and
+    `DrillDialog` the one form; the goal it starts on is the engine's reading. Whether the
+    mistake was reviewed or the exercise solved does not matter. On a game it takes the last
+    position where it was your move, so a mistake on the board adds the one before it.
+    It is `PracticeBoard` with a `drill`, and it ends itself: a win when you have a mating piece
+    against a bare king, a miss once `practiceVerdict` says the win or the draw has gone, a draw
+    after `HOLD_MOVES` of your moves. A position that *starts* with a bare king is mated out. The
+    record is read off `practice`: a first try carries `goal`, one played again does not and is
+    not counted. **Patterns are not drilled, only internalised.** `drill` and `drillBot` on an
+    example are legacy: `getDrills` moves what still carries them, with its tags and tries.
 
 22. **One press analyses a game all the way.** The queue runs both passes on a game before the
     next one (`drain` in `lib/analysis-queue.ts`): the first is saved before the second starts,
     so stopping there loses none of it. A game with only the first gets only the second, which
     is what *Finish analysing* is. There is no button for the second pass alone. Replaces *The
     second pass gets a slice-wide run*.
-23. **An example names its opponent**, `drillBot` on the line: absent is Stockfish, `maia` is Maia
-    at `MAIA_MAX`. Set under the example's board, copied to a new example with its goal, and
+23. **A drill names its opponent**, `bot`: absent is Stockfish, `maia` is Maia at `MAIA_MAX`,
     fetched only by the first card that needs her (`lazyMaia`).
 24. **Practice is where everything is trained.** `/learn` holds five parts under `drill`
-    (`lib/training.ts`): my mistakes, Drill patterns, Internalise, exercises and stats.
+    (`lib/training.ts`): my mistakes, Drills (`play`), Internalise, exercises and stats.
     `/patterns` only sets patterns up, and its two old drill addresses redirect. A pattern's
     tag is `ptag` in the address, since `tag` is the games' own filter. The page changes part
     without a navigation, so each part is handed the address it opens on.
@@ -5225,7 +5229,7 @@ behind `ui/Info`. Colours are the tokens in `globals.css`, never a Tailwind pale
   you missed their bishop once; six say which step of the loop you do not actually run.
   The per-game panel still carries its own, because that is the one you read while filing.
 
-- **Every tag is one system.** Mistakes, studies, patterns, saved openings and players each keep a
+- **Every tag is one system.** Mistakes, studies, patterns, saved openings, drills and players each keep a
   vocabulary on the user document (`TAG_KINDS` in `lib/tags.ts` names the field), and all
   five are the same shape: groups of tags, each an id that never changes and a name that
   can, with an optional colour. So a tag can be renamed or moved between groups without

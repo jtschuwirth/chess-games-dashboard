@@ -1,4 +1,5 @@
 import {
+  getDrills,
   getGames,
   getGuides,
   getOpenings,
@@ -133,6 +134,12 @@ export const TAG_SOURCES: Record<TagKind, TagSource<any>> = {
     'openings',
     'What groups your saved lines: lines reaching the same idea from different places share a tag, and the dashboard can narrow to every line carrying it.',
     (userId, options) => getOpenings(userId, options),
+  ),
+  drills: tagged(
+    'drills',
+    'What groups the positions you drill: a kind of ending, an opening, whatever you want to practise together.',
+    (userId, options) => getDrills(userId, options),
+    tag => `/learn?drill=play&ptag=${encodeURIComponent(tag)}`,
   ),
   players: tagged(
     'players',

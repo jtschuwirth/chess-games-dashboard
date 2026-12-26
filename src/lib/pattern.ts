@@ -13,7 +13,6 @@ import {
   type Path,
 } from './movetree'
 import type {
-  DrillGoal,
   EssentialsPoint,
   Color,
   GameRecord,
@@ -502,8 +501,8 @@ export const PATTERN_OPTIONAL_FIELDS = ['essentials'] as const
  *
  * `main` was the single line before examples became a list. `type` and `patternIds`
  * are the essentials-as-its-own-document experiment: the method is a section of a
- * write-up now, so a document that used to be one must stop saying so. `drill` is each
- * example's own.
+ * write-up now, so a document that used to be one must stop saying so. `drill` moved to
+ * the examples, and from there to the drills.
  */
 export const PATTERN_RETIRED_FIELDS = ['main', 'type', 'patternIds', 'drill'] as const
 
@@ -529,25 +528,6 @@ export function lineBody(line: PatternLine): PatternLine {
   if (!next.comments) delete next.comments
 
   return next
-}
-
-/** How an example is drilled: to what, and against whom. */
-export type ExampleDrill = Pick<PatternLine, 'drill' | 'drillBot'>
-
-/** The examples with one of them, or every one, drilled another way. A field left out stays as it is. */
-export function withExampleDrill(
-  examples: PatternLine[],
-  which: number | 'all',
-  changes: ExampleDrill,
-): PatternLine[] {
-  return examples.map((line, index) =>
-    which === 'all' || which === index ? lineBody({ ...line, ...changes }) : line,
-  )
-}
-
-/** What a pattern's examples are drilled to, each said once: none, one of them or both. */
-export function drillGoals(pattern: Pick<PatternRecord, 'examples'>): DrillGoal[] {
-  return (['win', 'draw'] as const).filter(goal => pattern.examples.some(line => line.drill === goal))
 }
 
 /**

@@ -5,7 +5,6 @@ import { useSearchParams } from 'next/navigation'
 import PageShell, { errorText } from '@/components/PageShell'
 import { cardsOf } from '@/lib/internalise'
 import PatternForm from '@/components/PatternForm'
-import DrillGoalRow from '@/components/DrillGoalRow'
 import InternaliseRow from '@/components/InternaliseRow'
 import TagPills from '@/components/TagPills'
 import Menu from '@/components/ui/Menu'
@@ -18,19 +17,16 @@ import {
   getPatternTags,
   getPatterns,
   savePattern,
-  setExampleDrill,
   setPatternDrillOff,
 } from '@/lib/firestore'
 import {
   DESCRIPTIONS,
   ESSENTIALS_SECTIONS,
   describedBy,
-  drillGoals,
   normalizePattern,
   patternBody,
   pointsBySection,
   timesTagged,
-  withExampleDrill,
 } from '@/lib/pattern'
 import type { Description } from '@/lib/pattern'
 import {
@@ -46,7 +42,6 @@ import type {
   GameRecord,
   NewPattern,
   OpeningLine,
-  DrillGoal,
   PatternRecord,
 } from '@/types/chess'
 import Button from '@/components/Button'
@@ -75,25 +70,13 @@ interface Find {
   /** Tags a row must carry — all of them, which is how two tags narrow a list. */
   tags: string[]
   written: Description | null
-  drill: DrillState | null
   internalise: AskState | null
 }
-
-type DrillState = DrillGoal | 'off'
-
-const DRILL: Record<DrillState, string> = { win: 'To win', draw: 'To draw', off: 'Not drilled' }
-const DRILL_STATES = Object.keys(DRILL) as DrillState[]
 
 /** Asked about in Internalise, or marked to be left out. A pattern with nothing to ask is neither. */
 type AskState = 'in' | 'out'
 
 const ASK: Record<AskState, string> = { in: 'Asked about', out: 'Left out' }
-
-/** A pattern can be both: some of its examples to win and others to draw. */
-function drillStates({ pattern }: Row): DrillState[] {
-  const goals = drillGoals(pattern)
-  return goals.length > 0 ? goals : ['off']
-}
 
 function askState({ pattern, questions }: Row): AskState | null {
   return pattern.drillOff ? 'out' : questions > 0 ? 'in' : null
@@ -105,11 +88,10 @@ const WRITTEN: Record<Description, string> = {
   nothing: 'Not written up',
 }
 
-const NOTHING: Find = { text: '', tags: [], written: null, drill: null, internalise: null }
+const NOTHING: Find = { text: '', tags: [], written: null, internalise: null }
 
 function readFind(params: ReturnType<typeof useSearchParams>): Find {
   const written = params.get('written')
-  const drill = params.get('drill')
   const internalise = params.get('internalise')
   return {
     text: params.get('q') ?? '',
@@ -119,7 +101,6 @@ function readFind(params: ReturnType<typeof useSearchParams>): Find {
     // an unknown value is dropped rather than passed through, so a hand-typed URL
     // cannot invent a category the list has no way to draw
     written: DESCRIPTIONS.includes(written as Description) ? (written as Description) : null,
-    drill: DRILL_STATES.includes(drill as DrillState) ? (drill as DrillState) : null,
     internalise: internalise === 'in' || internalise === 'out' ? internalise : null,
   }
 }
@@ -129,7 +110,6 @@ function writeFind(find: Find): string {
   if (find.text.trim()) query.set('q', find.text.trim())
   for (const tag of find.tags) query.append('tag', tag)
   if (find.written) query.set('written', find.written)
-  if (find.drill) query.set('drill', find.drill)
   if (find.internalise) query.set('internalise', find.internalise)
   const text = query.toString()
   return text ? `?${text}` : ''
@@ -159,7 +139,6 @@ function matches(row: Row, find: Find, vocabulary: StudyTag[], ignore?: keyof Fi
   }
   if (ignore !== 'tags' && !find.tags.every(tag => row.pattern.tags.includes(tag))) return false
   if (ignore !== 'written' && find.written && row.written !== find.written) return false
-  if (ignore !== 'drill' && find.drill && !drillStates(row).includes(find.drill)) return false
   if (ignore !== 'internalise' && find.internalise && askState(row) !== find.internalise) return false
   return true
 }
@@ -294,20 +273,15 @@ function PatternsBody({ userId }: { userId: string }) {
   }
 
   /** Shows a change at once, and takes back that field alone if it could not be kept. */
-  async function change<K extends 'examples' | 'drillOff'>(
-    pattern: PatternRecord,
-    field: K,
-    next: PatternRecord[K],
-    save: () => Promise<void>,
-  ) {
-    const set = (value: PatternRecord[K]) =>
-      setPatterns(prev => prev && prev.map(entry => (entry.id === pattern.id ? { ...entry, [field]: value } : entry)))
-    set(next)
+  async function leaveOut(pattern: PatternRecord, off: boolean) {
+    const set = (drillOff: PatternRecord['drillOff']) =>
+      setPatterns(prev => prev && prev.map(entry => (entry.id === pattern.id ? { ...entry, drillOff } : entry)))
+    set(off ? true : undefined)
     try {
-      await save()
+      await setPatternDrillOff(userId, pattern.id, off)
       setError(null)
     } catch (caught) {
-      set(pattern[field])
+      set(pattern.drillOff)
       setError(errorText(caught, 'Could not change that pattern.'))
     }
   }
@@ -369,7 +343,6 @@ function PatternsBody({ userId }: { userId: string }) {
       written: new Map(
         DESCRIPTIONS.map(written => [written, of('written', row => row.written === written)]),
       ),
-      drill: new Map(DRILL_STATES.map(state => [state, of('drill', row => drillStates(row).includes(state))])),
       internalise: {
         in: of('internalise', row => askState(row) === 'in'),
         out: of('internalise', row => askState(row) === 'out'),
@@ -384,7 +357,7 @@ function PatternsBody({ userId }: { userId: string }) {
     const color = vocabulary.find(entry => entry.id === tag)?.color
     return color && color !== 'zinc' ? STUDY_TAG_SWATCH[color] : undefined
   }
-  const picked = find.tags.length + (find.written ? 1 : 0) + (find.drill ? 1 : 0) + (find.internalise ? 1 : 0)
+  const picked = find.tags.length + (find.written ? 1 : 0) + (find.internalise ? 1 : 0)
 
   if (adding) {
     return (
@@ -411,8 +384,8 @@ function PatternsBody({ userId }: { userId: string }) {
           <Button kind="default" href="/settings?tab=tags&kind=patterns">
             Manage tags
           </Button>
-          <Button kind="default" icon="target" href="/learn?drill=play">
-            Practise
+          <Button kind="default" icon="target" href="/learn?drill=internalise">
+            Internalise
           </Button>
           <Button icon="plus" onClick={() => setAdding(true)}>
             New pattern
@@ -468,18 +441,6 @@ function PatternsBody({ userId }: { userId: string }) {
                 </RailItem>
               ))}
             </RailGroup>
-            <RailGroup label="Drill">
-              {DRILL_STATES.map(state => (
-                <RailItem
-                  key={state}
-                  on={find.drill === state}
-                  count={counts.drill.get(state) ?? 0}
-                  onClick={() => setFind(c => ({ ...c, drill: c.drill === state ? null : state }))}
-                >
-                  {DRILL[state]}
-                </RailItem>
-              ))}
-            </RailGroup>
             <RailGroup label="Internalise">
               {(['in', 'out'] as const).map(state => (
                 <RailItem
@@ -518,10 +479,9 @@ function PatternsBody({ userId }: { userId: string }) {
             </h2>
             <div className="grid gap-2 sm:grid-cols-2">
               {items.map(row => {
-                const { id, name, examples, drillOff } = row.pattern
-                const goals = drillGoals(row.pattern)
+                const { id, name, drillOff } = row.pattern
                 const others = row.pattern.tags.filter(entry => entry !== tag)
-                const every = new Set(examples.map(line => line.drill)).size > 1 ? 'mixed' : examples[0]?.drill
+                const ask = askState(row)
                 return (
                   <div key={id} className="bg-surface border border-line rounded-card overflow-hidden grid items-stretch">
                     <ListRow
@@ -541,34 +501,19 @@ function PatternsBody({ userId }: { userId: string }) {
                     >
                       <Menu
                         compact
-                        label={`Drill ${name}`}
-                        value={goals.length > 1 ? 'Win and draw' : DRILL[goals[0] ?? 'off']}
-                        set={goals.length > 0}
+                        label={`Internalise ${name}`}
+                        value={ask ? ASK[ask] : 'No questions'}
+                        set={ask === 'out'}
                       >
                         {() => (
                           <div className="flex flex-col gap-4">
-                            {examples.length > 0 ? (
-                              <DrillGoalRow
-                                label={examples.length > 1 ? `Drill all ${examples.length} examples` : 'Drill its example'}
-                                value={every}
-                                onChange={goal =>
-                                  change(row.pattern, 'examples', withExampleDrill(examples, 'all', { drill: goal }), () =>
-                                    setExampleDrill(userId, id, 'all', { drill: goal }),
-                                  )
-                                }
-                              />
-                            ) : (
-                              <p className="text-sm">Add an example, and it can be drilled.</p>
-                            )}
-                            {(row.questions > 0 || drillOff) && (
+                            {ask ? (
                               <InternaliseRow
                                 off={Boolean(drillOff)}
-                                onChange={off =>
-                                  change(row.pattern, 'drillOff', off ? true : undefined, () =>
-                                    setPatternDrillOff(userId, id, off),
-                                  )
-                                }
+                                onChange={off => leaveOut(row.pattern, off)}
                               />
+                            ) : (
+                              <p className="text-sm">Answer its questions or add boundaries, and Internalise can ask about it.</p>
                             )}
                           </div>
                         )}

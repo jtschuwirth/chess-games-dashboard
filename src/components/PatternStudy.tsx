@@ -22,14 +22,11 @@ export default function PatternStudy({
   pattern,
   onTakeApart,
   playFrom,
-  under,
   children,
 }: {
   pattern: PatternRecord
   onTakeApart: () => void
   playFrom: PlayFrom
-  /** What goes under an example's board, by its place in the list. */
-  under: (index: number) => React.ReactNode
   /** What else belongs in the right column, under the answers. */
   children?: React.ReactNode
 }) {
@@ -42,7 +39,7 @@ export default function PatternStudy({
         {preview ? (
           <PreviewBoard fen={preview} onClose={() => setPreview(null)} playFrom={playFrom} />
         ) : pattern.examples.length > 0 ? (
-          <LineBoards lines={pattern.examples} playFrom={playFrom} under={under} />
+          <LineBoards lines={pattern.examples} playFrom={playFrom} />
         ) : (
           <Notice
             action={

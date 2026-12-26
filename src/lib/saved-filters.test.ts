@@ -33,12 +33,19 @@ describe('saved filters', () => {
 
 describe('the parts of Practice', () => {
   it('reads an old address of a pattern drill forward', () => {
-    const params = new URL(movedToPractice('play', { pattern: ['a', 'b'], tag: 'rook', from: '/patterns/a' }), 'http://x').searchParams
-    expect(trainingOf(params)).toBe('play')
-    expect(params.getAll('pattern')).toEqual(['a', 'b'])
-    expect(params.get('ptag')).toBe('rook')
-    expect(params.get('tag')).toBeNull()
-    expect(params.get('start')).toBe('1')
+    const asked = { pattern: ['a', 'b'], tag: 'rook', from: '/patterns/a' }
+    const read = (part: 'play' | 'internalise') => new URL(movedToPractice(part, asked), 'http://x').searchParams
+    const internalise = read('internalise')
+    expect(trainingOf(internalise)).toBe('internalise')
+    expect(internalise.getAll('pattern')).toEqual(['a', 'b'])
+    expect(internalise.get('ptag')).toBe('rook')
+    expect(internalise.get('tag')).toBeNull()
+    expect(internalise.get('start')).toBe('1')
+    // a drill is a position and not a pattern, so the old link must not start all of them
+    const play = read('play')
+    expect(trainingOf(play)).toBe('play')
+    expect(play.get('ptag')).toBe('rook')
+    expect(play.has('pattern') || play.has('start')).toBe(false)
     expect(trainingOf(new URLSearchParams('drill=nothing'))).toBe('games')
   })
 })

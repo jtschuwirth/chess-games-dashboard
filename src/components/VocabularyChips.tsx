@@ -2,6 +2,7 @@ import Link from 'next/link'
 import Chip from '@/components/Chip'
 import { LINK } from '@/components/ui'
 import { orderedStudyTags, readTags, studyTagName, type StudyTag } from '@/lib/study-tags'
+import type { TagKind } from '@/lib/tags'
 
 /**
  * Picks from a vocabulary you keep in Settings, in its own order, plus any word this thing
@@ -16,7 +17,7 @@ export default function VocabularyChips({
   tags: string[]
   vocabulary: StudyTag[]
   /** Which list it is, for the link to edit it. */
-  kind: 'openings' | 'patterns' | 'studies' | 'players'
+  kind: Exclude<TagKind, 'mistakes'>
   onChange: (tags: string[]) => void
 }) {
   return (
