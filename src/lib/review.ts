@@ -194,7 +194,6 @@ export function moveNotesOf(review: GameReview | undefined): MoveNote[] {
 export const PLAN_OUTCOMES: { value: PlanOutcome; label: string }[] = [
   { value: 'right', label: 'Right plan' },
   { value: 'other', label: 'Another plan was better' },
-  { value: 'simplify', label: 'Should have simplified' },
 ]
 
 /**
@@ -545,6 +544,23 @@ export function formatCp(cp: number | null): string {
 export function formatEval(cp: number | null, color: Color): string {
   if (cp === null) return '—'
   return formatCp(color === 'white' ? cp : -cp)
+}
+
+/**
+ * The rows of a write-up with a move of their lines taken out, and everything after it.
+ * A line that starts with that move goes whole, its reason with it.
+ */
+export function withoutMove<Row extends { input: string }>(
+  rows: Row[],
+  /** The line down to the move being removed, from the position the rows are played from. */
+  cut: string[],
+  lineOf: (input: string) => string[],
+): Row[] {
+  return rows.flatMap(row => {
+    const line = lineOf(row.input)
+    if (cut.length === 0 || !cut.every((san, at) => line[at] === san)) return [row]
+    return cut.length === 1 ? [] : [{ ...row, input: line.slice(0, cut.length - 1).join(' ') }]
+  })
 }
 
 /**

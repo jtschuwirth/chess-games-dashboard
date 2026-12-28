@@ -3,7 +3,7 @@ import { classifyMove } from './analysis'
 import { alignClocks, parseControlInput, timeControlKey } from './clocks'
 import { DEFAULT_FILTERS, readFilters, writeFilters, type Filters } from './dashboard-filters'
 import { normalizePlan, planBody } from './plan'
-import { noteHasContent, withLine } from './review'
+import { noteHasContent, withLine, withoutMove } from './review'
 import { DEFAULT_SETTINGS } from './settings'
 import { averageDecidingMove, cycleDecider, decidedByPhase, decidingPhaseOf } from './shape'
 import { matchesCriteria } from './game-filters'
@@ -181,6 +181,17 @@ describe('a line added to a write-up', () => {
   })
 })
 
+describe('a move taken out of a line', () => {
+  const rows = [{ input: 'a3 Nc6 Be3' }, { input: 'Be3' }]
+  const lineOf = (input: string) => input.split(' ')
+
+  it('takes what follows it, and the whole line when it is the first move', () => {
+    expect(withoutMove(rows, ['a3', 'Nc6'], lineOf)).toEqual([{ input: 'a3' }, { input: 'Be3' }])
+    expect(withoutMove(rows, ['a3'], lineOf)).toEqual([{ input: 'Be3' }])
+    expect(withoutMove(rows, ['Nc6'], lineOf)).toEqual(rows)
+  })
+})
+
 describe('a note on a move', () => {
   const empty = { ply: 30, san: 'Be3', moveNumber: 16, note: '', tags: [], alternatives: [], cpBefore: 60, cpAfter: -10 }
 
@@ -188,6 +199,6 @@ describe('a note on a move', () => {
     expect(noteHasContent(empty)).toBe(false)
     expect(noteHasContent({ ...empty, hindsight: '  ' })).toBe(false)
     expect(noteHasContent({ ...empty, hindsight: 'The attack had run out' })).toBe(true)
-    expect(noteHasContent({ ...empty, outcome: 'simplify' })).toBe(true)
+    expect(noteHasContent({ ...empty, outcome: 'other' })).toBe(true)
   })
 })

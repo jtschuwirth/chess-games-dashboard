@@ -31,14 +31,17 @@ import {
   addLine,
   emptyTree,
   fenAt,
+  fromPgn,
   mainPath,
   nodeAt,
   nodesAlong,
   pathOfLine,
   playAt,
+  removeAt,
   sansAlong,
   toPgn,
   treeChanged,
+  treeFromMoves,
   type MoveTree,
   type Path,
 } from '@/lib/movetree'
@@ -116,6 +119,8 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
   const [asked, setAsked] = useState<number | null>(null)
   /** A variation double-clicked there, waiting to be told which kind of line it is. */
   const [askedLine, setAskedLine] = useState<{ ply: number; line: string[] } | null>(null)
+  /** A saved move off the game, waiting for a yes before it is removed. */
+  const [removing, setRemoving] = useState<string[] | null>(null)
   const [flipped, setFlipped] = useState(false)
   /**
    * The tree as you have edited it, against the game it was built from.
@@ -263,6 +268,8 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
    * That was already the rule; it used to be spelled `!variation`.
    */
   const cursor = onLine ? path.length - 1 : -1
+  /** A move you added: off the game, or played on after its last move. */
+  const addedMove = !onLine || path.length > replay.plies.length
 
   /**
    * One move along whichever line you are standing on.
@@ -406,6 +413,41 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
       setSavingLines(false)
     }
   }, [game, moveTree, userId])
+
+  /**
+   * Takes a move you added off the board, with everything after it. The saved lines are
+   * written at once and without your other unsaved ones, or the move came back on reload.
+   */
+  const dropMove = useCallback(
+    async (sans: string[]) => {
+      if (!game) return
+      const without = (tree: MoveTree) => {
+        const at = pathOfLine(tree, sans)
+        return at ? removeAt(tree, at) : tree
+      }
+      try {
+        const saved = game.variationsPgn ? fromPgn(game.variationsPgn) : null
+        if (saved && pathOfLine(saved, sans)) {
+          const left = without(saved)
+          const branches = treeChanged(left, treeFromMoves(game.moves))
+          const pgn = toPgn(left)
+          await saveVariations(userId, game.id, pgn, branches)
+          setGames(current =>
+            (current ?? []).map(entry =>
+              entry.id === game.id ? { ...entry, variationsPgn: branches ? pgn : undefined } : entry,
+            ),
+          )
+        }
+        setEdited(current =>
+          current?.gameId === game.id ? { ...current, tree: without(current.tree) } : current,
+        )
+        setMovedSans(sans.slice(0, -1))
+      } catch (caught) {
+        setLoadError(errorText(caught, 'Could not remove that move.'))
+      }
+    },
+    [game, userId],
+  )
 
   // every ply the review speaks about, including the ones an entry covers as repeats
   const reviewed = useMemo(() => reviewedPlies(game?.review), [game])
@@ -703,7 +745,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
                   The stored moves stopped making sense part of the way through.
                 </p>
               )}
-              {(!onLine || unsavedLines) && (
+              {(addedMove || unsavedLines) && (
                 <div className="flex items-center gap-2 px-4 py-2 border-t border-line">
                   {!onLine && (
                     <Button
@@ -713,6 +755,20 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
                       title="Put the board back on the game at this point"
                     >
                       Back to the game
+                    </Button>
+                  )}
+                  {addedMove && (
+                    <Button
+                      kind="quiet"
+                      size="sm"
+                      icon="trash"
+                      // only what is saved asks first: a move just tried out goes on the press
+                      onClick={() =>
+                        pathOfLine(derived, boardLine) ? setRemoving(boardLine) : dropMove(boardLine)
+                      }
+                      title="Remove this move and everything after it"
+                    >
+                      Remove this move
                     </Button>
                   )}
                   {unsavedLines && (
@@ -834,6 +890,11 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
         onAsked={setAsked}
         askedLine={askedLine}
         onAskedLine={setAskedLine}
+        removing={removing}
+        onRemoving={removed => {
+          setRemoving(null)
+          if (removed) dropMove(removed)
+        }}
       />
     </>
   )

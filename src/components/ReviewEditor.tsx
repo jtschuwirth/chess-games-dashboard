@@ -13,6 +13,7 @@ import { deleteReview, saveReview } from '@/lib/firestore'
 import {
   candidateMoves,
   formatEval,
+  isBlank,
   markColor,
   lineSteps,
   moveNotesOf,
@@ -20,6 +21,7 @@ import {
   proposedText,
   verdictKey,
   withLine,
+  withoutMove,
 } from '@/lib/review'
 import { type TagGroup } from '@/lib/tags'
 import { useLineVerdicts } from '@/lib/use-line-verdicts'
@@ -93,6 +95,8 @@ export default function ReviewEditor({
   onAsked,
   askedLine = null,
   onAskedLine,
+  removing = null,
+  onRemoving,
 }: {
   userId: string
   game: GameRecord
@@ -113,6 +117,10 @@ export default function ReviewEditor({
   /** A variation double-clicked there, and the move of the game it is an alternative to. */
   askedLine?: { ply: number; line: string[] } | null
   onAskedLine?: (line: { ply: number; line: string[] } | null) => void
+  /** A saved move off the game to be removed, as the moves that reach it from the start. */
+  removing?: string[] | null
+  /** Closes the question; `removed` once it is off the review and the page can drop its own copy. */
+  onRemoving?: (removed: string[] | null) => void
 }) {
   const [drafts, setDrafts] = useState<Draft[]>(() =>
     (game.review?.mistakes ?? []).map(draftFrom),
@@ -533,6 +541,67 @@ export default function ReviewEditor({
     }
   }
 
+  /** The rows of a card without the move being removed, or null where they do not hold it. */
+  function rowsWithout(ply: number, rows: ProposedRow[]): ProposedRow[] | null {
+    const move = plyByIndex.get(ply)
+    if (!removing || !move || !removing.slice(0, ply).every((san, at) => game.moves[at] === san)) return null
+    const left = withoutMove(rows, removing.slice(ply), input => parseLine(move.fenBefore, input).line)
+    return left.length === rows.length && left.every((row, at) => row === rows[at]) ? null : left
+  }
+
+  /**
+   * Takes a move off the lines of the review, and says so to the page, which holds the lines
+   * you played out. A card that held only that line goes with it.
+   */
+  async function removeFromLines() {
+    if (!removing) return
+    const cards = new Map(
+      drafts.flatMap(draft => {
+        const better = rowsWithout(draft.ply, draft.better)
+        return better ? [[draft.ply, { ...draft, better }] as const] : []
+      }),
+    )
+    const cut = new Map(
+      noteDrafts.flatMap(draft => {
+        const lines = rowsWithout(draft.ply, draft.lines)
+        return lines ? [[draft.ply, { ...draft, lines }] as const] : []
+      }),
+    )
+    const keptCard = (draft: Draft) => !cards.has(draft.ply) || draft.starred || !isBlank(toMistake(draft))
+    const keptNote = (draft: NoteDraft) => !cut.has(draft.ply) || noteHasContent(toMoveNote(draft))
+
+    if (cards.size + cut.size > 0) {
+      const nextDrafts = drafts.map(draft => cards.get(draft.ply) ?? draft).filter(keptCard)
+      const nextNotes = noteDrafts.map(draft => cut.get(draft.ply) ?? draft).filter(keptNote)
+      // only the cards it was on: every other unsaved edit stays unsaved
+      const saved = <T extends { ply: number }>(list: T[], touched: { has: (ply: number) => boolean }, next: T[]) =>
+        list.flatMap(entry => (touched.has(entry.ply) ? next.filter(other => other.ply === entry.ply) : [entry]))
+
+      setSavingPly(removing.length)
+      setError(null)
+      try {
+        await write({
+          mistakes: saved(storedMistakes, cards, nextDrafts.map(toMistake)),
+          notes: stored?.notes ?? '',
+          moveNotes: saved(storedNotes, cut, nextNotes.map(toMoveNote)),
+        })
+        setDrafts(nextDrafts)
+        setNoteDrafts(nextNotes)
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : 'Could not remove that move.')
+        onRemoving?.(null)
+        return
+      } finally {
+        setSavingPly(null)
+      }
+    }
+    onRemoving?.(removing)
+  }
+
+  const inReview =
+    drafts.some(draft => rowsWithout(draft.ply, draft.better)) ||
+    noteDrafts.some(draft => rowsWithout(draft.ply, draft.lines))
+
   const removeButton = (ply: number, kind: 'write-up' | 'note') => (
     <ConfirmDelete
       label={null}
@@ -718,6 +787,28 @@ export default function ReviewEditor({
         onAdd={addLine}
         onClose={() => onAskedLine?.(null)}
       />
+
+      <Modal open={removing !== null} onClose={() => onRemoving?.(null)}>
+        {removing && (
+          <div className="p-5 flex flex-col gap-3">
+            <h2 className="text-md font-semibold text-ink">
+              Remove {plyLabel(removing.length - 1, removing[removing.length - 1])}?
+            </h2>
+            <p>
+              The moves after it go too
+              {inReview && ', and so does the line in your review, with the reason if it starts here'}.
+            </p>
+            <div className="mt-2 flex justify-end gap-2">
+              <Button kind="default" onClick={() => onRemoving?.(null)}>
+                Cancel
+              </Button>
+              <Button kind="danger" disabled={savingPly !== null || saving} onClick={removeFromLines}>
+                Remove
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <div className="divide-y divide-line">
         {drafts.map(draft => {

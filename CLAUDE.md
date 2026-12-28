@@ -432,10 +432,12 @@ app does; the old notes are kept until each one is upheld or removed.
     lead. A record holds totals and its last date, so there is no trend over time to draw.
 
 27. **A note is for a move that was not a mistake**, and on your own move it asks for the plan:
-    what it was, whether it was right (`outcome`: right, another plan, should have simplified)
-    and why, looking back. The three answers are fixed so they can be counted. *Write about this
+    what it was, whether it was right (`outcome`: right, or another plan was better) and why,
+    looking back. The answers are fixed so they can be counted. *Write about this
     move* beside the board starts one. **Removing a move writes at once**, behind a question, and
-    a review left with nothing in it is deleted rather than stored empty.
+    a review left with nothing in it is deleted rather than stored empty. **Remove this move**
+    under the move list takes off a move you added to the board. A saved one asks first, and
+    goes from the saved lines and from the review's lines together, or it came back.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red
