@@ -431,6 +431,12 @@ app does; the old notes are kept until each one is upheld or removed.
     ranked by a rate that starts from one right and one wrong, so one miss in one does not
     lead. A record holds totals and its last date, so there is no trend over time to draw.
 
+27. **A note is for a move that was not a mistake**, and on your own move it asks for the plan:
+    what it was, whether it was right (`outcome`: right, another plan, should have simplified)
+    and why, looking back. The three answers are fixed so they can be counted. *Write about this
+    move* beside the board starts one. **Removing a move writes at once**, behind a question, and
+    a review left with nothing in it is deleted rather than stored empty.
+
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red
 won and lost, amber a mistake or something needing attention. Nothing under 12px but the

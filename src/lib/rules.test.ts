@@ -3,7 +3,7 @@ import { classifyMove } from './analysis'
 import { alignClocks, parseControlInput, timeControlKey } from './clocks'
 import { DEFAULT_FILTERS, readFilters, writeFilters, type Filters } from './dashboard-filters'
 import { normalizePlan, planBody } from './plan'
-import { withLine } from './review'
+import { noteHasContent, withLine } from './review'
 import { DEFAULT_SETTINGS } from './settings'
 import { averageDecidingMove, cycleDecider, decidedByPhase, decidingPhaseOf } from './shape'
 import { matchesCriteria } from './game-filters'
@@ -178,5 +178,16 @@ describe('a line added to a write-up', () => {
 
   it('changes the kind of a line already there, and keeps its reason', () => {
     expect(withLine([row('45. Kf5 Kc5')], 'Kf5 Kc5', true)).toEqual([row('45. Kf5 Kc5', true)])
+  })
+})
+
+describe('a note on a move', () => {
+  const empty = { ply: 30, san: 'Be3', moveNumber: 16, note: '', tags: [], alternatives: [], cpBefore: 60, cpAfter: -10 }
+
+  it('is kept for a verdict on the plan alone, and dropped when nothing is on it', () => {
+    expect(noteHasContent(empty)).toBe(false)
+    expect(noteHasContent({ ...empty, hindsight: '  ' })).toBe(false)
+    expect(noteHasContent({ ...empty, hindsight: 'The attack had run out' })).toBe(true)
+    expect(noteHasContent({ ...empty, outcome: 'simplify' })).toBe(true)
   })
 })

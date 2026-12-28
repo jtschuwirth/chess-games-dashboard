@@ -5,12 +5,13 @@ import TagLinks from '@/components/TagLinks'
 import TagPicker from '@/components/TagPicker'
 import { ENGINE_DEPTH } from '@/lib/analysis'
 import { plyLabel } from '@/lib/board'
-import { formatEval } from '@/lib/review'
+import { formatEval, PLAN_OUTCOMES } from '@/lib/review'
 import { tagName, type TagGroup } from '@/lib/tags'
-import type { Color } from '@/types/chess'
+import type { Color, PlanOutcome } from '@/types/chess'
 import Button from '@/components/Button'
 import { Label } from '@/components/Label'
 import { TEXTAREA } from '@/components/ui'
+import Segmented from '@/components/ui/Segmented'
 import Tag from '@/components/ui/Tag'
 
 /** A note being written. The editor's working shape, parsed into a `MoveNote` on save. */
@@ -19,6 +20,8 @@ export interface NoteDraft {
   san: string
   moveNumber: number
   note: string
+  outcome?: PlanOutcome
+  hindsight: string
   tags: string[]
   lines: ProposedRow[]
   cpBefore: number | null
@@ -44,7 +47,7 @@ export default function MoveNoteCard({
   tagsOpen,
   onToggleTags,
   onChange,
-  onRemove,
+  remove,
   save,
   onShowPly,
   verdicts,
@@ -62,7 +65,8 @@ export default function MoveNoteCard({
   tagsOpen: boolean
   onToggleTags: () => void
   onChange: (changes: Partial<NoteDraft>) => void
-  onRemove: () => void
+  /** Taking it off the review, which the form owns because it writes. */
+  remove: React.ReactNode
   /** Saving this note on its own, rendered by the form that knows what is unsaved. */
   save?: React.ReactNode
   onShowPly: () => void
@@ -112,37 +116,60 @@ export default function MoveNoteCard({
         <span className="ml-auto flex items-center gap-2">
           {/* the page's own control, so a note saves by itself like an entry does */}
           {save}
-          <Button kind="quiet" size="sm" onClick={onRemove}>
-            Remove
-          </Button>
+          {remove}
         </span>
       </div>
 
       {folded ? (
         <>
-          <p className="text-sm text-ink-3 truncate">
-            {draft.tags.length > 0
-              ? draft.tags.map(id => tagName(id, tagGroups)).join(', ')
-              : draft.note.trim() || 'Nothing written yet.'}
+          <p className="text-sm text-ink-3 line-clamp-2">
+            {[
+              PLAN_OUTCOMES.find(option => option.value === draft.outcome)?.label,
+              draft.note.trim(),
+              draft.tags.map(id => tagName(id, tagGroups)).join(', '),
+            ]
+              .filter(Boolean)
+              .join(' · ') || 'Nothing written yet.'}
           </p>
           <TagLinks tags={draft.tags} groups={tagGroups} />
         </>
       ) : (
         <>
           <label className="flex flex-col gap-1.5">
-            <Label>{yours ? 'What is worth saying?' : 'What did they do here?'}</Label>
+            <Label>{yours ? 'What was my plan, and why this move?' : 'What did they do here?'}</Label>
             <textarea
               value={draft.note}
               onChange={event => onChange({ note: event.target.value })}
               rows={3}
               placeholder={
                 yours
-                  ? 'The knight is going to f5 via e2 and there is nothing they can do about it.'
+                  ? 'Attack on the kingside: the rook goes to g3 and the queen to h5.'
                   : 'They gave up the outpost to win a pawn. This is the move I should have been hoping for.'
               }
               className={TEXTAREA}
             />
           </label>
+
+          {yours && (
+            <div className="flex flex-col gap-1.5">
+              <Label>Looking back, was it the right plan?</Label>
+              <Segmented<PlanOutcome | undefined>
+                label="Was it the right plan?"
+                options={PLAN_OUTCOMES}
+                value={draft.outcome}
+                // pressing the picked one again takes it back
+                onChange={outcome => onChange({ outcome: outcome === draft.outcome ? undefined : outcome })}
+              />
+              <textarea
+                value={draft.hindsight}
+                onChange={event => onChange({ hindsight: event.target.value })}
+                rows={2}
+                aria-label="Why, looking back"
+                placeholder="The attack had run out. Trading rooks left me with the queenside majority."
+                className={TEXTAREA}
+              />
+            </div>
+          )}
 
           <ProposedMoves
             label={yours ? 'What else was I choosing between?' : 'What else could they have played?'}

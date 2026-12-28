@@ -41,6 +41,7 @@ export default function CurrentMovePanel({
   seconds,
   onDone,
   onTry,
+  onWrite,
   playFromHere,
 }: {
   userId: string
@@ -54,6 +55,8 @@ export default function CurrentMovePanel({
   onDone: (game: GameRecord) => void
   /** Puts one of the engine's good moves on the board, from before the move. */
   onTry: (san: string) => void
+  /** Asks what to write about the move on the board: a write-up, or a note. */
+  onWrite: () => void
   playFromHere: React.ReactNode
 }) {
   const [error, setError] = useState<string | null>(null)
@@ -153,6 +156,11 @@ export default function CurrentMovePanel({
         )}
 
         <div className="flex items-center gap-2 flex-wrap">
+          {san && !line && (
+            <Button kind="default" onClick={onWrite}>
+              Write about this move
+            </Button>
+          )}
           {playFromHere}
           {fault && verdict && (
             <Button kind="quiet" onClick={() => setDismissed(!dismissed)}>

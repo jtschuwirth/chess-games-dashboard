@@ -7,6 +7,7 @@ import type {
   GameReview,
   MistakeRepeat,
   MoveNote,
+  PlanOutcome,
   ProposedMove,
   ReviewedMistake,
   StoredAnalysis,
@@ -189,6 +190,13 @@ export function moveNotesOf(review: GameReview | undefined): MoveNote[] {
   return review?.moveNotes ?? []
 }
 
+/** The answers to "was it the right plan?", a fixed few so they can be counted. */
+export const PLAN_OUTCOMES: { value: PlanOutcome; label: string }[] = [
+  { value: 'right', label: 'Right plan' },
+  { value: 'other', label: 'Another plan was better' },
+  { value: 'simplify', label: 'Should have simplified' },
+]
+
 /**
  * Whether a note says anything. An entry with no text, no tag and no line is one you
  * started and left — dropped on save rather than refused in the form, the same way a
@@ -197,6 +205,8 @@ export function moveNotesOf(review: GameReview | undefined): MoveNote[] {
 export function noteHasContent(note: MoveNote): boolean {
   return (
     note.note.trim().length > 0 ||
+    note.outcome !== undefined ||
+    Boolean(note.hindsight?.trim()) ||
     note.tags.length > 0 ||
     note.alternatives.some(proposedHasContent)
   )

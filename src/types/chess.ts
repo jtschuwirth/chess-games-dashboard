@@ -335,12 +335,19 @@ export interface ProposedMove {
  * mistakes exists because a post-mortem that blames every move explains nothing, and
  * nothing about a note gets worse by there being four of them.
  */
+/** Looking back at a plan: it was right, another was better, or it was time to simplify. */
+export type PlanOutcome = 'right' | 'other' | 'simplify'
+
 export interface MoveNote {
   ply: number
   san: string
   moveNumber: number
-  /** What is worth saying about it. */
+  /** What is worth saying about it: on your own move, the plan it was part of. */
   note: string
+  /** Whether that plan was the right one. Your own moves only, absent until you say. */
+  outcome?: PlanOutcome
+  /** Why, looking back. Absent when nothing is written. */
+  hindsight?: string
   /** The same vocabulary the mistakes use — see the note on `tags` there. */
   tags: string[]
   /**

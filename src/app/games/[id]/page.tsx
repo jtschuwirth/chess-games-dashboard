@@ -792,6 +792,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
               setMoved(grown.path, grown.tree)
               setEdited({ gameId: game.id, tree: grown.tree })
             }}
+            onWrite={() => setAsked(cursor)}
             playFromHere={
               <>
                 <PlayFromHere

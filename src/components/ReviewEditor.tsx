@@ -47,6 +47,8 @@ function noteDraftFrom(note: MoveNote): NoteDraft {
     san: note.san,
     moveNumber: note.moveNumber,
     note: note.note,
+    outcome: note.outcome,
+    hindsight: note.hindsight ?? '',
     tags: note.tags,
     lines: (note.alternatives ?? []).map(move => ({
       input: proposedText(move),
@@ -64,7 +66,7 @@ function blankNote(
   cpBefore: number | null,
   cpAfter: number | null,
 ): NoteDraft {
-  return { ...move, note: '', tags: [], lines: [EMPTY_ROW], cpBefore, cpAfter }
+  return { ...move, note: '', hindsight: '', tags: [], lines: [EMPTY_ROW], cpBefore, cpAfter }
 }
 
 type Draft = EntryDraft
@@ -355,6 +357,9 @@ export default function ReviewEditor({
       san: draft.san,
       moveNumber: draft.moveNumber,
       note: draft.note.trim(),
+      // left out rather than undefined, which would reject the whole document
+      ...(draft.outcome ? { outcome: draft.outcome } : {}),
+      ...(draft.hindsight.trim() ? { hindsight: draft.hindsight.trim() } : {}),
       tags: draft.tags,
       alternatives,
       cpBefore: draft.cpBefore,
@@ -366,9 +371,6 @@ export default function ReviewEditor({
    * A note you opened and left blank is dropped: it is just a note you decided against.
    */
   const writtenNotes = noteDrafts.map(toMoveNote).filter(noteHasContent)
-
-  /** Entries, notes, or a line about the game. Never an empty document. */
-  const saveable = drafts.length > 0 || writtenNotes.length > 0 || notes.trim().length > 0
 
   /* --------------------------------------------------- what is still unsaved */
 
@@ -406,14 +408,16 @@ export default function ReviewEditor({
   async function write(
     body: { mistakes: ReviewedMistake[]; notes: string; moveNotes: MoveNote[] },
   ) {
-    const review = await saveReview(userId, game.id, body)
+    // an empty review is deleted, or the game would still read as reviewed
+    const empty =
+      body.mistakes.length === 0 && body.moveNotes.length === 0 && body.notes.trim().length === 0
+    if (empty) await deleteReview(userId, game.id)
+    const review = empty ? null : await saveReview(userId, game.id, body)
     setStored(review)
     onSaved(review)
   }
 
   async function save() {
-    if (!saveable) return
-
     setSaving(true)
     setError(null)
     try {
@@ -501,6 +505,45 @@ export default function ReviewEditor({
       setSavingPly(null)
     }
   }
+
+  /**
+   * Takes one move off the review, on the server too. Only off the screen, it came back on
+   * the next visit, and a review of one move could not be saved without it at all.
+   */
+  async function removeMove(ply: number) {
+    const drop = () => {
+      setDrafts(prev => prev.filter(entry => entry.ply !== ply))
+      setNoteDrafts(prev => prev.filter(entry => entry.ply !== ply))
+    }
+    if (![...storedMistakes, ...storedNotes].some(entry => entry.ply === ply)) return drop()
+
+    setSavingPly(ply)
+    setError(null)
+    try {
+      await write({
+        mistakes: withEntry(storedMistakes, null, ply),
+        notes: stored?.notes ?? '',
+        moveNotes: withEntry(storedNotes, null, ply),
+      })
+      drop()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not remove that move.')
+    } finally {
+      setSavingPly(null)
+    }
+  }
+
+  const removeButton = (ply: number, kind: 'write-up' | 'note') => (
+    <ConfirmDelete
+      label={null}
+      title={`Remove this ${kind}`}
+      ask={`Remove this ${kind}?`}
+      warning="What you wrote on this move goes with it. The rest of the review stays."
+      confirm="Remove"
+      disabled={savingPly !== null || saving}
+      onConfirm={() => removeMove(ply)}
+    />
+  )
 
   /**
    * A line off the board, written on the move it replaces and saved with that move.
@@ -616,7 +659,7 @@ export default function ReviewEditor({
         <Button
           onClick={save}
           busy={saving}
-          disabled={savingPly !== null || !saveable || !dirty}
+          disabled={savingPly !== null || !dirty}
         >
           {dirty || !stored ? 'Save review' : 'Saved'}
         </Button>
@@ -653,7 +696,9 @@ export default function ReviewEditor({
               <button type="button" onClick={() => choose('note')} className={DIALOG_CHOICE}>
                 Add a note
                 <span className="block text-sm font-normal text-ink-2">
-                  A move worth remembering, yours or theirs
+                  {askedMove.color === game.color
+                    ? 'It was not a mistake: your plan, and whether it was the right one'
+                    : 'A move of theirs worth remembering'}
                 </span>
               </button>
             )}
@@ -695,13 +740,7 @@ export default function ReviewEditor({
               actions={
                 <>
                   {moveSave(draft.ply, 'mistake', mistakeChanged(draft))}
-                  <Button
-                    kind="quiet"
-                    size="sm"
-                    onClick={() => setDrafts(prev => prev.filter(entry => entry.ply !== draft.ply))}
-                  >
-                    Remove
-                  </Button>
+                  {removeButton(draft.ply, 'write-up')}
                 </>
               }
             />
@@ -754,9 +793,16 @@ export default function ReviewEditor({
                 {formatDuration(think.seconds)}
               </span>
               <Button
-                kind="quiet"
+                kind="default"
                 size="sm"
                 className="ml-auto"
+                onClick={() => choosePly(think.ply, 'note')}
+              >
+                Add a note
+              </Button>
+              <Button
+                kind="quiet"
+                size="sm"
                 onClick={() => {
                   add(think.ply, analysed?.cpBefore ?? null, analysed?.cpAfter ?? null)
                   reveal(think.ply)
@@ -790,9 +836,7 @@ export default function ReviewEditor({
               }
               save={moveSave(draft.ply, 'note', noteChanged(draft))}
               onChange={changes => patchNote(draft.ply, changes)}
-              onRemove={() => {
-                setNoteDrafts(prev => prev.filter(entry => entry.ply !== draft.ply))
-              }}
+              remove={removeButton(draft.ply, 'note')}
               onShowPly={() => onShowPly(draft.ply)}
               verdicts={verdicts}
               patternTags={patternTags}
