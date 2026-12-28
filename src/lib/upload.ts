@@ -2,6 +2,7 @@ import { Chess } from 'chess.js'
 import { clocksFromPgn, movesFromPgn, readablePgn } from './providers/shared'
 import { formatTimeControl, parseControlInput, timeControlKey } from './clocks'
 import { formatDelta, parseDeltaInput } from './rating-change'
+import { ratingListOf } from './ratings'
 import type { Color, GameRecord, GameResult, SyncedGame, TimeClass } from '@/types/chess'
 
 /**
@@ -304,9 +305,11 @@ export interface UploadForm {
   clock: string
   /** `+8`, `-12`, or empty */
   ratingChange: string
+  /** `FIDE rapid`, `Chile`, or empty */
+  ratingList: string
 }
 
-/** What `updateUpload` writes. A null round or rating change is cleared. */
+/** What `updateUpload` writes. A null round, rating change or rating list is cleared. */
 export interface UploadPatch {
   playedAt: number
   round: number | null
@@ -317,6 +320,7 @@ export interface UploadPatch {
   timeControl: string
   timeClass: TimeClass
   ratingChange: number | null
+  ratingList: string | null
 }
 
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10)
@@ -332,6 +336,7 @@ export function uploadForm(game: GameRecord): UploadForm {
     result: game.result,
     clock: game.timeControl ? formatTimeControl(game.timeControl) : '',
     ratingChange: game.ratingChange === undefined ? '' : formatDelta(game.ratingChange),
+    ratingList: game.ratingList ?? '',
   }
 }
 
@@ -350,6 +355,8 @@ const ratingOf = (raw: string): number | null | undefined => {
 export function uploadPatch(
   game: GameRecord,
   form: UploadForm,
+  /** The rating lists already in use, which decide the spelling. */
+  lists?: string[],
 ): { patch: UploadPatch; errors: [] } | { patch: null; errors: (keyof UploadForm)[] } {
   const errors: (keyof UploadForm)[] = []
   const day = Date.parse(`${form.date}T12:00:00Z`)
@@ -379,6 +386,7 @@ export function uploadPatch(
       timeControl: control!,
       timeClass: timeClassOf(control!),
       ratingChange: ratingChange!,
+      ratingList: ratingListOf(form.ratingList, lists) ?? null,
     },
     errors: [],
   }

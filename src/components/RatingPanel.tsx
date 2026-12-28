@@ -6,13 +6,13 @@ import { Delta } from '@/components/ui/Figures'
 import { INPUT } from '@/components/ui'
 import { DAY_MS, formatDate, formatRange } from '@/lib/days'
 import {
-  TRACKED_POOLS,
   historyRange,
+  poolsIn,
   seriesInRange,
   type PoolSeries,
   type RatingHistory,
 } from '@/lib/rating-history'
-import type { Source, TimeClass } from '@/types/chess'
+import type { Source } from '@/types/chess'
 
 /** Round numbers inside a range, two to four of them. */
 export function ticks(low: number, high: number): number[] {
@@ -77,15 +77,15 @@ export default function RatingPanel({
   history,
   from,
   source,
-  timeClass,
+  poolId,
   title,
 }: {
   history: RatingHistory
   /** The window's start, or null for everything the history knows. */
   from: number | null
   source: Source | 'both'
-  /** The one class the slice covers, which picks the rating shown first. */
-  timeClass?: TimeClass
+  /** The one rating the slice covers, which is the one shown first. */
+  poolId?: string
   title?: string
 }) {
   const [picked, setPicked] = useState<string | null>(null)
@@ -93,11 +93,11 @@ export default function RatingPanel({
   // ends on the last day the history knows: today is not known without reading the clock
   const known = historyRange(history)
   const start = known === null ? 0 : Math.max(from ?? known.from, known.from)
-  const pools = source === 'both' ? TRACKED_POOLS : TRACKED_POOLS.filter(pool => pool.source === source)
+  const pools = poolsIn(history).filter(pool => source === 'both' || pool.source === source)
   const series = known === null ? [] : seriesInRange(history, start, known.to, pools).filter(e => e.points.length > 0)
   const shown =
     series.find(entry => entry.pool.id === picked) ??
-    series.find(entry => entry.pool.timeClass === timeClass) ??
+    series.find(entry => entry.pool.id === poolId) ??
     series[0]
 
   return (

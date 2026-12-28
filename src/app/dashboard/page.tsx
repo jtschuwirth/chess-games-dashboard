@@ -42,6 +42,7 @@ import {
   type OpeningNode,
 } from '@/lib/opening'
 import { eloTally, ratingPool, type EloTally } from '@/lib/rating-change'
+import { NO_LIST } from '@/lib/ratings'
 import type { RatingHistory } from '@/lib/rating-history'
 import { averageDecidingMove } from '@/lib/shape'
 import { computeSplit, computeStats, type StatBlock } from '@/lib/stats'
@@ -290,9 +291,10 @@ function useEloRows({ scoped, tree, path, positionKeys, changes, patch }: Slice)
   }, [scoped, tree, path, positionKeys, changes, patch])
 }
 
-/** The presses that get to one site and one class, when the slice spans several. */
+/** The presses that get to one rating, when the slice spans several. */
 function PoolChoice({ slice: { scoped, patch, bar } }: { slice: Slice }) {
   const sources = [...new Set(scoped.map(game => game.source))]
+  const lists = [...new Set(scoped.map(game => game.ratingList ?? NO_LIST))].sort()
   const present = new Set(scoped.map(game => game.timeClass))
   const classes = controlsByClass(bar.availableControls).filter(group => present.has(group.timeClass))
   return (
@@ -302,6 +304,12 @@ function PoolChoice({ slice: { scoped, patch, bar } }: { slice: Slice }) {
           ? sources.map(source => (
               <Chip key={source} active={false} onClick={() => patch({ source })}>
                 {SOURCE_LABEL[source]}
+              </Chip>
+            ))
+          : lists.length > 1
+          ? lists.map(list => (
+              <Chip key={list} active={false} onClick={() => patch({ ratingList: list })}>
+                {list === NO_LIST ? 'No list set' : list}
               </Chip>
             ))
           : classes.map(group => (
@@ -315,7 +323,7 @@ function PoolChoice({ slice: { scoped, patch, bar } }: { slice: Slice }) {
             ))
       }
     >
-      Ratings only add up inside one site and one time control. Narrow to see what each opening won or lost.
+      Ratings only add up inside one site and one time control, or one OTB rating list. Narrow to see what each opening won or lost.
     </Notice>
   )
 }
@@ -417,7 +425,7 @@ function Overview({ userId, slice, onOpenings }: { userId: string; slice: Slice;
           history={history}
           from={sinceTimestamp(filters.since)}
           source={filters.source}
-          timeClass={pool?.timeClass}
+          poolId={pool?.id}
         />
       </div>
 

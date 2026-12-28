@@ -51,12 +51,12 @@ import { normalizeSectionTemplate, sectionTemplateBody } from './study-sections'
 import { modelGameBody, normalizeModelGame } from './model-game'
 import { drillBody, drillsFromPatterns, normalizeDrill, withCopiedTags } from './drill-position'
 import { normalizePlayer, packGames, playerBody, unpackGames, type FetchedGame } from './players'
+import { yearOf } from './days'
 import { differs, isUnnamed, type UploadPatch } from './upload'
 import {
   closingRatings,
   joinYears,
   mergeHistory,
-  splitByYear,
   type RatingHistory,
 } from './rating-history'
 import type { DocumentData, Query, QuerySnapshot } from 'firebase/firestore'
@@ -479,7 +479,7 @@ export async function saveGames(userId: string, games: SyncedGame[]): Promise<Sa
   return { added, updated: changed.length - added.length, unchanged }
 }
 
-/** Rebuilds the stored rating history from every game, adding and never removing. */
+/** Rebuilds the stored rating history from every game. `mergeHistory` says what it may drop. */
 export async function refreshRatingHistory(userId: string): Promise<void> {
   try {
     const all = await getGames(userId)
@@ -520,13 +520,14 @@ async function patchGame(userId: string, gameId: string, patch: DocumentData): P
  * a cleared round or rating change is a `deleteField`, never a stored null.
  */
 export async function updateUpload(userId: string, gameId: string, patch: UploadPatch): Promise<void> {
-  const { round, ratingChange, ...rest } = patch
+  const { round, ratingChange, ratingList, ...rest } = patch
   await patchGame(userId, gameId, {
     ...rest,
     round: round === null ? deleteField() : round,
     ratingChange: ratingChange === null ? deleteField() : ratingChange,
+    ratingList: ratingList === null ? deleteField() : ratingList,
   })
-  // an upload's rating is the OTB pool's, so a corrected one has to reach the history
+  // an upload's rating is one of the OTB pools', so a corrected one has to reach the history
   await refreshRatingHistory(userId)
 }
 
@@ -1169,19 +1170,31 @@ export async function getRatingHistory(
   )
 }
 
-/** Writes only the years that changed from `previous`, which after a sync is usually one. */
+/**
+ * Writes only the days that changed from `previous`, one document per year. The write
+ * merges, so a rating that is gone has to be deleted by name.
+ */
 export async function saveRatingHistory(
   userId: string,
   history: RatingHistory,
   previous: RatingHistory = {},
 ): Promise<void> {
-  const same = (day: string) => JSON.stringify(history[day]) === JSON.stringify(previous[day])
-  const years = splitByYear(history).filter(year => !Object.keys(year.days).every(same))
-  if (years.length === 0) return
+  const years = new Map<string, DocumentData>()
+  for (const day of new Set([...Object.keys(previous), ...Object.keys(history)])) {
+    const now = history[day] ?? {}
+    const before = previous[day] ?? {}
+    const gone = Object.keys(before).filter(pool => !(pool in now))
+    if (gone.length === 0 && !differs(now, before)) continue
+    const value = history[day]
+      ? { ...now, ...Object.fromEntries(gone.map(pool => [pool, deleteField()])) }
+      : deleteField()
+    years.set(yearOf(day), { ...years.get(yearOf(day)), [day]: value })
+  }
+  if (years.size === 0) return
 
   const batch = writeBatch(db)
-  for (const year of years) {
-    batch.set(doc(db, 'users', userId, RATINGS, year.year), { days: year.days }, { merge: true })
+  for (const [year, days] of years) {
+    batch.set(doc(db, 'users', userId, RATINGS, year), { days }, { merge: true })
   }
   await batch.commit()
 }

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { blankTask, exerciseLabel, moveTask, scoreSummary, normalizePlan, planBody, planWithTemplate, scoreTotals, sprintOf, templateChanged, templateFor, weekProgress, withTaskScore } from './plan'
-import { closingRatings, poolsFollowed } from './rating-history'
+import { DEFAULT_FILTERS } from './dashboard-filters'
+import { matchesCriteria } from './game-filters'
+import { ratingPool } from './rating-change'
+import { closingRatings, mergeHistory, poolsFollowed, poolsIn } from './rating-history'
 import type { GameRecord, PlanTask, StudyPlan } from '@/types/chess'
 
 const task: PlanTask = { text: '1001 exercises', target: 20, done: 0 }
@@ -66,7 +69,7 @@ describe('the plan brief', () => {
   })
 })
 
-describe('the OTB pool', () => {
+describe('the OTB pools', () => {
   it('reads uploaded classical games, and a plan can follow only some pools', () => {
     const game = {
       source: 'upload',
@@ -76,8 +79,37 @@ describe('the OTB pool', () => {
       playedAt: new Date(2026, 2, 1, 12).getTime(),
     } as GameRecord
     expect(Object.values(closingRatings([game]))[0]).toEqual({ 'upload:classical': 1650 })
-    expect(poolsFollowed(['upload:classical']).map(pool => pool.id)).toEqual(['upload:classical'])
-    expect(poolsFollowed(undefined).length).toBeGreaterThan(1)
+    expect(poolsFollowed(['upload:classical'], {}).map(pool => pool.id)).toEqual(['upload:classical'])
+    expect(poolsFollowed(undefined, {}).length).toBeGreaterThan(1)
+  })
+
+  it('keeps each rating list apart, and moves a game out of the pool it was in', () => {
+    const at = (id: string, userRating: number, ratingList?: string) =>
+      ({
+        id,
+        source: 'upload',
+        timeClass: 'rapid',
+        userRating,
+        ratingChange: 5,
+        opponentIsBot: false,
+        playedAt: new Date(2026, 2, 1, 12).getTime(),
+        ...(ratingList && { ratingList }),
+      }) as GameRecord
+    const fide = at('a', 1650, 'FIDE rapid')
+    const chile = at('b', 1800, 'Chile')
+    const history = mergeHistory(
+      { '2026-03-01': { 'upload:classical': 1650, 'chesscom:rapid': 1500 }, '2026-02-01': { 'upload:classical': 1640 } },
+      closingRatings([fide, chile, at('c', 0, 'USCF')]),
+    )
+    expect(history).toEqual({
+      '2026-03-01': { 'chesscom:rapid': 1500, 'upload:FIDE rapid': 1650, 'upload:Chile': 1800 },
+    })
+    expect(poolsIn(history).slice(-2).map(pool => pool.label)).toEqual(['Chile', 'FIDE rapid'])
+    expect(ratingPool([fide, chile])).toBeNull()
+    expect(ratingPool([fide, { ...fide, timeClass: 'classical' }])?.id).toBe('upload:FIDE rapid')
+    expect(matchesCriteria(fide, { ...DEFAULT_FILTERS, ratingList: 'FIDE rapid' })).toBe(true)
+    expect(matchesCriteria(chile, { ...DEFAULT_FILTERS, ratingList: 'none' })).toBe(false)
+    expect(matchesCriteria(at('d', 1), { ...DEFAULT_FILTERS, ratingList: 'none' })).toBe(true)
   })
 })
 

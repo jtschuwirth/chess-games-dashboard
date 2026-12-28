@@ -11,6 +11,7 @@ import { Spinner } from '@/components/PageShell'
 import { formatTimeControl, parseControlInput } from '@/lib/clocks'
 import { saveGames } from '@/lib/firestore'
 import { withFrom } from '@/lib/nav'
+import { ratingListOf } from '@/lib/ratings'
 import { MAX_GAMES } from '@/lib/sync'
 import {
   hasPgnDate,
@@ -49,6 +50,8 @@ interface Row {
   opponent: string
   /** The tournament round as typed, empty for none. */
   round: string
+  /** The rating list as typed, empty for none. */
+  list: string
 }
 
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10)
@@ -67,10 +70,13 @@ const noonOf = (day: string) => Date.parse(`${day}T12:00:00Z`)
 export default function UploadPanel({
   userId,
   profile,
+  lists,
   onUploaded,
 }: {
   userId: string
   profile: UserProfile
+  /** The rating lists there are to pick, FIDE's first. */
+  lists: string[]
   onUploaded: (added: GameRecord[]) => void
 }) {
   const [pgn, setPgn] = useState('')
@@ -79,6 +85,7 @@ export default function UploadPanel({
   const [side, setSide] = useState<UploadSide>('detect')
   const [rows, setRows] = useState<Row[] | null>(null)
   const [allClock, setAllClock] = useState('')
+  const [allList, setAllList] = useState('')
   const [running, setRunning] = useState(false)
   const [notes, setNotes] = useState<string[]>([])
   const [added, setAdded] = useState<GameRecord[]>([])
@@ -109,6 +116,7 @@ export default function UploadPanel({
         date: hasPgnDate(one) ? dayOf(game.playedAt) : '',
         opponent: isUnnamed(game.opponent) ? '' : game.opponent,
         round: game.round === undefined ? '' : String(game.round),
+        list: '',
       })
     })
 
@@ -151,12 +159,14 @@ export default function UploadPanel({
       const games = kept.map(row => {
         const control = row.clock.trim() === '' ? '' : (parseControlInput(row.clock) ?? '')
         const round = roundOf(row.round)
+        const ratingList = ratingListOf(row.list, lists)
         const day = row.date ? noonOf(row.date) : row.game.playedAt
         const rest = { ...row.game }
         delete rest.round
         return {
           ...rest,
           ...(round === undefined ? {} : { round }),
+          ...(ratingList === undefined ? {} : { ratingList }),
           timeControl: control,
           timeClass: timeClassOf(control),
           playedAt: round === undefined && !row.date ? row.game.playedAt : roundTime(day, round),
@@ -253,6 +263,31 @@ export default function UploadPanel({
             <span className="text-sm text-ink-3">minutes + seconds a move</span>
           </div>
 
+          <div className="flex items-center gap-3 flex-wrap">
+            <label htmlFor="all-list" className="text-sm font-medium text-ink">Rated on, for all</label>
+            <input
+              id="all-list"
+              list="rating-lists"
+              maxLength={40}
+              value={allList}
+              onChange={event => setAllList(event.target.value)}
+              placeholder="FIDE standard"
+              className={`${INPUT} w-44`}
+            />
+            <datalist id="rating-lists">
+              {lists.map(list => (
+                <option key={list} value={list} />
+              ))}
+            </datalist>
+            <Button
+              kind="default"
+              onClick={() => setRows(current => current && current.map(row => ({ ...row, list: allList })))}
+            >
+              Apply
+            </Button>
+            <span className="text-sm text-ink-3">FIDE, or your federation: Chile, USCF rapid</span>
+          </div>
+
           <div className="-mx-4 nav:-mx-5 overflow-x-auto">
             <table className="tbl">
               <thead>
@@ -264,6 +299,7 @@ export default function UploadPanel({
                   <th>Result</th>
                   <th className="r">Moves</th>
                   <th>Time control</th>
+                  <th>Rated on</th>
                   <th />
                 </tr>
               </thead>
@@ -341,6 +377,17 @@ export default function UploadPanel({
                           className={`w-20 bg-inset border rounded-control px-1.5 py-1 text-sm text-ink placeholder:text-ink-3 ${
                             clockBad ? 'border-loss/40' : 'border-line-strong'
                           }`}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          list="rating-lists"
+                          maxLength={40}
+                          value={row.list}
+                          onChange={event => patchRow(index, { list: event.target.value })}
+                          placeholder="none"
+                          aria-label="Rated on"
+                          className="w-32 bg-inset border border-line-strong rounded-control px-1.5 py-1 text-sm text-ink placeholder:text-ink-3"
                         />
                       </td>
                       <td className="r">

@@ -52,6 +52,7 @@ describe('dashboard filters in the address', () => {
       endedIn: '51+',
       decidedIn: ['16-30', '-clock', '-51+'],
       game: 'lichess_abc123',
+      ratingList: 'FIDE rapid',
     }
     expect(roundTrip(filters)).toEqual(filters)
   })

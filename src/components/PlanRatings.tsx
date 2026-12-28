@@ -10,9 +10,9 @@ import Chip from '@/components/Chip'
 import Panel from '@/components/Section'
 import { Delta, Stat } from '@/components/ui/Figures'
 import {
-  TRACKED_POOLS,
   daysKnown,
   poolsFollowed,
+  poolsIn,
   ratingOn,
   type RatingHistory,
   type TrackedPool,
@@ -51,7 +51,7 @@ function lastKnown(history: RatingHistory): string | undefined {
 export function PlanRatingStat({ plan, history }: { plan: StudyPlan; history: RatingHistory }) {
   const window = planRatingWindow(plan, lastKnown(history))
   const row =
-    window && readRows(history, window, poolsFollowed(plan.pools))?.find(entry => entry.end !== null)
+    window && readRows(history, window, poolsFollowed(plan.pools, history))?.find(entry => entry.end !== null)
   if (!row) return null
 
   return (
@@ -80,7 +80,7 @@ export function PlanRatings({
   /** The ratings this plan follows changed; saved with the rest of the plan. */
   onPools: (pools: string[]) => void
 }) {
-  const followed = poolsFollowed(plan.pools)
+  const followed = poolsFollowed(plan.pools, history)
   const window = planRatingWindow(plan, lastKnown(history))
   const rows = window && followed.length > 0 ? readRows(history, window, followed) : null
 
@@ -92,7 +92,7 @@ export function PlanRatings({
   return (
     <Panel title="Rating">
       <div className="flex gap-1.5 flex-wrap" role="group" aria-label="Ratings this plan follows">
-        {TRACKED_POOLS.map(pool => (
+        {poolsIn(history).map(pool => (
           <Chip
             key={pool.id}
             active={followed.some(entry => entry.id === pool.id)}
@@ -151,7 +151,7 @@ export function WeekRatings({
   history: RatingHistory
 }) {
   const window = today && index > today.week ? null : weekRatingWindow(plan, index, lastKnown(history))
-  const rows = (window && readRows(history, window, poolsFollowed(plan.pools)))?.filter(row => row.end !== null)
+  const rows = (window && readRows(history, window, poolsFollowed(plan.pools, history)))?.filter(row => row.end !== null)
 
   return rows?.map(row => (
     <span key={row.pool.id} className="text-sm text-ink-3">

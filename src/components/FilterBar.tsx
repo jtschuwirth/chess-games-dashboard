@@ -21,6 +21,7 @@ import {
 } from '@/lib/dashboard-filters'
 import { SINCE_OPTIONS } from '@/lib/game-filters'
 import { formatMoves, openingLabel, openingTagsInUse, type OpeningNode } from '@/lib/opening'
+import { NO_LIST } from '@/lib/ratings'
 import { orderedStudyTags, studyTagName, type StudyTag } from '@/lib/study-tags'
 import { ARC_LABEL, cycleDecider, deciders, BY_CLOCK, gameNames } from '@/lib/shape'
 import { tagName } from '@/lib/tags'
@@ -136,6 +137,13 @@ function activeFilters(
       key: 'rating',
       label: filters.maxRating === null ? `Rated ${filters.minRating} or more` : filters.minRating === null ? `Rated ${filters.maxRating} or less` : `Rated ${filters.minRating} to ${filters.maxRating}`,
       clear: { minRating: null, maxRating: null },
+    })
+  }
+  if (filters.ratingList) {
+    active.push({
+      key: 'ratingList',
+      label: filters.ratingList === NO_LIST ? 'No rating list' : `${filters.ratingList} rated`,
+      clear: { ratingList: null },
     })
   }
   if (filters.endedIn) {
@@ -399,6 +407,7 @@ export default function FilterBar({
                     </FilterRow>
                   )}
                   <FilterRow label="Site">{siteRow}</FilterRow>
+                  <RatingListRow filters={filters} patch={patch} games={games} />
                   <FilterRow label="I played">{colorRow}</FilterRow>
                   {controls}
                   <MoreGameRows filters={filters} patch={patch} />
@@ -507,6 +516,29 @@ function OpeningTagRow({
           onClick={() => patch({ openingTags: toggle(filters.openingTags, id) })}
         >
           {studyTagName(id, openingTags)}
+        </Chip>
+      ))}
+    </FilterRow>
+  )
+}
+
+/** The ratings your over-the-board games count towards. Only there once a game names one. */
+function RatingListRow({
+  filters: { ratingList },
+  patch,
+  games,
+}: {
+  filters: Filters
+  patch: (next: Partial<Filters>) => void
+  games: GameRecord[]
+}) {
+  const lists = [...new Set(games.flatMap(game => game.ratingList ?? []))].sort()
+  if (lists.length === 0) return null
+  return (
+    <FilterRow label="OTB rating" title="The list an over-the-board game was rated on">
+      {[...lists, NO_LIST].map(list => (
+        <Chip key={list} active={ratingList === list} onClick={() => patch({ ratingList: ratingList === list ? null : list })}>
+          {list === NO_LIST ? 'No list set' : list}
         </Chip>
       ))}
     </FilterRow>

@@ -8,6 +8,7 @@ import { INPUT } from '@/components/ui'
 import Segmented from '@/components/ui/Segmented'
 import { formatTimeControl, timeControlsIn } from '@/lib/clocks'
 import { updateUpload } from '@/lib/firestore'
+import { ratingListsIn } from '@/lib/ratings'
 import { uploadForm, uploadPatch, type UploadForm, type UploadPatch } from '@/lib/upload'
 import type { GameRecord, GameResult } from '@/types/chess'
 import Button from '@/components/Button'
@@ -45,7 +46,9 @@ export default function UploadDetails({
   const [error, setError] = useState<string | null>(null)
   const controls = useMemo(() => timeControlsIn(games), [games])
 
-  const checked = uploadPatch(game, form)
+  const lists = useMemo(() => ratingListsIn(games), [games])
+
+  const checked = uploadPatch(game, form, lists)
   const bad = new Set<keyof UploadForm>(checked.errors)
   const unchanged = JSON.stringify(form) === JSON.stringify(uploadForm(game))
   const set = (patch: Partial<UploadForm>) => setForm(current => ({ ...current, ...patch }))
@@ -115,6 +118,19 @@ export default function UploadDetails({
             </Chip>
           ))}
           {box('clock', { placeholder: '30+30', className: 'w-24!', 'aria-label': 'Another time control' })}
+        </FilterRow>
+
+        <FilterRow label="Rated on" title="The list your rating and its change belong to. Each list is counted on its own">
+          {lists.map(list => (
+            <Chip
+              key={list}
+              active={form.ratingList === list}
+              onClick={() => set({ ratingList: form.ratingList === list ? '' : list })}
+            >
+              {list}
+            </Chip>
+          ))}
+          {box('ratingList', { placeholder: 'Chile, USCF rapid', className: 'w-44!', maxLength: 40, 'aria-label': 'Another rating list' })}
         </FilterRow>
 
         {bad.size > 0 && <p className="text-sm text-loss">Check the boxes outlined in red.</p>}

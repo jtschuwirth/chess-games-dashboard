@@ -138,7 +138,7 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
     const here = of(node)
     return {
       stats: computeStats(here),
-      // a rating only adds up inside one site and class
+      // a rating only adds up inside one site and class, or one OTB list
       tally: ratingPool(here) ? eloTally(here, ratingChanges(games)) : null,
       decidedAt: averageDecidingMove(here),
       under: new Map(node.children.map(child => [child.opening.id, computeStats(of(child))])),

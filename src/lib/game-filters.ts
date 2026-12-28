@@ -1,6 +1,7 @@
 import { isStale } from '@/lib/analysis'
 import { decidingPhaseOf, tellingOf } from '@/lib/shape'
 import { endingPhaseOf, timeControlKey } from '@/lib/clocks'
+import { NO_LIST } from '@/lib/ratings'
 import { hasReview, tagsOf } from '@/lib/review'
 import type { Color, GameRecord, Source } from '@/types/chess'
 
@@ -47,6 +48,8 @@ export interface GameCriteria {
   timeControls: string[]
   /** Which site the game came from, or 'both'. */
   source: Source | 'both'
+  /** The list an over-the-board game was rated on, `none` for those with no list. Null for any. */
+  ratingList: string | null
   /** Only games whose last move fell in this phase, by its label. Null for any. */
   endedIn: string | null
   /**
@@ -126,6 +129,9 @@ export function matchesCriteria(
     inside it.
   */
   if (criteria.source !== 'both' && game.source !== criteria.source) return false
+  if (criteria.ratingList !== null) {
+    if (game.source !== 'upload' || (game.ratingList ?? NO_LIST) !== criteria.ratingList) return false
+  }
   if (criteria.endedIn !== null && endingPhaseOf(game) !== criteria.endedIn) return false
 
   if (criteria.decidedIn.length > 0) {

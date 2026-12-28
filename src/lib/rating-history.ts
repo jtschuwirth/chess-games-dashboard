@@ -1,4 +1,5 @@
-import { addDays, chessDayKey, dayKey, keyToDate, yearOf } from './days'
+import { addDays, chessDayKey, dayKey, keyToDate } from './days'
+import { poolKey } from './ratings'
 import type { GameRecord, Source, TimeClass } from '@/types/chess'
 
 /**
@@ -15,7 +16,8 @@ export interface TrackedPool {
   /** Stable key, used in storage and in the UI. */
   id: string
   source: Source
-  timeClass: TimeClass
+  /** Absent on an over-the-board list, which need not be about one speed. */
+  timeClass?: TimeClass
   label: string
   /** Short form for a chart legend. */
   short: string
@@ -49,7 +51,8 @@ export const TRACKED_POOLS: TrackedPool[] = [
     short: 'li classical',
   },
   /*
-    Over the board, from the games you paste in. The rating is the one the PGN or the
+    Over the board, from the games you paste in that name no rating list; a list is a pool
+    of its own, see `poolsIn`. The rating is the one the PGN or the
     game's Edit form gives you, which for a federation is the published list rather than
     a figure that moves after every game — so this reads as a step at each new list.
   */
@@ -62,9 +65,25 @@ export const TRACKED_POOLS: TrackedPool[] = [
   },
 ]
 
+const UPLOAD = 'upload:'
+
+/** The tracked pools, then every over-the-board rating list the history holds. */
+export function poolsIn(history: RatingHistory): TrackedPool[] {
+  const ids = new Set(Object.values(history).flatMap(pools => Object.keys(pools)))
+  const lists = [...ids]
+    .filter(id => id.startsWith(UPLOAD) && !TRACKED_POOLS.some(pool => pool.id === id))
+    .sort()
+    .map((id): TrackedPool => {
+      const name = id.slice(UPLOAD.length)
+      return { id, source: 'upload', label: name, short: name }
+    })
+  return [...TRACKED_POOLS, ...lists]
+}
+
 /** The pools a plan follows: the ones it names, in the app's order, or all of them. */
-export function poolsFollowed(ids: string[] | undefined): TrackedPool[] {
-  return ids ? TRACKED_POOLS.filter(pool => ids.includes(pool.id)) : TRACKED_POOLS
+export function poolsFollowed(ids: string[] | undefined, history: RatingHistory): TrackedPool[] {
+  const pools = poolsIn(history)
+  return ids ? pools.filter(pool => ids.includes(pool.id)) : pools
 }
 
 /** `{ '2026-10-04': { 'chesscom:rapid': 1624 } }` — only days that had a game. */
@@ -79,17 +98,14 @@ export interface RatingYear {
 /**
  * Which pool a game counts towards, or null when it counts towards none.
  *
- * An uploaded game counts only as classical, which is the OTB pool — and a game with no
- * clock reads as classical, which is what an over-the-board PGN usually is. Engine games
- * never count.
+ * An uploaded game counts towards the list it was rated on, whichever that is. One with
+ * no list counts only as classical, which is what a game with no clock reads as. Engine
+ * games never count, nor does a rating of 0, which over the board is having none yet.
  */
-function poolOf(game: GameRecord): TrackedPool | null {
-  if (game.opponentIsBot || game.userRating == null) return null
-  return (
-    TRACKED_POOLS.find(
-      pool => pool.source === game.source && pool.timeClass === game.timeClass,
-    ) ?? null
-  )
+function poolOf(game: GameRecord): string | null {
+  if (game.opponentIsBot || !game.userRating) return null
+  const id = poolKey(game)
+  return game.ratingList || TRACKED_POOLS.some(pool => pool.id === id) ? id : null
 }
 
 /**
@@ -106,7 +122,7 @@ export function closingRatings(games: GameRecord[]): RatingHistory {
     const pool = poolOf(game)
     if (!pool) continue
 
-    const key = `${chessDayKey(game.playedAt)}|${pool.id}`
+    const key = `${chessDayKey(game.playedAt)}|${pool}`
     const current = latest.get(key)
     if (!current || game.playedAt > current.playedAt) {
       latest.set(key, { playedAt: game.playedAt, rating: game.userRating as number })
@@ -126,27 +142,21 @@ export function closingRatings(games: GameRecord[]): RatingHistory {
  *
  * Only ever adds: the games that produced an old day may be long gone from the app, and
  * a rebuild that dropped those days would quietly erase the history it exists to keep.
+ *
+ * Over the board is the exception. Those games are never aged out, so the rebuild is the
+ * whole truth about them, and keeping the old close would leave a game counted in the pool
+ * it was in before you said which list it was rated on.
  */
 export function mergeHistory(stored: RatingHistory, rebuilt: RatingHistory): RatingHistory {
-  const merged: RatingHistory = { ...stored }
+  const merged: RatingHistory = {}
+  for (const [day, pools] of Object.entries(stored)) {
+    const kept = Object.entries(pools).filter(([id]) => !id.startsWith(UPLOAD))
+    if (kept.length > 0) merged[day] = Object.fromEntries(kept)
+  }
   for (const [day, pools] of Object.entries(rebuilt)) {
     merged[day] = { ...merged[day], ...pools }
   }
   return merged
-}
-
-/** Split for storage, one document per year. */
-export function splitByYear(history: RatingHistory): RatingYear[] {
-  const years = new Map<string, RatingHistory>()
-
-  for (const [day, pools] of Object.entries(history)) {
-    const year = yearOf(day)
-    years.set(year, { ...years.get(year), [day]: pools })
-  }
-
-  return [...years.entries()]
-    .map(([year, days]) => ({ year, days }))
-    .sort((a, b) => a.year.localeCompare(b.year))
 }
 
 export function joinYears(years: RatingYear[]): RatingHistory {
@@ -205,7 +215,7 @@ export function seriesInRange(
   history: RatingHistory,
   from: number,
   to: number,
-  pools: TrackedPool[] = TRACKED_POOLS,
+  pools: TrackedPool[] = poolsIn(history),
 ): PoolSeries[] {
   return pools.map(pool => {
     const points: RatingPoint[] = []

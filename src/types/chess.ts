@@ -66,6 +66,12 @@ export interface SyncedGame {
    * time reads a tournament's games in the order they were played.
    */
   round?: number
+  /**
+   * The list an over-the-board game was rated on: `FIDE rapid`, `Chile`, `USCF blitz`.
+   * Your rating and its change on this game belong to that list and add up with no other.
+   * Absent when nobody has said, and on every synced game.
+   */
+  ratingList?: string
   eco: string | null
   openingName: string | null
   /** Full move list in SAN. */

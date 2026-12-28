@@ -22,9 +22,34 @@ export interface RatedGame extends GameRecord {
   ratingDiff: number | null
 }
 
-/** Chess.com and Lichess both keep one rating per time class, not per exact clock. */
-function poolKey(game: GameRecord): string {
-  return `${game.source}|${game.timeClass}`
+/** The lists offered before you have named any. FIDE keeps three; other federations vary. */
+export const FIDE_LISTS = ['FIDE standard', 'FIDE rapid', 'FIDE blitz']
+
+/** The filter's word for an over-the-board game no list has been set on. */
+export const NO_LIST = 'none'
+
+/** Every list there is to pick: FIDE's, then the others your games carry. */
+export function ratingListsIn(games: GameRecord[]): string[] {
+  const used = games.flatMap(game => game.ratingList ?? [])
+  return [...FIDE_LISTS, ...[...new Set(used)].filter(list => !FIDE_LISTS.includes(list)).sort()]
+}
+
+/**
+ * A list as typed, spelled the way it already is in `known`, so `fide Rapid` is not a
+ * second pool. Undefined for none. `|` is what `closingRatings` splits its keys on.
+ */
+export function ratingListOf(raw: string, known: string[] = FIDE_LISTS): string | undefined {
+  const name = raw.replaceAll('|', ' ').trim().replace(/\s+/g, ' ')
+  if (name === '' || name.toLowerCase() === NO_LIST) return undefined
+  return known.find(list => list.toLowerCase() === name.toLowerCase()) ?? name
+}
+
+/**
+ * The rating a game counts towards. Chess.com and Lichess both keep one per time class,
+ * not per exact clock; over the board it is the list the game was rated on.
+ */
+export function poolKey(game: GameRecord): string {
+  return `${game.source}:${game.ratingList ?? game.timeClass}`
 }
 
 /** Expected score from a rating difference, opponent minus you. */

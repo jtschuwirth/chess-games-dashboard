@@ -41,6 +41,7 @@ export const DEFAULT_FILTERS: Filters = {
   maxRating: null,
   color: 'both',
   source: 'both',
+  ratingList: null,
   endedIn: null,
   decidedIn: [],
   mistakes: null,
@@ -140,6 +141,7 @@ export function readFilters(params: { get: (key: string) => string | null }): Fi
     maxRating: readRating(params.get('maxElo')),
     color: color === 'white' || color === 'black' ? color : 'both',
     source: readSource(params.get('source')),
+    ratingList: params.get('list') || null,
     endedIn: params.get('phase') || null,
     decidedIn: (params.get('decided') ?? '').split(',').filter(Boolean),
     mistakes: readMistakes(params.get('mistakes')),
@@ -163,6 +165,7 @@ export function writeFilters(filters: Filters): string {
   if (filters.maxRating !== null) params.set('maxElo', String(filters.maxRating))
   if (filters.color !== 'both') params.set('color', filters.color)
   if (filters.source !== 'both') params.set('source', filters.source)
+  if (filters.ratingList) params.set('list', filters.ratingList)
   if (filters.endedIn) params.set('phase', filters.endedIn)
   if (filters.decidedIn.length > 0) params.set('decided', filters.decidedIn.join(','))
   if (filters.mistakes) params.set('mistakes', filters.mistakes)

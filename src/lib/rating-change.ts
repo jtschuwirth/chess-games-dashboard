@@ -1,5 +1,5 @@
-import { withRatingsBefore } from './ratings'
-import type { GameRecord, Source, TimeClass } from '@/types/chess'
+import { poolKey, withRatingsBefore } from './ratings'
+import type { GameRecord, Source } from '@/types/chess'
 
 /**
  * Where a game's rating change came from, which is also how far to trust it.
@@ -55,7 +55,8 @@ export function ratingChanges(games: GameRecord[]): Map<string, RatingChange> {
 }
 
 /**
- * The one site and the one time class a slice covers, or null when it covers more.
+ * The one rating a slice covers — a site and a time class, or over the board the list the
+ * games were rated on — or null when it covers more.
  *
  * A rating only adds up inside its own pool: twelve points of blitz and twelve of rapid
  * are two different numbers, and so are twelve on chess.com and twelve on lichess. So
@@ -65,13 +66,10 @@ export function ratingChanges(games: GameRecord[]): Map<string, RatingChange> {
  */
 export function ratingPool(
   games: GameRecord[],
-): { source: Source; timeClass: TimeClass } | null {
+): { id: string; source: Source } | null {
   if (games.length === 0) return null
-  const { source, timeClass } = games[0]
-  for (const game of games) {
-    if (game.source !== source || game.timeClass !== timeClass) return null
-  }
-  return { source, timeClass }
+  const id = poolKey(games[0])
+  return games.every(game => poolKey(game) === id) ? { id, source: games[0].source } : null
 }
 
 export interface EloTally {

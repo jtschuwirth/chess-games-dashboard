@@ -22,7 +22,8 @@ import { sinceTimestamp } from '@/lib/game-filters'
 import { withFrom } from '@/lib/nav'
 import { dueCards } from '@/lib/internalise'
 import { resolveDay, taskComplete, templateFor, todayPosition } from '@/lib/plan'
-import { TRACKED_POOLS, historyRange, seriesInRange, type RatingHistory } from '@/lib/rating-history'
+import { historyRange, seriesInRange, type RatingHistory } from '@/lib/rating-history'
+import { poolKey } from '@/lib/ratings'
 import { reviewQueue } from '@/lib/review'
 import { scopeGames } from '@/lib/scope'
 import { openSync, useSyncCount } from '@/lib/synced'
@@ -55,16 +56,16 @@ function RatingCard({ history, games, now }: { history: RatingHistory; games: Ga
   const known = historyRange(history)
   if (!known) return null
   const from = Math.max(startOfDay(sinceTimestamp('3m', new Date(now)) ?? 0), known.from)
-  const played = (pool: (typeof TRACKED_POOLS)[number]) =>
-    games.filter(game => game.source === pool.source && game.timeClass === pool.timeClass).length
+  const played = (id: string) => games.filter(game => poolKey(game) === id).length
   // the rating you play most, and only one that has moved in the window
   const shown = seriesInRange(history, from, known.to)
     .filter(series => series.points.length > 0)
-    .sort((a, b) => played(b.pool) - played(a.pool))[0]
+    .sort((a, b) => played(b.pool.id) - played(a.pool.id))[0]
   if (!shown) return null
+  const name = shown.pool.timeClass ?? shown.pool.label
   return (
     <Panel
-      title={`${shown.pool.timeClass[0].toUpperCase()}${shown.pool.timeClass.slice(1)} rating`}
+      title={`${name[0].toUpperCase()}${name.slice(1)} rating`}
       actions={
         <Link href="/dashboard" className={LINK}>
           Dashboard

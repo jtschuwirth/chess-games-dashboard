@@ -3754,9 +3754,20 @@ behind `ui/Info`. Colours are the tokens in `globals.css`, never a Tailwind pale
   So the filter is only the filter. Narrowing to Chess.com or Lichess is how your own
   record is read, and both exclude uploads by simply not being `upload` — the ordinary
   meaning of the row rather than a special case inside it. The **rating history** takes
-  uploads into one pool of their own, `upload:classical` (OTB classical), and nowhere
-  else: a pool is `source + timeClass`, and an over-the-board rating is the one place an
-  upload has one.
+  uploads into pools of their own: one per rating list, and `upload:classical` for the
+  games that name none.
+
+- **An OTB game says which list it was rated on.** `ratingList` is a name: `FIDE rapid`,
+  `Chile`, `USCF blitz`. FIDE's three are offered, any other is typed once and then offered,
+  and `ratingListOf` keeps one spelling of each. It is set for a whole paste, a row, or in
+  Edit details, and never guessed from the clock. `poolKey` in `lib/ratings.ts` is the one
+  rule for which rating a game counts towards, so the chart, a plan, the sum by opening and
+  the export cannot mix two lists. `ratingList` (`?list=`) is the filter, `none` for no list.
+  A game carries one list, so one rated by two federations counts in the one you pick.
+
+  **The stored history drops OTB days the games no longer support**, the one exception to
+  only ever adding: naming a list moves a game out of the pool it was in. Imported games are
+  never aged out, so the rebuild is the whole truth about them.
 
 - **Uploads are a section, not a box at the bottom of the profile.** Pasting a PGN lived
   among the linked accounts and the analysis settings — a page about who you are and how
@@ -4291,8 +4302,8 @@ behind `ui/Info`. Colours are the tokens in `globals.css`, never a Tailwind pale
   reads as volatility that never happened, where a flat stretch is the truth.
 - **Three pools, named pairs, because a rating only means something against its own.** A site
   keeps one rating per time class, so `TRACKED_POOLS` holds `chesscom:rapid`, `chesscom:blitz` and
-  `lichess:classical` rather than one number, plus `upload:classical` for your OTB rating,
-  read off the games you paste in (a game with no clock counts as classical). Engine games
+  `lichess:classical` rather than one number, plus `upload:classical` for OTB games that name
+  no rating list (a game with no clock counts as classical). Engine games
   are left out. A plan follows all of them unless `pools` on it names which; the chips on
   its Rating panel set that, saved with the plan.
 - **A plan and each of its weeks are measured the same way, start against now.** The

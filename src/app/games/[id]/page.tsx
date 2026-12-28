@@ -575,6 +575,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
               game.round !== undefined && `round ${game.round}`,
               game.timeControl ? `${formatTimeControl(game.timeControl)} ${game.timeClass}` : 'no clock',
               SOURCE_LABEL[game.source],
+              game.ratingList && `${game.ratingList} rated`,
               ending,
             ]
               .filter(Boolean)
@@ -633,12 +634,14 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
                 setGames(current =>
                   (current ?? []).map(entry => {
                     if (entry.id !== gameId) return entry
-                    const { round, ratingChange, ...rest } = patch
+                    const { round, ratingChange, ratingList, ...rest } = patch
                     const next: GameRecord = { ...entry, ...rest }
                     if (round === null) delete next.round
                     else next.round = round
                     if (ratingChange === null) delete next.ratingChange
                     else next.ratingChange = ratingChange
+                    if (ratingList === null) delete next.ratingList
+                    else next.ratingList = ratingList
                     return next
                   }),
                 )

@@ -90,6 +90,8 @@ export interface CompactGame {
   opponent: string
   opponentRating: number | null
   userRating: number | null
+  /** The over-the-board list those ratings are on, when one was set. */
+  ratingList: string | null
   /** Ratings going into the game — see lib/ratings.ts, the stored ones are post-game. */
   ratingBefore: number | null
   opponentRatingBefore: number | null
@@ -329,6 +331,7 @@ export function buildExport(
         opponent: game.opponent,
         opponentRating: game.opponentRating,
         userRating: game.userRating,
+        ratingList: game.ratingList ?? null,
         ratingBefore: game.ratingBefore,
         opponentRatingBefore: game.opponentRatingBefore,
         ratingDiff: game.ratingDiff,

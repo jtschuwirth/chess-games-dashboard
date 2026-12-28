@@ -21,6 +21,7 @@ export function gameLine(game: GameRecord): string {
   const control = game.timeControl ? formatTimeControl(game.timeControl) : ''
   return [
     [game.source === 'upload' && 'OTB', game.timeClass, control].filter(Boolean).join(' '),
+    game.ratingList && `${game.ratingList} rated`,
     endingWord(game),
     `move ${userMoveCount(game)}`,
   ]

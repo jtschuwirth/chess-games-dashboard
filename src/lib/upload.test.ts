@@ -126,6 +126,13 @@ describe('editing an uploaded game', () => {
     expect([formatDelta(8.2), formatDelta(-3.4), formatDelta(12), formatDelta(8.2 + 3.4)]).toEqual(['+8.2', '−3.4', '+12', '+11.6'])
   })
 
+  it('spells a rating list the way it already is, and clears it when emptied', () => {
+    const list = (ratingList: string) => uploadPatch(game, { ...start, ratingList }, ['FIDE rapid', 'Chile']).patch?.ratingList
+    expect([list(' fide  Rapid'), list('chile'), list('USCF blitz'), list(''), list('none')]).toEqual([
+      'FIDE rapid', 'Chile', 'USCF blitz', null, null,
+    ])
+  })
+
   it('refuses what it cannot read and names the boxes', () => {
     const { patch, errors } = uploadPatch(game, { ...start, round: 'x', clock: 'soon', opponentRating: '-3', ratingChange: '++8' })
     expect(patch).toBeNull()
