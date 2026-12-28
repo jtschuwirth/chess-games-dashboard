@@ -75,8 +75,8 @@ export const worth = (result: ScoreResult | undefined): number => result?.of ?? 
  *
  * Results are cleaned to whole points, `got` never past `of`, and trailing empties
  * dropped; a score with nothing in it is deleted rather than stored. Marking exercises
- * also counts the task along — up to its own target — and takes off a *not done*, since
- * a score says it happened. A score from before exercises had chips has no `results` and
+ * also counts the task along — up to its own target — and where it does, takes off a
+ * *not done*, since a score says it happened. A score from before exercises had chips has no `results` and
  * is dropped: nothing was ever written in that shape.
  */
 export function withTaskScore(task: PlanTask, score: Partial<TaskScore> | null): PlanTask {
@@ -102,8 +102,9 @@ export function withTaskScore(task: PlanTask, score: Partial<TaskScore> | null):
 
   next.score = clean
   const marked = results.filter(result => result.got !== undefined).length
-  if (marked > 0) {
-    next.done = Math.max(next.done, Math.min(next.target, marked))
+  const counted = Math.min(next.target, marked)
+  if (counted > next.done) {
+    next.done = counted
     delete next.missed
   }
   return next
@@ -142,26 +143,61 @@ export function scoreSummary(score: TaskScore | undefined): ScoreSummary | null 
 }
 
 /**
- * Said not to have happened, or no longer said so.
+ * Which boxes of a task are marked as not done, by their place from 0.
  *
- * Deleted rather than set false, the rule every optional field here follows — and it
- * clears `done` on the way, because a task cannot be both finished and skipped and the
- * screen would have to pick one to draw.
+ * Deleted rather than left empty, the rule every optional field here follows. A box is
+ * done or not done and never both, so `done` gives way to what is marked.
  */
-export function withMissed(task: PlanTask, missed: boolean): PlanTask {
+export function withMissed(task: PlanTask, missed: number[]): PlanTask {
   const next = { ...task }
-  if (missed) {
-    next.missed = true
-    next.done = 0
-  } else {
-    delete next.missed
-  }
+  const boxes = [...new Set(missed)].filter(at => at >= 0 && at < task.target).sort((a, b) => a - b)
+  if (boxes.length > 0) next.missed = boxes
+  else delete next.missed
+  next.done = Math.min(task.done, task.target - boxes.length)
   return next
 }
 
-/** Marked as not done — distinct from a task nobody has touched. */
+export type BoxState = 'done' | 'missed' | 'open'
+
+/** Each box of a task: the marked ones where they were marked, the done ones filling the rest. */
+export function boxStates(task: PlanTask): BoxState[] {
+  let left = task.done
+  return Array.from({ length: task.target }, (_, at) => {
+    if (task.missed?.includes(at)) return 'missed'
+    return left-- > 0 ? 'done' : 'open'
+  })
+}
+
+/**
+ * A press on one box: open, then done, then not done, then open again.
+ *
+ * Pressing an open one says everything up to it is done, so five puzzles is one press on
+ * the last. No press changes how another marked box reads: a not done with done ones
+ * after it goes back to done, since clearing it would move the gap along to them.
+ */
+export function pressBox(task: PlanTask, at: number): PlanTask {
+  const states = boxStates(task)
+  const missed = task.missed ?? []
+  if (states[at] === 'open') {
+    return { ...task, done: states.slice(0, at + 1).filter(state => state !== 'missed').length }
+  }
+  if (states[at] === 'done') return withMissed({ ...task, done: task.done - 1 }, [...missed, at])
+  const doneAfter = states.slice(at + 1).includes('done')
+  return withMissed({ ...task, done: task.done + (doneAfter ? 1 : 0) }, missed.filter(box => box !== at))
+}
+
+/** Every box not done yet, marked as not done. What is done stays done. */
+export function missRest(task: PlanTask): PlanTask {
+  return withMissed(
+    task,
+    boxStates(task).flatMap((state, at) => (state === 'done' ? [] : [at])),
+  )
+}
+
+/** Nothing left to say about it, and not all of it was done. */
 export function taskMissed(task: PlanTask): boolean {
-  return task.missed === true
+  const missed = task.missed?.length ?? 0
+  return missed > 0 && task.done + missed >= task.target
 }
 
 /** A task from either shape: `done: true` was one of one, `done: false` none of one. */
@@ -183,12 +219,17 @@ function normalizeTask(raw: PlanTask): PlanTask {
       },
       note,
     ),
-    raw.missed === true,
+    // `true` was the whole task, before a box could be marked by itself
+    (raw.missed as unknown) === true
+      ? Array.from({ length: target }, (_, at) => at)
+      : Array.isArray(raw.missed)
+        ? raw.missed
+        : [],
   )
   if (!raw.score) return task
   // written back as stored: the writer's counting-along is for an edit, not a read
   const scored = withTaskScore(task, raw.score)
-  return { ...scored, done: task.done, ...(task.missed ? { missed: true } : {}) }
+  return { ...scored, done: task.done, ...(task.missed ? { missed: task.missed } : {}) }
 }
 
 /** The plan's goals and references, empties dropped — absent rather than empty. */

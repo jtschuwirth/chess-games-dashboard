@@ -872,7 +872,8 @@ export interface PlanTask {
    */
   note?: string
   /**
-   * Said not to have happened, rather than merely not ticked.
+   * The boxes said not to have happened, by their place from 0, rather than merely not
+   * ticked: of two rapid games, one played and one not is `done: 1, missed: [1]`.
    *
    * An untouched task and one you deliberately skipped look identical on a day you have
    * not opened — both read `0 of 2` — so there was no way to write down the evening that
@@ -880,9 +881,10 @@ export interface PlanTask {
    * document once something on it has been said, and "I did not do this" is as much a
    * thing to say as having done it.
    *
-   * Absent rather than false, the rule every optional field here follows.
+   * Absent rather than empty, the rule every optional field here follows. It was `true`
+   * for the whole task once, which `normalizePlan` reads forward.
    */
-  missed?: boolean
+  missed?: number[]
   /**
    * How many came out right and wrong, and which ones — for a task that is a batch of
    * exercises or a test. Structured rather than written into `note`, so a plan can add

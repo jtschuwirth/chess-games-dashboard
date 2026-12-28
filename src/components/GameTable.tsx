@@ -2,6 +2,7 @@ import Link from 'next/link'
 import AnalyseButton, { placeOf, useAnalysisQueue } from '@/components/AnalyseButton'
 import Button from '@/components/Button'
 import ColorDot from '@/components/ColorDot'
+import GameWrittenTag from '@/components/GameWrittenTag'
 import OpeningRoute from '@/components/OpeningRoute'
 import { Delta, Result } from '@/components/ui/Figures'
 import Tag from '@/components/ui/Tag'
@@ -10,9 +11,8 @@ import { formatTimeControl, userMoveCount } from '@/lib/clocks'
 import { formatDate } from '@/lib/days'
 import type { RouteStep } from '@/lib/opening'
 import type { RatingChange } from '@/lib/rating-change'
-import { hasReview, trainableMistakes } from '@/lib/review'
+import { hasReview } from '@/lib/review'
 import { tellingOf } from '@/lib/shape'
-import { tagName } from '@/lib/tags'
 import { endingWord } from '@/lib/termination'
 import { SOURCE_LABEL, type GameRecord } from '@/types/chess'
 
@@ -55,14 +55,7 @@ export function MarkCount({ mark, count }: { mark: '??' | '?'; count: number }) 
 /** Where a game stands: waiting for the engine, waiting for you, or done. */
 export function ReviewCell({ userId, game, href }: { userId: string; game: GameRecord; href: string }) {
   const place = placeOf(useAnalysisQueue(), game.id)
-  if (hasReview(game)) {
-    const tags = trainableMistakes(game.review).flatMap(mistake => mistake.tags.map(id => tagName(id)))
-    return (
-      <Tag tone="you" icon="check" title={tags.join(', ') || undefined}>
-        Reviewed
-      </Tag>
-    )
-  }
+  if (hasReview(game)) return <GameWrittenTag game={game} />
   if (!game.analysis || place.kind !== 'idle') return <AnalyseButton userId={userId} game={game} />
   if (isStale(game)) {
     return (

@@ -8,13 +8,12 @@ import UploadPanel from '@/components/UploadPanel'
 import { Result } from '@/components/ui/Figures'
 import Icon from '@/components/ui/Icon'
 import { EmptyState, Skeleton } from '@/components/ui/States'
-import Tag from '@/components/ui/Tag'
+import GameWrittenTag from '@/components/GameWrittenTag'
 import { formatTimeControl } from '@/lib/clocks'
 import { formatDate } from '@/lib/days'
 import { getGames, getProfile } from '@/lib/firestore'
 import { withFrom } from '@/lib/nav'
 import { ratingListsIn } from '@/lib/ratings'
-import { hasReview } from '@/lib/review'
 import { isUnnamed } from '@/lib/upload'
 import type { GameRecord, UserProfile } from '@/types/chess'
 
@@ -100,7 +99,7 @@ export default function ImportedGames({ userId }: { userId: string }) {
                 </span>
                 {game.openingName && <span className="block text-sm text-ink-3 truncate">{game.openingName}</span>}
               </span>
-              {hasReview(game) && <Tag tone="you">Reviewed</Tag>}
+              <GameWrittenTag game={game} />
               {game.ratingList && <span className="text-sm text-ink-3 max-nav:hidden">{game.ratingList}</span>}
               <span className={`text-sm max-nav:hidden ${game.timeControl ? 'text-ink-3' : 'text-mistake'}`}>
                 {game.timeControl ? formatTimeControl(game.timeControl) : 'No clock'}

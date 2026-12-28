@@ -5,7 +5,11 @@ import {
   gamesOn,
   reviewedCount,
   taskComplete,
+  boxStates,
+  missRest,
+  pressBox,
   taskMissed,
+  type BoxState,
   withMissed,
   withTaskNote,
   withTaskScore,
@@ -66,14 +70,14 @@ function Gap({ edge }: { edge: 'top' | 'bottom' }) {
 /** Past this many, a box each would be a wall of them: the count is typed instead. */
 const MAX_BOXES = 10
 
-/**
- * How much of a task is done: a box for each one of it.
- *
- * Pressing a box says that many are done, so finishing five puzzles is one press on the
- * last, and pressing the last one done takes it back.
- */
-function Boxes({ task, onDone }: { task: PlanTask; onDone: (update: (done: number, target: number) => number) => void }) {
-  const missed = taskMissed(task)
+const BOX: Record<BoxState, { look: string; says: string; next: string }> = {
+  done: { look: 'bg-fill-win border-fill-win text-page', says: 'done', next: 'Press for not done' },
+  missed: { look: 'border-loss text-loss', says: 'not done', next: 'Press to take it off' },
+  open: { look: 'border-line-strong hover:border-ink-3', says: 'not marked', next: 'Press for done' },
+}
+
+/** How much of a task is done: a box for each one of it, each done, not done or neither. */
+function Boxes({ task, onPatch }: { task: PlanTask; onPatch: (update: (task: PlanTask) => PlanTask) => void }) {
   const name = task.text.trim() || 'this task'
 
   if (task.target > MAX_BOXES) {
@@ -85,7 +89,7 @@ function Boxes({ task, onDone }: { task: PlanTask; onDone: (update: (done: numbe
         value={task.done}
         onChange={event => {
           const done = Math.round(Number(event.target.value) || 0)
-          onDone((_, target) => Math.max(0, Math.min(target, done)))
+          onPatch(current => withMissed({ ...current, done: Math.max(0, Math.min(current.target, done)) }, []))
         }}
         aria-label={`How many of ${name} are done`}
         className={`${INPUT} w-16 text-right`}
@@ -95,28 +99,18 @@ function Boxes({ task, onDone }: { task: PlanTask; onDone: (update: (done: numbe
 
   return (
     <span className="flex items-center gap-1 flex-wrap">
-      {Array.from({ length: task.target }, (_, at) => {
-        const done = at < task.done
-        return (
-          <button
-            key={at}
-            type="button"
-            role="checkbox"
-            aria-checked={done}
-            aria-label={task.target === 1 ? name : `${name}, ${at + 1} of ${task.target}`}
-            onClick={() => onDone(current => (current === at + 1 ? at : at + 1))}
-            className={`w-[22px] h-[22px] max-nav:w-7 max-nav:h-7 rounded-tag border flex items-center justify-center transition-colors ${
-              done
-                ? 'bg-fill-win border-fill-win text-page'
-                : missed
-                  ? 'border-loss text-loss'
-                  : 'border-line-strong hover:border-ink-3'
-            }`}
-          >
-            {(done || missed) && <Icon name={done ? 'check' : 'close'} size="w-3.5 h-3.5" />}
-          </button>
-        )
-      })}
+      {boxStates(task).map((state, at) => (
+        <button
+          key={at}
+          type="button"
+          aria-label={`${task.target === 1 ? name : `${name}, ${at + 1} of ${task.target}`}: ${BOX[state].says}`}
+          title={BOX[state].next}
+          onClick={() => onPatch(current => pressBox(current, at))}
+          className={`w-[22px] h-[22px] max-nav:w-7 max-nav:h-7 rounded-tag border flex items-center justify-center transition-colors ${BOX[state].look}`}
+        >
+          {state !== 'open' && <Icon name={state === 'done' ? 'check' : 'close'} size="w-3.5 h-3.5" />}
+        </button>
+      ))}
     </span>
   )
 }
@@ -143,6 +137,7 @@ function TaskRow({
 }) {
   const complete = taskComplete(task)
   const missed = taskMissed(task)
+  const skipped = missed && task.done === 0
   const name = task.text.trim() || 'this task'
 
   // decided once: derived, the box would vanish as you cleared its last character
@@ -203,15 +198,9 @@ function TaskRow({
         />
 
         <span className="flex items-center gap-2.5 max-nav:order-last max-nav:w-full max-nav:pl-6">
-          <Boxes
-            task={task}
-            // saying how many are done says it happened, so it stops being marked as not done
-            onDone={update =>
-              onPatch(current => withMissed({ ...current, done: update(current.done, current.target) }, false))
-            }
-          />
-          <span className={`min-w-[3.25rem] text-sm nav:text-right whitespace-nowrap ${missed ? 'text-loss' : 'text-ink-3'}`}>
-            {missed ? 'Not done' : task.target > 1 ? `${task.done} of ${task.target}` : complete ? 'Done' : ''}
+          <Boxes task={task} onPatch={onPatch} />
+          <span className={`min-w-[3.25rem] text-sm nav:text-right whitespace-nowrap ${skipped ? 'text-loss' : 'text-ink-3'}`}>
+            {skipped ? 'Not done' : task.target > 1 ? `${task.done} of ${task.target}` : complete ? 'Done' : ''}
           </span>
         </span>
 
@@ -244,7 +233,7 @@ function TaskRow({
               value={task.target}
               onChange={event => {
                 const target = Math.max(1, Math.min(999, Math.round(Number(event.target.value) || 1)))
-                onPatch(current => ({ ...current, target, done: Math.min(current.done, target) }))
+                onPatch(current => withMissed({ ...current, target }, current.missed ?? []))
               }}
               className={`${INPUT} w-16 text-right`}
             />
@@ -253,9 +242,10 @@ function TaskRow({
             kind="default"
             size="sm"
             aria-pressed={missed}
-            onClick={() => onPatch(current => withMissed(current, !taskMissed(current)))}
+            disabled={complete}
+            onClick={() => onPatch(current => (taskMissed(current) ? withMissed(current, []) : missRest(current)))}
           >
-            {missed ? 'Take “not done” off' : 'Mark as not done'}
+            {missed ? 'Take “not done” off' : task.done > 0 ? 'Mark the rest as not done' : 'Mark as not done'}
           </Button>
           <Button
             kind="default"

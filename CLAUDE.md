@@ -440,6 +440,13 @@ app does; the old notes are kept until each one is upheld or removed.
     goes from the saved lines and from the review's lines together, or it came back.
 28. **A folded move says how much is written on it** (`howWritten`): *Written up* in blue, *2 of 3
     answered*, or *Tags only* in grey. Grey and not amber, since tags alone are a complete review.
+    **Every list of games says the same** (`gameWritten`, `GameWrittenTag`) where it said
+    *Reviewed*: *Written up* once one move is written in full, since one deep analysis a game is
+    the method, then *Part written*, *Note only*, *Tags only* or *No text*, with the moves counted on hover.
+29. **A task's boxes are marked one by one**: a press goes done, not done, open. `missed` holds
+    which boxes, so one rapid game of two reads as one done and one not; `true` was the whole
+    task and is read forward. `taskMissed` is nothing left to say with some not done. Replaces
+    *ticking the task clears it* in the note on marking a task as not done.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red

@@ -21,7 +21,7 @@ import { getPatterns, getPlans, getRatingHistory } from '@/lib/firestore'
 import { sinceTimestamp } from '@/lib/game-filters'
 import { withFrom } from '@/lib/nav'
 import { dueCards } from '@/lib/internalise'
-import { resolveDay, taskComplete, templateFor, todayPosition } from '@/lib/plan'
+import { resolveDay, taskComplete, taskMissed, templateFor, todayPosition } from '@/lib/plan'
 import { historyRange, seriesInRange, type RatingHistory } from '@/lib/rating-history'
 import { poolKey } from '@/lib/ratings'
 import { reviewQueue } from '@/lib/review'
@@ -108,14 +108,14 @@ function PlanCard({ plans, now }: { plans: StudyPlan[]; now: number }) {
             <li key={index} className="flex items-center gap-3 px-4 nav:px-5 py-3">
               {done ? (
                 <Icon name="check" size="w-[18px] h-[18px]" className="text-win" />
-              ) : task.missed ? (
+              ) : taskMissed(task) ? (
                 <Icon name="close" size="w-[18px] h-[18px]" className="text-loss" />
               ) : (
                 <span aria-hidden="true" className="w-[18px] h-[18px] shrink-0 rounded-tag border-[1.5px] border-line-strong" />
               )}
               <span className={`flex-1 min-w-0 ${done ? 'text-ink-3' : 'text-ink'}`}>{task.text}</span>
               <span className="text-sm whitespace-nowrap">
-                {task.missed ? 'Not done' : `${task.done} of ${task.target}`}
+                {taskMissed(task) && task.done === 0 ? 'Not done' : `${task.done} of ${task.target}`}
               </span>
             </li>
           )

@@ -551,7 +551,7 @@ export function formatEval(cp: number | null, color: Color): string {
  * `answers` is each question it asks, with whether it has an answer.
  */
 export function howWritten(
-  answers: [question: string, answered: boolean][],
+  answers: Answers,
   { tags, line }: { tags: boolean; line: boolean },
 ): { label: string; full: boolean; missing: string[] } {
   const missing = answers.filter(([, answered]) => !answered).map(([question]) => question)
@@ -569,6 +569,67 @@ export function howWritten(
               ? 'Line only'
               : 'Empty'
   return { label, full: missing.length === 0, missing }
+}
+
+type Answers = [question: string, answered: boolean][]
+
+/** The questions a mistake asks, and which have an answer. */
+export function mistakeAnswers(entry: Pick<ReviewedMistake, 'intent' | 'cause' | 'signal'>): Answers {
+  return [
+    ['Why did I play it?', Boolean(entry.intent?.trim())],
+    ['Why is it a mistake?', Boolean(entry.cause.trim())],
+    ['What could I have seen?', Boolean(entry.signal.trim())],
+  ]
+}
+
+/** The same for a note, which asks for the plan on your own move only. */
+export function noteAnswers(note: Pick<MoveNote, 'note' | 'outcome' | 'hindsight'>, yours: boolean): Answers {
+  const written = Boolean(note.note.trim())
+  if (!yours) return [['What did they do here?', written]]
+  const answers: Answers = [
+    ['What was my plan?', written],
+    ['Was it the right plan?', note.outcome !== undefined],
+  ]
+  // a right plan needs no reason; a better one does
+  if (note.outcome === 'other') answers.push(['Why, looking back?', Boolean(note.hindsight?.trim())])
+  return answers
+}
+
+/**
+ * How much of a whole game is written, for a list of games: null when it has no review.
+ *
+ * One move written up in full is enough, since one deep analysis a game is the method.
+ * `detail` counts its moves by how far each got.
+ */
+export function gameWritten(game: GameRecord): { label: string; full: boolean; detail: string } | null {
+  if (!hasReview(game)) return null
+  const review = game.review
+  const mistakes = writtenMistakes(review)
+  const notes = moveNotesOf(review)
+  const asked = [
+    ...mistakes.filter(entry => !entry.unreasonable).map(mistakeAnswers),
+    ...notes.map(note => noteAnswers(note, (note.ply % 2 === 0) === (game.color === 'white'))),
+  ]
+  const full = asked.filter(answers => answers.every(([, answered]) => answered)).length
+  const started = asked.filter(answers => answers.some(([, answered]) => answered)).length - full
+  const bare = asked.length - full - started
+  const hard = mistakes.length + notes.length - asked.length
+  const gameNote = Boolean(review?.notes.trim())
+  const tagged = [...mistakes, ...notes].some(entry => entry.tags.length > 0)
+
+  return {
+    full: full > 0,
+    label: full > 0 ? 'Written up' : started > 0 ? 'Part written' : gameNote ? 'Note only' : tagged ? 'Tags only' : 'No text',
+    detail: [
+      full > 0 && `${full} written up`,
+      started > 0 && `${started} part written`,
+      bare > 0 && `${bare} without text`,
+      hard > 0 && `${hard} hard to find`,
+      gameNote && 'a note on the game',
+    ]
+      .filter(Boolean)
+      .join(', '),
+  }
 }
 
 /**

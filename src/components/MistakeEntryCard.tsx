@@ -17,6 +17,7 @@ import {
   betterMovesOf,
   formatEval,
   markColor,
+  mistakeAnswers,
   proposedHasContent,
   proposedText,
   repeatsOf,
@@ -249,11 +250,7 @@ export default function MistakeEntryCard({
         />
         {folded && !draft.unreasonable && (
           <WrittenTag
-            answers={[
-              ['Why did I play it?', draft.intent.trim().length > 0],
-              ['Why is it a mistake?', draft.cause.trim().length > 0],
-              ['What could I have seen?', draft.signal.trim().length > 0],
-            ]}
+            answers={mistakeAnswers(draft)}
             tags={draft.tags}
             rows={draft.better}
           />

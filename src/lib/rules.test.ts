@@ -3,7 +3,7 @@ import { classifyMove } from './analysis'
 import { alignClocks, parseControlInput, timeControlKey } from './clocks'
 import { DEFAULT_FILTERS, readFilters, writeFilters, type Filters } from './dashboard-filters'
 import { normalizePlan, planBody } from './plan'
-import { howWritten, noteHasContent, withLine, withoutMove } from './review'
+import { gameWritten, howWritten, noteHasContent, withLine, withoutMove } from './review'
 import { DEFAULT_SETTINGS } from './settings'
 import { averageDecidingMove, cycleDecider, decidedByPhase, decidingPhaseOf } from './shape'
 import { matchesCriteria } from './game-filters'
@@ -202,6 +202,22 @@ describe('how much of a move is written', () => {
     expect(read(false, false).label).toBe('Tags only')
     expect(read(false, false, true, true).label).toBe('Tags and a line')
     expect(read(false, false, false).label).toBe('Empty')
+  })
+
+  it('reads a whole game by its best written move', () => {
+    const entry = { ply: 10, san: 'Nf3', moveNumber: 6, cause: '', signal: '', betterMoves: [], tags: ['fork'], unreasonable: false }
+    const game = (mistakes: object[], notes = '') =>
+      gameWritten({ color: 'white', review: { reviewedAt: 0, mistakes, notes } } as unknown as GameRecord)
+
+    expect(game([])).toBeNull()
+    expect(game([entry])?.label).toBe('Tags only')
+    expect(game([{ ...entry, cause: 'loses a piece' }])?.label).toBe('Part written')
+    expect(game([], 'A clean game')?.label).toBe('Note only')
+    expect(game([entry, { ...entry, ply: 12, intent: 'a', cause: 'b', signal: 'c' }])).toEqual({
+      label: 'Written up',
+      full: true,
+      detail: '1 written up, 1 without text',
+    })
   })
 })
 

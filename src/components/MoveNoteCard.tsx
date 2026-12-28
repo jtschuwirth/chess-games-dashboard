@@ -6,7 +6,7 @@ import TagPicker from '@/components/TagPicker'
 import WrittenTag from '@/components/WrittenTag'
 import { ENGINE_DEPTH } from '@/lib/analysis'
 import { plyLabel } from '@/lib/board'
-import { formatEval, PLAN_OUTCOMES } from '@/lib/review'
+import { formatEval, noteAnswers, PLAN_OUTCOMES } from '@/lib/review'
 import { tagName, type TagGroup } from '@/lib/tags'
 import type { Color, PlanOutcome } from '@/types/chess'
 import Button from '@/components/Button'
@@ -116,18 +116,7 @@ export default function MoveNoteCard({
         )}
         {folded && (
           <WrittenTag
-            answers={
-              yours
-                ? [
-                    ['What was my plan?', draft.note.trim().length > 0],
-                    ['Was it the right plan?', draft.outcome !== undefined],
-                    // a right plan needs no reason; a better one does
-                    ...(draft.outcome === 'other'
-                      ? [['Why, looking back?', draft.hindsight.trim().length > 0] as [string, boolean]]
-                      : []),
-                  ]
-                : [['What did they do here?', draft.note.trim().length > 0]]
-            }
+            answers={noteAnswers(draft, yours)}
             tags={draft.tags}
             rows={draft.lines}
           />

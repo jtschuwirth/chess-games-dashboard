@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blankTask, exerciseLabel, moveTask, scoreSummary, normalizePlan, planBody, planWithTemplate, scoreTotals, sprintOf, templateChanged, templateFor, weekProgress, withTaskScore } from './plan'
+import { blankTask, boxStates, exerciseLabel, isDaySettled, missRest, pressBox, moveTask, scoreSummary, normalizePlan, planBody, planWithTemplate, scoreTotals, sprintOf, templateChanged, templateFor, weekProgress, withTaskScore } from './plan'
 import { DEFAULT_FILTERS } from './dashboard-filters'
 import { matchesCriteria } from './game-filters'
 import { ratingPool } from './rating-change'
@@ -14,7 +14,7 @@ const marks = (right: number, wrong: number) => ({
 
 describe('task scores', () => {
   it('counts the task along and clears a not done', () => {
-    const scored = withTaskScore({ ...task, missed: true }, marks(14, 4))
+    const scored = withTaskScore({ ...task, missed: [0, 1] }, marks(14, 4))
     expect(scoreSummary(scored.score)).toMatchObject({ got: 14, of: 18 })
     expect(scored.done).toBe(18)
     expect(scored.missed).toBeUndefined()
@@ -29,6 +29,33 @@ describe('task scores', () => {
 
   it('is this day’s, so a new week starts without it', () => {
     expect(blankTask(withTaskScore(task, marks(1, 1))).score).toBeUndefined()
+  })
+})
+
+describe('the boxes of a task', () => {
+  const two: PlanTask = { text: 'play rapid games', target: 2, done: 0 }
+  const five: PlanTask = { ...two, target: 5 }
+
+  it('can say one was done and another was not', () => {
+    const one = missRest(pressBox(two, 0))
+    expect(one).toMatchObject({ done: 1, missed: [1] })
+    expect(isDaySettled({ note: '', tasks: [one] })).toBe(true)
+    expect(isDaySettled({ note: '', tasks: [pressBox(two, 0)] })).toBe(false)
+  })
+
+  it('goes done, not done, open, and leaves the other marks where they are', () => {
+    const all = pressBox(five, 4)
+    expect(all.done).toBe(5)
+    const gap = pressBox(all, 1)
+    expect(boxStates(gap)).toEqual(['done', 'missed', 'done', 'done', 'done'])
+    expect(pressBox(gap, 1)).toEqual(all)
+    expect(boxStates(pressBox(pressBox(all, 4), 4))).toEqual(['done', 'done', 'done', 'done', 'open'])
+  })
+
+  it('reads a whole task marked not done the old way', () => {
+    const old = { ...two, missed: true } as unknown as PlanTask
+    const plan = { id: 'p', name: '', startDate: 0, createdAt: 0, weeks: [{ name: '', days: [{ note: '', tasks: [old] }] }] }
+    expect(normalizePlan(plan).weeks[0].days[0].tasks[0]).toEqual({ ...two, missed: [0, 1] })
   })
 })
 

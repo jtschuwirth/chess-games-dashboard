@@ -21,6 +21,7 @@ import { Delta } from '@/components/ui/Figures'
 import PageHeader from '@/components/ui/PageHeader'
 import { EmptyState, Skeleton } from '@/components/ui/States'
 import Tag from '@/components/ui/Tag'
+import GameWrittenTag from '@/components/GameWrittenTag'
 import { isStale, opponentMoves } from '@/lib/analysis'
 import { onAnalysed, withAnalysed } from '@/lib/analysis-queue'
 import { replayGame } from '@/lib/board'
@@ -601,7 +602,7 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
         title={`${RESULT_TITLE[game.result]} ${isUnnamed(game.opponent) ? 'an unnamed opponent' : game.opponent}`}
         tags={
           <>
-            {hasReview(game) && <Tag tone="you">Reviewed</Tag>}
+            <GameWrittenTag game={game} />
             <PlayerTags userId={userId} game={game} from={`/games/${game.id}${search}`} />
             {analysed && isStale(game) && (
               <Tag tone="warn" title={`Analysed at depth ${analysed.depth}`}>
