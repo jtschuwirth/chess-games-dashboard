@@ -547,6 +547,31 @@ export function formatEval(cp: number | null, color: Color): string {
 }
 
 /**
+ * How much of a card is filled in, for reading a review without opening every move of it.
+ * `answers` is each question it asks, with whether it has an answer.
+ */
+export function howWritten(
+  answers: [question: string, answered: boolean][],
+  { tags, line }: { tags: boolean; line: boolean },
+): { label: string; full: boolean; missing: string[] } {
+  const missing = answers.filter(([, answered]) => !answered).map(([question]) => question)
+  const answered = answers.length - missing.length
+  const label =
+    missing.length === 0
+      ? 'Written up'
+      : answered > 0
+        ? `${answered} of ${answers.length} answered`
+        : tags && line
+          ? 'Tags and a line'
+          : tags
+            ? 'Tags only'
+            : line
+              ? 'Line only'
+              : 'Empty'
+  return { label, full: missing.length === 0, missing }
+}
+
+/**
  * The rows of a write-up with a move of their lines taken out, and everything after it.
  * A line that starts with that move goes whole, its reason with it.
  */

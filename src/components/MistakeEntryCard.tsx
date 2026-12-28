@@ -10,6 +10,7 @@ import ProposedMoves, { type ProposedRow, type Verdict } from '@/components/Prop
 import StarToggle from '@/components/StarToggle'
 import TagLinks from '@/components/TagLinks'
 import TagPicker from '@/components/TagPicker'
+import WrittenTag from '@/components/WrittenTag'
 import { ENGINE_DEPTH } from '@/lib/analysis'
 import { parseLine, plyLabel } from '@/lib/board'
 import {
@@ -246,17 +247,31 @@ export default function MistakeEntryCard({
           label="Star for practice"
           title={draft.starred ? 'Starred. Practice can deal these on their own' : 'Star for practice'}
         />
+        {folded && !draft.unreasonable && (
+          <WrittenTag
+            answers={[
+              ['Why did I play it?', draft.intent.trim().length > 0],
+              ['Why is it a mistake?', draft.cause.trim().length > 0],
+              ['What could I have seen?', draft.signal.trim().length > 0],
+            ]}
+            tags={draft.tags}
+            rows={draft.better}
+          />
+        )}
         {actions && <span className="ml-auto flex items-center gap-2">{actions}</span>}
       </div>
 
       {folded ? (
         <>
-          <p className="text-sm text-ink-3">
-            {draft.unreasonable
-              ? 'Hard to find'
-              : draft.tags.length > 0
-                ? draft.tags.map(id => tagName(id, tagGroups)).join(', ')
-                : 'Nothing written down yet.'}
+          <p className="text-sm text-ink-3 line-clamp-2">
+            {[
+              draft.unreasonable && 'Hard to find',
+              !draft.unreasonable && draft.tags.map(id => tagName(id, tagGroups)).join(', '),
+              // what went wrong says the most about the move in one line
+              draft.cause.trim() || draft.intent.trim() || draft.signal.trim(),
+            ]
+              .filter(Boolean)
+              .join(' · ') || 'Nothing written down yet.'}
           </p>
           <TagLinks tags={draft.tags} groups={tagGroups} />
         </>

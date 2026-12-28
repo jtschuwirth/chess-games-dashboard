@@ -722,7 +722,7 @@ export default function ReviewEditor({
       meta={
         candidates.length + drafts.length === 0
           ? stored?.reviewedAt && `Reviewed ${formatDate(stored.reviewedAt)}`
-          : `${drafts.length} of ${candidates.length + drafts.length} moves written up`
+          : `${drafts.length} of ${candidates.length + drafts.length} moves reviewed`
       }
       actions={
         <Button

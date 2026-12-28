@@ -3,7 +3,7 @@ import { classifyMove } from './analysis'
 import { alignClocks, parseControlInput, timeControlKey } from './clocks'
 import { DEFAULT_FILTERS, readFilters, writeFilters, type Filters } from './dashboard-filters'
 import { normalizePlan, planBody } from './plan'
-import { noteHasContent, withLine, withoutMove } from './review'
+import { howWritten, noteHasContent, withLine, withoutMove } from './review'
 import { DEFAULT_SETTINGS } from './settings'
 import { averageDecidingMove, cycleDecider, decidedByPhase, decidingPhaseOf } from './shape'
 import { matchesCriteria } from './game-filters'
@@ -189,6 +189,19 @@ describe('a move taken out of a line', () => {
     expect(withoutMove(rows, ['a3', 'Nc6'], lineOf)).toEqual([{ input: 'a3' }, { input: 'Be3' }])
     expect(withoutMove(rows, ['a3'], lineOf)).toEqual([{ input: 'Be3' }])
     expect(withoutMove(rows, ['Nc6'], lineOf)).toEqual(rows)
+  })
+})
+
+describe('how much of a move is written', () => {
+  const read = (a: boolean, b: boolean, tags = true, line = false) =>
+    howWritten([['Why?', a], ['What?', b]], { tags, line })
+
+  it('tells a full write-up from a started one and from tags alone', () => {
+    expect(read(true, true)).toEqual({ label: 'Written up', full: true, missing: [] })
+    expect(read(true, false)).toEqual({ label: '1 of 2 answered', full: false, missing: ['What?'] })
+    expect(read(false, false).label).toBe('Tags only')
+    expect(read(false, false, true, true).label).toBe('Tags and a line')
+    expect(read(false, false, false).label).toBe('Empty')
   })
 })
 

@@ -3,6 +3,7 @@
 import ProposedMoves, { type ProposedRow, type Verdict } from '@/components/ProposedMoves'
 import TagLinks from '@/components/TagLinks'
 import TagPicker from '@/components/TagPicker'
+import WrittenTag from '@/components/WrittenTag'
 import { ENGINE_DEPTH } from '@/lib/analysis'
 import { plyLabel } from '@/lib/board'
 import { formatEval, PLAN_OUTCOMES } from '@/lib/review'
@@ -112,6 +113,24 @@ export default function MoveNoteCard({
           >
             {formatEval(shownBefore, color)} <span className="text-ink-3">to</span> {formatEval(shownAfter, color)}
           </span>
+        )}
+        {folded && (
+          <WrittenTag
+            answers={
+              yours
+                ? [
+                    ['What was my plan?', draft.note.trim().length > 0],
+                    ['Was it the right plan?', draft.outcome !== undefined],
+                    // a right plan needs no reason; a better one does
+                    ...(draft.outcome === 'other'
+                      ? [['Why, looking back?', draft.hindsight.trim().length > 0] as [string, boolean]]
+                      : []),
+                  ]
+                : [['What did they do here?', draft.note.trim().length > 0]]
+            }
+            tags={draft.tags}
+            rows={draft.lines}
+          />
         )}
         <span className="ml-auto flex items-center gap-2">
           {/* the page's own control, so a note saves by itself like an entry does */}

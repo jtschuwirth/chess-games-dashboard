@@ -438,6 +438,8 @@ app does; the old notes are kept until each one is upheld or removed.
     a review left with nothing in it is deleted rather than stored empty. **Remove this move**
     under the move list takes off a move you added to the board. A saved one asks first, and
     goes from the saved lines and from the review's lines together, or it came back.
+28. **A folded move says how much is written on it** (`howWritten`): *Written up* in blue, *2 of 3
+    answered*, or *Tags only* in grey. Grey and not amber, since tags alone are a complete review.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red
