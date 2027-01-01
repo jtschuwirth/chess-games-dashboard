@@ -513,7 +513,8 @@ app does; the old notes are kept until each one is upheld or removed.
     goes once it has an answer; yours opens its latest game on that move (`?ply=`) and goes
     once something is written on it there. The prepared move is not
     named there, so the position can be tried first. A row is drawn like a game to
-    review: the last game's result, the opening's name and a tag for the move, never the line.
+    review: the last game's result and opponent, the whole opening route and a tag for the
+    move, never the moves that got there.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red

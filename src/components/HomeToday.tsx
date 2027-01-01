@@ -372,13 +372,7 @@ export default function HomeToday({ userId }: { userId: string }) {
             )}
 
             {exits.length > 0 && (
-              <HomeOpenings
-                exits={exits}
-                namesOf={game => {
-                  const route = routeOf(game).map(step => step.name)
-                  return route.length > 0 || !game.openingName ? route : [game.openingName]
-                }}
-              />
+              <HomeOpenings exits={exits} routeOf={routeOf} />
             )}
 
             {waiting.length > 0 && (
