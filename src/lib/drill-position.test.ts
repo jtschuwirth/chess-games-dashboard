@@ -10,6 +10,7 @@ import {
   originLink,
   withCopiedTags,
 } from './drill-position'
+import { NO_TAG } from './mistakes'
 import { emptyLine, normalizePattern } from './pattern'
 import { HOLD_MOVES, drillOutcome, fitsGoal, makeMove, reachedGoal, settleWin, startGame } from './practice'
 import type { DrillPosition, PatternLine, PatternRecord, PracticeGame } from '@/types/chess'
@@ -56,10 +57,13 @@ describe('a drilled position', () => {
     expect(normalizeDrill({ ...drill(), origin: { kind: 'exercise', id: 'g' } as never })?.origin).toEqual({ kind: 'own' })
   })
 
-  it('is found by any of its tags, by where it is from and by its record', () => {
+  it('is found by all of the tags picked, by where it is from and by its record', () => {
     const all = { goal: null, from: [], tags: [], record: [] }
     const one = drill({ tags: ['rook'], origin: { kind: 'game', id: 'g', at: 40 } })
-    expect(matchesPosition(one, { ...all, tags: ['rook', 'queen'], from: ['game'], record: ['new'] })).toBe(true)
+    const two = drill({ tags: ['rook', 'mate'], origin: { kind: 'game', id: 'g' } })
+    const both = { ...all, tags: ['rook', 'mate'], from: ['game' as const], record: ['new' as const] }
+    expect([one, two].map(each => matchesPosition(each, both))).toEqual([false, true])
+    expect([one, drill()].map(each => matchesPosition(each, { ...all, tags: [NO_TAG] }))).toEqual([false, true])
     expect(matchesPosition(one, { ...all, from: ['pattern', 'own'] })).toBe(false)
     expect(matchesPosition(one, { ...all, goal: 'draw' })).toBe(false)
     expect(matchesPosition(one, { ...all, goal: 'draw' }, 'goal')).toBe(true)

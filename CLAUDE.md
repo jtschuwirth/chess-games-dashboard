@@ -408,7 +408,8 @@ app does; the old notes are kept until each one is upheld or removed.
     pattern's example, an exercise or a pasted FEN, and `origin` is the way back to write it up.
     **Its id is made from the position**, so the same one is there once however often it was met,
     and adding it again opens the one you have. Its `drillTags` are a vocabulary of their own, so
-    a saved filter on one is a set across every source. `AddToDrills` is the one button and
+    a saved filter on one is a set across every source. **All** of the tags picked are asked for
+    here, where the other parts of Practice ask for any (`every` on `TagFilterRows`). `AddToDrills` is the one button and
     `DrillDialog` the one form; the goal it starts on is the engine's reading. Whether the
     mistake was reviewed or the exercise solved does not matter. On a game it takes the last
     position where it was your move, so a mistake on the board adds the one before it.

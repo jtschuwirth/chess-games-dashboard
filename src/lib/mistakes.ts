@@ -344,6 +344,12 @@ export function carriesTag(tags: string[], picked: string[]): boolean {
   return picked.length === 0 || (tags.length === 0 ? [NO_TAG] : tags).some(tag => picked.includes(tag))
 }
 
+/** Whether something carries every one of the tags picked, so that each one more narrows. */
+// shortcut: two tags of one name are one chip and both would be asked for, match by name if a list ever has twins
+export function carriesEveryTag(tags: string[], picked: string[]): boolean {
+  return picked.every(tag => (tag === NO_TAG ? tags.length === 0 : tags.includes(tag)))
+}
+
 /** A yes-or-no row that can also not be asked. */
 export type Tri = 'any' | 'yes' | 'no'
 export const TRIS: Tri[] = ['any', 'yes', 'no']

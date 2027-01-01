@@ -5,7 +5,7 @@
  */
 import { sideToMove } from './board'
 import { matchesRecord, type RecordState } from './drill'
-import { carriesTag } from './mistakes'
+import { carriesEveryTag } from './mistakes'
 import { sansAlong } from './movetree'
 import { positionKey } from './opening'
 import { fenIsValid, lineHome, lineOrientation, lineTree } from './pattern'
@@ -116,7 +116,7 @@ export function originLink(origin: DrillOrigin): { href: string; label: string }
   }
 }
 
-/** Which positions to play. Each list is any of the ones picked, and empty is all of them. */
+/** Which positions to play. All of the tags picked, any of the rest, and an empty list asks nothing. */
 export interface DrillFilter {
   goal: DrillGoal | null
   from: DrillOrigin['kind'][]
@@ -129,7 +129,7 @@ export function matchesPosition(drill: DrillPosition, filter: DrillFilter, ignor
   return (
     (ignore === 'goal' || !filter.goal || drill.goal === filter.goal) &&
     (ignore === 'from' || filter.from.length === 0 || filter.from.includes(drill.origin.kind)) &&
-    (ignore === 'tags' || carriesTag(drill.tags, filter.tags)) &&
+    (ignore === 'tags' || carriesEveryTag(drill.tags, filter.tags)) &&
     (ignore === 'record' || matchesRecord(drillStat(drill), filter.record))
   )
 }

@@ -195,6 +195,7 @@ export default function Drills({ userId, address, head }: TrainingProps) {
             onStart={() => start(matching)}
           >
             <TagFilterRows
+              every
               tagged={tagged}
               picked={filter.tags}
               onChange={next => setFilter(current => ({ ...current, tags: next }))}
