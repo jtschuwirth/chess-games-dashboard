@@ -431,6 +431,23 @@ export function exitsBy(
   return [...groups.values()].sort((a, b) => b.games.length - a.games.length)
 }
 
+/** Every place either colour's book was left by a move, yours or theirs, the latest first. */
+export function recentExits(
+  repertoire: Repertoire,
+  games: GameRecord[],
+  readings: Map<string, BookReading>,
+): (ExitGroup & { color: Color; exit: 'you' | 'them' })[] {
+  const latest = [...games].sort((a, b) => b.playedAt - a.playedAt)
+  return (['white', 'black'] as const)
+    .flatMap(color => {
+      const mine = latest.filter(game => game.color === color)
+      return (['you', 'them'] as const).flatMap(exit =>
+        exitsBy(repertoire[color], mine, readings, exit).map(group => ({ ...group, color, exit })),
+      )
+    })
+    .sort((a, b) => b.games[0].playedAt - a.games[0].playedAt)
+}
+
 /* ---------------------------------------------------------- the address and the document */
 
 /** The repertoire with a line on its board, and the filters its games are read under. */

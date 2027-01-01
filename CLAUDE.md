@@ -507,6 +507,10 @@ app does; the old notes are kept until each one is upheld or removed.
     **The openings a line goes through are found by position, and the studies by those
     openings** (`openingsMet`), so neither is linked by hand. `openingIds` and `studyIds` left
     on a stored position are inert.
+    **Home lists where the last three months left it** (`recentExits`, `HomeOpenings`): their
+    moves with no answer and yours that were not the prepared one, latest first, each once
+    however often it happened. Saving an answer takes its row off. The prepared move is not
+    named there, so the position can be tried first.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red

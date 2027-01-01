@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import Board from '@/components/Board'
+import HomeOpenings from '@/components/HomeOpenings'
 import Button from '@/components/Button'
 import { MarkCount } from '@/components/GameTable'
 import { LoadError, errorText } from '@/components/PageShell'
@@ -27,11 +28,13 @@ import { dueCards } from '@/lib/internalise'
 import { focusOf, resolveDay, taskComplete, taskMissed, templateFor, todayPosition } from '@/lib/plan'
 import { historyRange, seriesInRange, type RatingHistory } from '@/lib/rating-history'
 import { poolKey } from '@/lib/ratings'
+import { recentExits } from '@/lib/repertoire'
 import { reviewQueue } from '@/lib/review'
 import { ofGames, type SavedFilter } from '@/lib/saved-filters'
 import { scopeGames } from '@/lib/scope'
 import { openSync, useSyncCount } from '@/lib/synced'
 import { endingWord } from '@/lib/termination'
+import { useBookReadings, useRepertoire } from '@/lib/use-repertoire'
 import { useSlice } from '@/lib/use-slice'
 import type { GameRecord, PatternRecord, StudyPlan } from '@/types/chess'
 
@@ -236,7 +239,7 @@ function PositionsCard({
   )
 }
 
-/** What to do next: positions to practise, games to review, today's plan and what is due. */
+/** What to do next: positions to practise, openings and games to review, today's plan and what is due. */
 export default function HomeToday({ userId }: { userId: string }) {
   const { games, tree, positionKeys, routeOf, error, reload } = useSlice(userId)
   const synced = useSyncCount()
@@ -306,6 +309,12 @@ export default function HomeToday({ userId }: { userId: string }) {
   }
 
   const waiting = useMemo(() => reviewQueue(recent), [recent])
+  const repertoire = useRepertoire(userId)
+  const readings = useBookReadings(repertoire, recent, positionKeys)
+  const exits = useMemo(
+    () => (repertoire ? recentExits(repertoire, recent, readings) : []),
+    [repertoire, recent, readings],
+  )
 
   return (
     <>
@@ -362,6 +371,10 @@ export default function HomeToday({ userId }: { userId: string }) {
               )
             )}
 
+            {exits.length > 0 && (
+              <HomeOpenings exits={exits} nameOf={game => routeOf(game).at(-1)?.name ?? game.openingName} />
+            )}
+
             {waiting.length > 0 && (
               <Panel
                 flush
@@ -403,7 +416,7 @@ export default function HomeToday({ userId }: { userId: string }) {
               </Panel>
             )}
 
-            {home?.saved.length === 0 && cards.length === 0 && waiting.length === 0 && (
+            {home?.saved.length === 0 && cards.length === 0 && exits.length === 0 && waiting.length === 0 && (
               <Panel>
                 <EmptyState
                   title="Nothing waiting for you"

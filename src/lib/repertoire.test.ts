@@ -17,6 +17,7 @@ import {
   openingsMet,
   readGame,
   readPgn,
+  recentExits,
   removeMove,
   repertoireHref,
   runsOf,
@@ -187,6 +188,24 @@ describe('a game against the book', () => {
     const readings = new Map([['1', read(caro, 'black', game.moves.join(' '))!]])
     expect(exitsBy(caro, [game], readings, 'you')[0].line).toEqual(sans('e4 c6 d4 d5 e5 c5'))
   })
+})
+
+it('lists where both colours were left lately, the latest first and the same move once', () => {
+  const repertoire = { white: book('1. e4 e5 2. Nf3'), black: book(CARO) }
+  const games = [
+    { id: 'a', color: 'black', playedAt: 1, moves: sans('e4 e5') },
+    { id: 'b', color: 'white', playedAt: 2, moves: sans('e4 c5') },
+    { id: 'c', color: 'black', playedAt: 3, moves: sans('e4 e5') },
+    { id: 'd', color: 'white', playedAt: 4, moves: sans('e4 e5 Nf3 Nc6') },
+  ] as GameRecord[]
+  const readings = new Map(
+    games.map(game => [game.id, readGame(repertoire[game.color], game, gamePositionKeys(game.moves))!]),
+  )
+  const found = recentExits(repertoire, games, readings)
+  expect(found.map(one => [one.color, one.exit, one.line.join(' '), one.games.map(game => game.id).join()])).toEqual([
+    ['black', 'you', 'e4 e5', 'c,a'],
+    ['white', 'them', 'e4 c5', 'b'],
+  ])
 })
 
 describe('comments and links', () => {
