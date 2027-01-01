@@ -509,7 +509,9 @@ app does; the old notes are kept until each one is upheld or removed.
     on a stored position are inert.
     **Home lists where the last three months left it** (`recentExits`, `HomeOpenings`): their
     moves with no answer and yours that were not the prepared one, latest first, each once
-    however often it happened. Saving an answer takes its row off. The prepared move is not
+    however often it happened. Their move opens the repertoire and
+    goes once it has an answer; yours opens its latest game on that move (`?ply=`) and goes
+    once something is written on it there. The prepared move is not
     named there, so the position can be tried first. A row is drawn like a game to
     review: the last game's result, the opening's name and a tag for the move, never the line.
 

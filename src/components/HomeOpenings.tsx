@@ -8,6 +8,7 @@ import { LINK } from '@/components/ui'
 import { Result } from '@/components/ui/Figures'
 import Tag from '@/components/ui/Tag'
 import { formatDate } from '@/lib/days'
+import { withFrom } from '@/lib/nav'
 import { formatMoves } from '@/lib/opening'
 import { repertoireHref, type recentExits } from '@/lib/repertoire'
 import type { GameRecord } from '@/types/chess'
@@ -39,9 +40,8 @@ export default function HomeOpenings({
       }
     >
       <ul className="divide-y divide-line">
-        {exits.slice(0, SHOWN).map(({ color, exit, line, games: left }) => {
-          const before = line.slice(0, -1)
-          const played = formatMoves(line.slice(-1), before.length)
+        {exits.slice(0, SHOWN).map(({ color, exit, line, ply, games: left }) => {
+          const played = formatMoves(line.slice(-1), line.length - 1)
           const last = left[0]
           const names = namesOf(last)
           const name = names.at(-1) ?? 'Unknown opening'
@@ -69,13 +69,13 @@ export default function HomeOpenings({
                   {exit === 'you' ? `Wrong move, ${played}` : `No answer to ${played}`}
                 </Tag>
               </div>
-              {/* your own slip opens on the position it was played in, theirs on the move to answer */}
+              {/* each goes where it is dealt with: your move is reviewed in its game, theirs answered in the book */}
               <Button
                 kind="default"
-                href={repertoireHref(color, exit === 'you' ? before : line)}
-                aria-label={`Review ${name}, ${played}`}
+                href={exit === 'you' ? withFrom(`/games/${last.id}?ply=${ply}`, '/') : repertoireHref(color, line)}
+                aria-label={`${exit === 'you' ? 'Review' : 'Answer'} ${name}, ${played}`}
               >
-                Review
+                {exit === 'you' ? 'Review' : 'Answer'}
               </Button>
             </li>
           )

@@ -8,6 +8,7 @@
 import { fastPositionKeys } from './fast-replay'
 import { START_FEN, fromPgn, size, treeFromMoves, walk, type MoveNode, type MoveTree } from './movetree'
 import { MAX_OPENING_PLY, chessPositionKeys, formatMoves, positionKey, type GameKeys } from './opening'
+import { reviewedPlies } from './review'
 import type { Shape } from './shapes'
 import { pgnHeaders, splitPgnGames } from './upload'
 import type { Color, GameRecord, OpeningLine } from '@/types/chess'
@@ -431,20 +432,30 @@ export function exitsBy(
   return [...groups.values()].sort((a, b) => b.games.length - a.games.length)
 }
 
-/** Every place either colour's book was left by a move, yours or theirs, the latest first. */
+/**
+ * Every place either colour's book was left by a move and nothing was done about it, the
+ * latest first. A move of theirs goes once it is answered in the book; one of yours once its
+ * latest game says something about that move, so playing it again brings it back.
+ */
 export function recentExits(
   repertoire: Repertoire,
   games: GameRecord[],
   readings: Map<string, BookReading>,
-): (ExitGroup & { color: Color; exit: 'you' | 'them' })[] {
+): (ExitGroup & { color: Color; exit: 'you' | 'them'; /** The move that left it, in the latest game. */ ply: number })[] {
   const latest = [...games].sort((a, b) => b.playedAt - a.playedAt)
   return (['white', 'black'] as const)
     .flatMap(color => {
       const mine = latest.filter(game => game.color === color)
       return (['you', 'them'] as const).flatMap(exit =>
-        exitsBy(repertoire[color], mine, readings, exit).map(group => ({ ...group, color, exit })),
+        exitsBy(repertoire[color], mine, readings, exit).map(group => ({
+          ...group,
+          color,
+          exit,
+          ply: readings.get(group.games[0].id)!.ply,
+        })),
       )
     })
+    .filter(({ exit, ply, games: [last] }) => exit === 'them' || !reviewedPlies(last.review).has(ply))
     .sort((a, b) => b.games[0].playedAt - a.games[0].playedAt)
 }
 

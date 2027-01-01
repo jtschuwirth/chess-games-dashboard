@@ -206,6 +206,18 @@ it('lists where both colours were left lately, the latest first and the same mov
     ['black', 'you', 'e4 e5', 'c,a'],
     ['white', 'them', 'e4 c5', 'b'],
   ])
+
+  // only what is written on that move, in the latest game, takes your own slip off
+  const noted = (id: string, ply: number) =>
+    recentExits(
+      repertoire,
+      games.map(game => (game.id === id ? { ...game, review: { mistakes: [], notes: '', moveNotes: [{ ply }] } } : game)) as GameRecord[],
+      readings,
+    ).map(one => one.exit)
+  expect(noted('c', 1)).toEqual(['them'])
+  expect(noted('c', 0)).toEqual(['you', 'them'])
+  expect(noted('a', 1)).toEqual(['you', 'them'])
+  expect(noted('b', 1)).toEqual(['you', 'them'])
 })
 
 describe('comments and links', () => {
