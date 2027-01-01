@@ -36,6 +36,7 @@ import {
   type OpeningNode,
 } from '@/lib/opening'
 import { positionKeyMap } from '@/lib/scope'
+import { studyOpeningIds } from '@/lib/studies'
 import {
   type GameRecord,
   type NewOpeningLine,
@@ -177,7 +178,7 @@ function OpeningsBody({ userId }: { userId: string }) {
   const studyCounts = useMemo(() => {
     const map = new Map<string, number>()
     for (const study of studies) {
-      for (const id of study.openingIds) map.set(id, (map.get(id) ?? 0) + 1)
+      for (const id of studyOpeningIds(study)) map.set(id, (map.get(id) ?? 0) + 1)
     }
     return map
   }, [studies])

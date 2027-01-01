@@ -1,19 +1,21 @@
 'use client'
 
+import { Fragment } from 'react'
 import Link from 'next/link'
 import Button from '@/components/Button'
 import { Field } from '@/components/Label'
 import LinkPicker, { type PickerItem } from '@/components/LinkPicker'
 import Panel from '@/components/Section'
+import Icon from '@/components/ui/Icon'
 import Info from '@/components/ui/Info'
 import { LINK, TEXTAREA } from '@/components/ui'
 import type { BookLink, BookPosition } from '@/lib/repertoire'
+import type { OpeningLine, StudyRecord } from '@/types/chess'
 
 export type LinkItems = Record<BookLink, PickerItem[]>
 
 const LINKS: { field: BookLink; href: string; add: string; find: string; empty: string }[] = [
-  { field: 'openingIds', href: '/openings', add: 'Link an opening', find: 'Find an opening', empty: 'No openings saved yet.' },
-  { field: 'studyIds', href: '/studies', add: 'Link a study', find: 'Find a study', empty: 'No studies yet.' },
+  { field: 'patternIds', href: '/patterns', add: 'Link a pattern', find: 'Find a pattern', empty: 'No patterns yet.' },
   { field: 'playerIds', href: '/players', add: 'Link a player', find: 'Find a player', empty: 'No players yet.' },
 ]
 
@@ -24,6 +26,8 @@ export default function RepertoirePosition({
   position,
   comment,
   onComment,
+  openings,
+  studies,
   items,
   onLink,
 }: {
@@ -33,6 +37,9 @@ export default function RepertoirePosition({
   position: BookPosition | undefined
   comment: string
   onComment: (comment: string) => void
+  /** The saved openings the line has been through, and the studies covering them. Found, not linked. */
+  openings: OpeningLine[]
+  studies: StudyRecord[]
   items: LinkItems
   onLink: (field: BookLink, id: string) => void
 }) {
@@ -49,6 +56,33 @@ export default function RepertoirePosition({
       }
       actions={actions}
     >
+      {openings.length > 0 && (
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+          <dt className="text-ink-3">Opening</dt>
+          <dd className="flex items-center gap-1.5 flex-wrap">
+            {openings.map((opening, index) => (
+              <Fragment key={opening.id}>
+                {index > 0 && <Icon name="right" size="w-3 h-3" className="text-ink-3" />}
+                <Link href={`/openings/${opening.id}`} className={LINK}>
+                  {opening.name}
+                </Link>
+              </Fragment>
+            ))}
+          </dd>
+          {studies.length > 0 && (
+            <>
+              <dt className="text-ink-3">{studies.length === 1 ? 'Study' : 'Studies'}</dt>
+              <dd className="flex flex-col items-start gap-1 min-w-0">
+                {studies.map(study => (
+                  <Link key={study.id} href={`/studies/${study.id}`} title={study.description} className={LINK}>
+                    {study.name}
+                  </Link>
+                ))}
+              </dd>
+            </>
+          )}
+        </dl>
+      )}
       <Field label="Comment">
         <textarea
           value={comment}
@@ -94,7 +128,7 @@ export default function RepertoirePosition({
           </div>
         </div>
       ) : (
-        <p className="text-sm text-ink-3">Save this move to link it to an opening, a study or a player.</p>
+        <p className="text-sm text-ink-3">Save this move to link it to a pattern or a player.</p>
       )}
     </Panel>
   )

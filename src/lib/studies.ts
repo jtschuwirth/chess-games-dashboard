@@ -247,6 +247,11 @@ export function toggleId(list: string[], id: string): string[] {
 
 /* -------------------------------------------------------------------- reading */
 
+/** Every saved opening a study is about: the one it was started from, and the ones its sections name. */
+export const studyOpeningIds = (study: Pick<StudyRecord, 'openingIds' | 'sections'>): string[] => [
+  ...new Set([...study.openingIds, ...study.sections.flatMap(section => section.openingIds ?? [])]),
+]
+
 /**
  * The studies that run into this one — the other end of `related`, derived.
  *

@@ -8,6 +8,7 @@ import PatternForm from '@/components/PatternForm'
 import PatternStudy from '@/components/PatternStudy'
 import AddToDrills from '@/components/AddToDrills'
 import InternaliseRow from '@/components/InternaliseRow'
+import RepertoireLinks from '@/components/RepertoireLinks'
 import PlayFromHere from '@/components/PlayFromHere'
 import TagPractice from '@/components/TagPractice'
 import Button from '@/components/Button'
@@ -282,6 +283,7 @@ function PatternBody({ userId, patternId }: { userId: string; patternId: string 
             </div>
           )}
         </Panel>
+        <RepertoireLinks userId={userId} link={{ field: 'patternIds', id: patternId }} />
         <TagPractice userId={userId} field="patternIds" id={patternId} />
       </PatternStudy>
 

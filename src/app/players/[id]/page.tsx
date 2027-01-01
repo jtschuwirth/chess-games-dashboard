@@ -159,7 +159,7 @@ function PlayerBody({ userId, playerId }: { userId: string; playerId: string }) 
           <p className="text-base whitespace-pre-wrap max-w-[76ch]">{player.notes}</p>
         </Panel>
       )}
-      <RepertoireLinks userId={userId} field="playerIds" id={playerId} />
+      <RepertoireLinks userId={userId} link={{ field: 'playerIds', id: playerId }} />
       {(saveError || gamesError || error) && <Notice tone="bad">{saveError ?? gamesError ?? error}</Notice>}
 
       <Tabs<Tab>

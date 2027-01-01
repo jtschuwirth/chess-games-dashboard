@@ -47,7 +47,7 @@ import {
   type OpeningNode,
 } from '@/lib/opening'
 import { emptyStudy, studyBody, studyHasContent } from '@/lib/study'
-import { STUDY_KIND_LABEL, newStudy } from '@/lib/studies'
+import { STUDY_KIND_LABEL, newStudy, studyOpeningIds } from '@/lib/studies'
 import { COLOR_LABEL, type GameRecord, type NewOpeningLine, type OpeningLine, type StudyRecord } from '@/types/chess'
 import Button from '@/components/Button'
 
@@ -119,7 +119,7 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
 
   /** The studies that name this line — the other end of a study's `openingIds`. */
   const studiesHere = useMemo(
-    () => studies.filter(study => study.openingIds.includes(openingId)),
+    () => studies.filter(study => studyOpeningIds(study).includes(openingId)),
     [studies, openingId],
   )
 
@@ -402,7 +402,7 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
             </div>
           </Panel>
 
-          <RepertoireLinks userId={userId} field="openingIds" id={openingId} opening={opening} />
+          <RepertoireLinks userId={userId} openings={[opening]} />
 
           {waysIn.length > 1 && (
             <Panel title="Other move orders" flush>

@@ -10,18 +10,17 @@ import { START_FEN, fromPgn, size, treeFromMoves, walk, type MoveNode, type Move
 import { MAX_OPENING_PLY, chessPositionKeys, formatMoves, positionKey, type GameKeys } from './opening'
 import type { Shape } from './shapes'
 import { pgnHeaders, splitPgnGames } from './upload'
-import type { Color, GameRecord } from '@/types/chess'
+import type { Color, GameRecord, OpeningLine } from '@/types/chess'
 
 /** What a position can point at, as a list of ids. */
-export type BookLink = 'openingIds' | 'studyIds' | 'playerIds'
+export type BookLink = 'patternIds' | 'playerIds'
 
 export interface BookPosition {
   /** What is prepared from here and the position each move leads to. The first is the main one. */
   moves: Record<string, string>
   comment?: string
   shapes?: Shape[]
-  openingIds?: string[]
-  studyIds?: string[]
+  patternIds?: string[]
   playerIds?: string[]
 }
 
@@ -231,12 +230,26 @@ export function savedLine(book: Book, sans: string[]): string[] {
   return sans.every((san, ply) => book[keys[ply]]?.moves[san]) ? sans : (lineTo(book, keys[sans.length]) ?? sans)
 }
 
-/** The lines to every position that points at something, or that stands in one of `keys`. */
-export function linesLinkedTo(book: Book, field: BookLink, id: string, keys: string[] = []): string[][] {
-  return Object.keys(book)
-    .filter(key => key !== START_KEY && (book[key][field]?.includes(id) || keys.includes(key)))
-    .map(key => lineTo(book, key))
+/** The lines to every position that passes, the start left out. */
+export function linesTo(book: Book, match: (key: string, position: BookPosition) => boolean): string[][] {
+  return Object.entries(book)
+    .filter(([key, position]) => key !== START_KEY && match(key, position))
+    .map(([key]) => lineTo(book, key))
     .filter(line => line !== null)
+}
+
+/** Whether a saved opening is one of this colour's. */
+export const isFor = (opening: Pick<OpeningLine, 'color'>, color: Color): boolean =>
+  opening.color === 'any' || opening.color === color
+
+/** The saved openings a line has been through, by the positions in it, in the order it reached them. */
+export function openingsMet(openings: OpeningLine[], color: Color, keys: string[]): OpeningLine[] {
+  return openings
+    .filter(opening => isFor(opening, color))
+    .map(opening => ({ opening, at: keys.findIndex(key => opening.keys.includes(key)) }))
+    .filter(({ at }) => at > 0)
+    .sort((a, b) => a.at - b.at)
+    .map(({ opening }) => opening)
 }
 
 /** Moves with nothing to choose between them, and the runs that branch off the end. */

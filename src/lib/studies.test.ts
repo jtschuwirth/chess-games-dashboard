@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyLine } from './pattern'
-import { FIXED_PANELS, fixedSections, newStudy, studyRecordBody, withFixedSection } from './studies'
+import { FIXED_PANELS, fixedSections, newStudy, studyOpeningIds, studyRecordBody, withFixedSection } from './studies'
 import type { NewStudyRecord } from '@/types/chess'
 
 const study: NewStudyRecord = {
@@ -46,4 +46,9 @@ describe('a study from before sections', () => {
     expect(next.body.ideas.find(idea => idea.id === 'c')?.section).toBe('plans')
     expect(next.sections).toEqual([])
   })
+})
+
+it('covers the openings its sections name as well as its own', () => {
+  const section = { id: 'x', templateId: 't', openingIds: ['o', 'panov'] }
+  expect(studyOpeningIds({ ...study, sections: [section] })).toEqual(['o', 'panov'])
 })

@@ -31,7 +31,7 @@ the patterns those studies are made of, and the model games showing them played.
    existed.
    The other half of the section is `/openings/repertoire`: **the exact moves you play**, one
    repertoire as White and one as Black. Import a PGN, pasted or as a file, or play moves on the board and save them,
-   comment and draw arrows on any move, link a position to openings, studies and players, and see what your
+   comment and draw arrows on any move, link a position to patterns and players, and see what your
    opponents played there that you have no answer to. Every game is read against it: how many
    book moves, and who left it and where, on the game, in the lists and on the dashboard.
 4. `/studies` — what you know, written up once and pointed at from everywhere else. A
@@ -502,6 +502,9 @@ app does; the old notes are kept until each one is upheld or removed.
     on the board**, the whole repertoire at the start, and every prepared move and line in the
     list carries its own. Book moves count from move 1 everywhere, so lines compare; the top
     also says how many came after the position.
+    **The openings a line goes through are found by position, and the studies by those
+    openings** (`openingsMet`), so neither is linked by hand. `openingIds` and `studyIds` left
+    on a stored position are inert.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red

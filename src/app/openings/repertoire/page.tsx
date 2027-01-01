@@ -21,7 +21,7 @@ import { Notice, Skeleton } from '@/components/ui/States'
 import Tag from '@/components/ui/Tag'
 import { writeFilters } from '@/lib/dashboard-filters'
 import { clearDraft, readDraft, writeDraft } from '@/lib/draft'
-import { editRepertoire, getOpenings, getPlayers, getRepertoire, getStudies } from '@/lib/firestore'
+import { editRepertoire, getOpenings, getPatterns, getPlayers, getRepertoire, getStudies } from '@/lib/firestore'
 import {
   START_FEN,
   drawAt,
@@ -47,6 +47,7 @@ import {
   mainFrom,
   removeMove,
   repertoireHref,
+  openingsMet,
   setNote,
   tallyBook,
   tallyLine,
@@ -58,6 +59,7 @@ import {
   type Repertoire,
 } from '@/lib/repertoire'
 import { computeStats } from '@/lib/stats'
+import { studyOpeningIds } from '@/lib/studies'
 import { useBookReadings } from '@/lib/use-repertoire'
 import { useSlice } from '@/lib/use-slice'
 import { withFrom } from '@/lib/nav'
@@ -66,6 +68,7 @@ import {
   type Color,
   type GameRecord,
   type OpeningLine,
+  type PatternRecord,
   type PlayerRecord,
   type StudyRecord,
 } from '@/types/chess'
@@ -95,6 +98,7 @@ function RepertoireBody({ userId }: { userId: string }) {
   )
   const [openings, setOpenings] = useState<OpeningLine[]>([])
   const [studies, setStudies] = useState<StudyRecord[]>([])
+  const [patterns, setPatterns] = useState<PatternRecord[]>([])
   const [players, setPlayers] = useState<PlayerRecord[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -116,6 +120,7 @@ function RepertoireBody({ userId }: { userId: string }) {
     // what is only linked to or counted costs itself when it cannot be read, and not the page
     getOpenings(userId, { onFresh: setOpenings }).then(setOpenings, () => {})
     getStudies(userId, { onFresh: setStudies }).then(setStudies, () => {})
+    getPatterns(userId, { onFresh: setPatterns }).then(setPatterns, () => {})
     getPlayers(userId, { onFresh: setPlayers }).then(setPlayers, () => {})
   }, [userId, load])
 
@@ -254,11 +259,10 @@ function RepertoireBody({ userId }: { userId: string }) {
 
   const items: LinkItems = useMemo(
     () => ({
-      openingIds: openings.map(one => ({ id: one.id, label: one.name, meta: formatMoves(one.moves) })),
-      studyIds: studies.map(one => ({ id: one.id, label: one.name, meta: one.description })),
+      patternIds: patterns.map(one => ({ id: one.id, label: one.name })),
       playerIds: players.map(one => ({ id: one.id, label: one.name })),
     }),
-    [openings, studies, players],
+    [patterns, players],
   )
 
   if (!repertoire) return error ? <LoadError message={error} onRetry={load} /> : <Skeleton rows={6} />
@@ -271,6 +275,12 @@ function RepertoireBody({ userId }: { userId: string }) {
   )
   const yoursSoFar = color === 'white' ? Math.ceil(within / 2) : Math.floor(within / 2)
   const further = Math.max(0, Math.round(10 * ((tally.average ?? 0) - yoursSoFar)) / 10)
+
+  const met = openingsMet(openings, color, keys.slice(0, ply + 1))
+  // the study of the deepest line first, since that is the one about this position
+  const covering = [
+    ...new Set(met.toReversed().flatMap(opening => studies.filter(study => studyOpeningIds(study).includes(opening.id)))),
+  ]
 
   const empty = Object.keys(book).length === 0
   const label = ply > 0 ? moveLabel(START_FEN, ply - 1, full[ply - 1], true) : 'The start'
@@ -519,6 +529,8 @@ function RepertoireBody({ userId }: { userId: string }) {
               position={book[here]}
               comment={notes[color][here]?.comment ?? book[here]?.comment ?? ''}
               onComment={comment => note({ comment })}
+              openings={met}
+              studies={covering}
               items={items}
               onLink={link}
             />

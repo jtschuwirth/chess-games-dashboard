@@ -56,6 +56,7 @@ import {
   STUDY_KIND_LABEL,
   fixedSections,
   studiesLeadingTo,
+  studyOpeningIds,
   studyRecordBody,
   studyRecordChanged,
   withFixedSection,
@@ -618,7 +619,12 @@ export default function StudyComposer({
         </div>
       )}
 
-      {!editing && <RepertoireLinks userId={userId} field="studyIds" id={studyId} />}
+      {!editing && (
+        <RepertoireLinks
+          userId={userId}
+          openings={openings.filter(opening => studyOpeningIds(study).includes(opening.id))}
+        />
+      )}
       {!editing && <TagPractice userId={userId} field="studyIds" id={studyId} />}
 
       <Modal open={adding} onClose={() => setAdding(false)} title="Add a section" width="34rem">

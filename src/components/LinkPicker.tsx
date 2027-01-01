@@ -72,7 +72,7 @@ export default function LinkPicker({
   }
 
   return (
-    <div className="flex flex-col gap-2 border border-line rounded-control p-3">
+    <div className="w-full min-w-0 flex flex-col gap-2 border border-line rounded-control p-3">
       <div className="flex items-center gap-2">
         <Search value={find} onChange={setFind} placeholder={placeholder} autoFocus />
         <Button kind="quiet" onClick={() => setOpen(false)}>

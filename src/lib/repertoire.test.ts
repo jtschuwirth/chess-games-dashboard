@@ -11,9 +11,10 @@ import {
   lineTo,
   lineTree,
   listedAt,
-  linesLinkedTo,
+  linesTo,
   mainFrom,
   packBook,
+  openingsMet,
   readGame,
   readPgn,
   removeMove,
@@ -29,7 +30,7 @@ import {
   type Book,
   type BookReading,
 } from './repertoire'
-import type { Color, GameRecord } from '@/types/chess'
+import type { Color, GameRecord, OpeningLine } from '@/types/chess'
 
 const book = (pgn: string): Book => readPgn(pgn).trees.reduce(addTree, {} as Book)
 const sans = (line: string) => line.split(' ')
@@ -220,10 +221,22 @@ describe('comments and links', () => {
   })
 
   it('are found from the other end, by what was linked or by position', () => {
-    const linked = toggleLink(book(CARO), key, 'studyIds', 's1')
-    expect(linesLinkedTo(linked, 'studyIds', 's1')).toEqual([sans('e4 c6 d4')])
-    expect(linesLinkedTo(linked, 'openingIds', 'o', [endOf('e4 c6')])).toEqual([sans('e4 c6')])
-    expect(toggleLink(linked, key, 'studyIds', 's1')).toEqual(book(CARO))
+    const linked = toggleLink(book(CARO), key, 'patternIds', 'p1')
+    expect(linesTo(linked, (_, at) => Boolean(at.patternIds?.includes('p1')))).toEqual([sans('e4 c6 d4')])
+    expect(linesTo(linked, at => at === endOf('e4 c6') || at === START_KEY)).toEqual([sans('e4 c6')])
+    expect(toggleLink(linked, key, 'patternIds', 'p1')).toEqual(book(CARO))
+  })
+
+  it('know which saved openings a line went through, by any order and for its own colour', () => {
+    const opening = (name: string, color: string, line: string) => ({ name, color, keys: [endOf(line)] }) as OpeningLine
+    const saved = [
+      opening('Advance', 'black', 'e4 c6 d4 d5 e5'),
+      opening('Caro', 'any', 'e4 c6 d4'),
+      opening('Mine', 'white', 'e4 c6'),
+      opening('Other', 'black', 'e4 e5'),
+    ]
+    const met = openingsMet(saved, 'black', keysAlong(sans('d4 c6 e4 d5 e5 Bf5')))
+    expect(met.map(one => one.name)).toEqual(['Caro', 'Advance'])
   })
 })
 
