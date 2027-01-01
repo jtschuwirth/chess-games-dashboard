@@ -245,7 +245,7 @@ function keyHash(key: string, seed: number): number {
 }
 
 /** A number in (0,1) for this card in this session, stable across every render of it. */
-function draw(key: string, seed: number): number {
+export function draw(key: string, seed: number): number {
   let state = keyHash(key, seed)
   state = Math.imul(state ^ (state >>> 15), state | 1) >>> 0
   state ^= state + Math.imul(state ^ (state >>> 7), state | 61)

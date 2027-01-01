@@ -16,12 +16,15 @@
  * A `fen` on the point upgrades the card rather than enabling it: with one, you are shown
  * the board and have to spot the change yourself; without one you are told the change in
  * words. The first is harder and better, and the second is what you get for free.
+ *
+ * **The pattern itself is asked among them**, unchanged, or a board would always mean
+ * that something had moved. It works, and it is dealt and scheduled like any other.
  */
 import type { Color, PatternDrillStat, PatternLine, PatternRecord } from '@/types/chess'
 import { ESSENTIALS_SECTIONS, drillsItsLines, lineHome, lineTree, pointId } from './pattern'
 import { fenAt, mainLine, mainLineFrom, nodeAt } from './movetree'
 import { sideToMove } from './board'
-import { matchesRecord, type RecordState } from './drill'
+import { draw, matchesRecord, type RecordState } from './drill'
 import { carriesTag } from './mistakes'
 
 /** Which way the card's question is answered. */
@@ -48,8 +51,6 @@ export interface BoundaryCard extends CardBase {
   kind: 'boundary'
   /** The board the change was made to, when the point carries one. */
   fen: string | null
-  /** The pattern's own position, for the reveal — what the change was made *to*. */
-  originalFen: string | null
   /** Shown as the question when there is no board, and as the change once answered. */
   text: string
   /**
@@ -58,12 +59,8 @@ export interface BoundaryCard extends CardBase {
    * only shows one where there was something worth saying.
    */
   why: string | null
-  /** What the reason answers, in the method's own words, for the line above it. */
-  asks: string
-  /** `fails` for a point under 3a, `works` for one under 3b. */
+  /** `fails` for a point under 3a, `works` for one under 3b and for the pattern itself. */
   answer: PatternAnswer
-  /** Which question it came from, for the reveal. */
-  section: string
 }
 
 /**
@@ -229,7 +226,6 @@ export function yoursAt(card: LineCard, index: number): boolean {
 /** Every card a pattern offers, whether or not it is due. */
 export function cardsOf(pattern: PatternRecord): PatternCard[] {
   const cards: PatternCard[] = []
-  const original = openingFen(pattern)
   const drills = pattern.drills ?? {}
 
   for (const section of ESSENTIALS_SECTIONS) {
@@ -249,16 +245,38 @@ export function cardsOf(pattern: PatternRecord): PatternCard[] {
         patternName: pattern.name,
         tags: pattern.tags,
         fen: point.fen ?? null,
-        originalFen: original,
         text: point.text,
         why: point.why?.trim() || null,
-        asks: section.asks ?? '',
         answer,
-        section: section.short,
         stat,
         due: stat?.due ?? 0,
       })
     }
+  }
+
+  /*
+    The pattern itself, where the changes have boards to hide it among: a pattern whose
+    changes are only written would show a board for this one alone. The first example and
+    no other, since a later one is often there to show where the idea gives out.
+  */
+  const original = cards.some(card => card.fen) ? openingFen(pattern) : null
+  if (original) {
+    const id = pointId(`itself|${original}`)
+    const stat = drills[id] ?? null
+    cards.push({
+      kind: 'boundary',
+      key: `${pattern.id}:${id}`,
+      patternId: pattern.id,
+      pointId: id,
+      patternName: pattern.name,
+      tags: pattern.tags,
+      fen: original,
+      text: 'This is the pattern itself, with nothing changed.',
+      why: pattern.examples[0].note?.trim() || null,
+      answer: 'works',
+      stat,
+      due: stat?.due ?? 0,
+    })
   }
 
   /*
@@ -280,37 +298,26 @@ export function cardsOf(pattern: PatternRecord): PatternCard[] {
 }
 
 /**
- * The order cards are put in front of you, soonest due first.
+ * The order cards are put in front of you: shuffled, then one write-up at a time, round
+ * the houses, since two cards about one idea in a row tell you about each other.
  *
- * A card never answered is due at 0, so new material leads — the same instinct the game
- * drill follows, for the same reason: a boundary you have never been asked about is the
- * one most likely to be the gap.
- *
- * **Then one write-up at a time, round the houses.** Every unanswered card is due at 0,
- * so the due order alone left them tied and the tie-break was the key — which begins
- * with the pattern id, so all nine of one write-up's boundaries arrived in a block.
- * Taking a write-up apart therefore *punished* you with a run of nine cards about one
- * idea, which is both the dullest way to meet them and the worst: the second card tells
- * you what the first was about. Interleaving by rank inside each pattern deals them
- * round instead, so every pattern's first boundary comes before any pattern's second.
- *
- * It only ever reorders cards that fall due **together**. A card genuinely due earlier
- * still leads, because the schedule is the point of the ladder.
+ * Shuffled and not soonest due first, because cards never asked would all lead, and the
+ * patterns themselves arriving in one run answers every one of them.
  *
  * Nothing re-sorts mid-session. The queue is taken once and answered in that order, or
  * the next card would move while you were looking at it.
  */
-export function dealOrder(cards: PatternCard[]): PatternCard[] {
+export function dealOrder(cards: PatternCard[], seed: number): PatternCard[] {
   const seen = new Map<string, number>()
 
   return [...cards]
-    .sort((a, b) => a.due - b.due || a.key.localeCompare(b.key))
+    .sort((a, b) => draw(a.key, seed) - draw(b.key, seed))
     .map(card => {
       const rank = seen.get(card.patternId) ?? 0
       seen.set(card.patternId, rank + 1)
       return { card, rank }
     })
-    .sort((a, b) => a.card.due - b.card.due || a.rank - b.rank || a.card.key.localeCompare(b.card.key))
+    .sort((a, b) => a.rank - b.rank)
     .map(entry => entry.card)
 }
 
@@ -320,7 +327,7 @@ export function drillCards(patterns: PatternRecord[]): PatternCard[] {
 }
 
 export function dueCards(patterns: PatternRecord[], now: number): PatternCard[] {
-  return dealOrder(drillCards(patterns).filter(card => card.due <= now))
+  return drillCards(patterns).filter(card => card.due <= now)
 }
 
 /** Which cards to drill. The tags and the record are each any of the ones picked. */

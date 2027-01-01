@@ -391,7 +391,11 @@ app does; the old notes are kept until each one is upheld or removed.
     groups, and a drag must not move a tag to another group. `getStudyTags` and
     `getPatternTags` return it, so pills follow it too; a tag added since goes last.
     Replaces the one column of rows in *The overview is a finder, not a wall of cards*.
-20. **The boundary drill is Internalise**, in Practice (`lib/internalise.ts`):
+20. **Internalise asks about the pattern itself as well as its changes**, where the changes have
+    boards to hide it among, so the answers are *It works* and *It does not work*. It is the
+    first example only, since a later one may show where the idea gives out. The questions are
+    shuffled, then dealt round the patterns: soonest due first put everything new in one run.
+    **The boundary drill is Internalise**, in Practice (`lib/internalise.ts`):
     where the notes below say *pattern drill* or `/patterns/drill`, they mean it. It picks its
     questions first, as Practice does: tags (any of), your record, and due now or all, kept in
     the address. A right answer before a card is due leaves its date alone. `drillOff` leaves a

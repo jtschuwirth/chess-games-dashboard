@@ -10,7 +10,7 @@ import type { Training } from '@/lib/training'
 const PARTS: { value: Exclude<Training, 'stats'>; label: string; what: string }[] = [
   { value: 'games', label: 'My mistakes', what: 'Moves from your games you wrote up, starred, or the engine marked' },
   { value: 'play', label: 'Drills', what: 'Positions you picked, played out against the engine' },
-  { value: 'internalise', label: 'Internalise patterns', what: 'Does it still work with one thing changed, and why?' },
+  { value: 'internalise', label: 'Internalise patterns', what: 'Does the pattern work in the position shown, and why?' },
   { value: 'exercises', label: 'Exercises', what: 'Positions you solved on your sheets' },
 ]
 

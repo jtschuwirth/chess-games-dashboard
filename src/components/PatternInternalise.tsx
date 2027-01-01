@@ -52,12 +52,13 @@ const readAsked = (params: URLSearchParams): PatternDrillFilter => ({
 })
 
 /**
- * Internalise: does the pattern still work here?
+ * Internalise: does the pattern work here?
  *
  * The one question about a pattern whose answer you cannot get from having memorised its
  * diagram. Each card is a point you wrote under 3a or 3b, and the section it sits in is
  * the answer — so this is marked rather than self-graded, and it works on every write-up
- * already taken apart without a single new field being filled in.
+ * already taken apart without a single new field being filled in. The pattern itself is
+ * asked too, so a board is not always a changed one.
  *
  * A point carrying a position is shown as a **board** and you have to find the change
  * yourself; one without is shown as the sentence you wrote. The first is the real
@@ -119,7 +120,7 @@ export default function PatternInternalise({ userId, address, crumb, head }: Tra
         if (only || address.has('start')) {
           const all = only ? found.flatMap(cardsOf) : drillCards(found)
           const asked = all.filter(card => matchesPatternDrill(card, readAsked(address), now))
-          if (only || asked.length > 0) setQueue(current => current ?? dealOrder(asked))
+          if (only || asked.length > 0) setQueue(current => current ?? dealOrder(asked, now))
         }
         setOpenings(loadedOpenings)
         tagsRead.first(loadedTags)
@@ -241,7 +242,7 @@ export default function PatternInternalise({ userId, address, crumb, head }: Tra
   }
 
   function startDrill() {
-    setQueue(dealOrder(matching))
+    setQueue(dealOrder(matching, Date.now()))
     setIndex(0)
     setSaid(null)
     setAnswered({})
@@ -393,7 +394,7 @@ export default function PatternInternalise({ userId, address, crumb, head }: Tra
           {over => (over ? controls() : skipButton())}
         </PatternLineCard>
       ) : (
-        /* the pattern is named and the change is not: finding what moved is the exercise */
+        /* the pattern is named, and whether anything moved is not: finding out is the exercise */
         <div className={card.fen ? 'grid nav:grid-cols-2 gap-6 items-start' : 'max-w-[640px]'}>
           {card.fen && (
             <div className="min-w-0 flex flex-col gap-2">
@@ -417,29 +418,30 @@ export default function PatternInternalise({ userId, address, crumb, head }: Tra
           <Panel title={card.patternName} meta={card.fen ? playLabel(sideToMove(fenAt(tree, path))) : undefined}>
             {card.fen ? (
               <p className="text-base text-ink-2">
-                Something has changed. Does the pattern still work here, and why?
+                Does this pattern work here, and why? It may be the pattern itself, or a version with something
+                changed.
               </p>
             ) : (
               <>
                 <p className="text-md text-ink">{card.text}</p>
-                <p className="text-base text-ink-2">With this change, does the pattern still work, and why?</p>
+                <p className="text-base text-ink-2">With this change, does the pattern work, and why?</p>
               </>
             )}
 
             {said === null ? (
               <div className="flex items-center gap-2 flex-wrap">
                 <Button kind="default" onClick={() => answer('works')}>
-                  It still works
+                  It works
                 </Button>
                 <Button kind="default" onClick={() => answer('fails')}>
-                  It stops working
+                  It does not work
                 </Button>
                 {skipButton()}
               </div>
             ) : (
               <>
                 <Notice tone={right ? 'good' : 'bad'}>
-                  {right ? 'Right.' : 'No.'} It {card.answer === 'works' ? 'still works' : 'stops working'}.
+                  {right ? 'Right.' : 'No.'} It {card.answer === 'works' ? 'works' : 'does not work'}.
                 </Notice>
                 {/* only where the board asked: without one the sentence was the question */}
                 {card.fen && <p className="text-base text-ink">{card.text}</p>}
