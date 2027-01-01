@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Button from '@/components/Button'
 import Modal from '@/components/Modal'
+import Menu from '@/components/ui/Menu'
 
 /** A delete, asked about in a dialog that says what goes with it. */
 export default function ConfirmDelete({
@@ -14,6 +15,7 @@ export default function ConfirmDelete({
   disabled = false,
   title,
   className = '',
+  menu,
 }: {
   onConfirm: () => void
   /** Left out where a bin says it: `null` draws the icon alone. */
@@ -26,21 +28,35 @@ export default function ConfirmDelete({
   disabled?: boolean
   title?: string
   className?: string
+  /** The name of a menu to keep the button in, where it would sit beside ones pressed all the time. */
+  menu?: string
 }) {
   const [asking, setAsking] = useState(false)
+  const button = (close?: () => void) => (
+    <Button
+      kind={label === null ? 'quiet' : 'danger'}
+      icon={label === null ? 'trash' : undefined}
+      disabled={disabled}
+      title={title}
+      aria-label={label === null ? (title ?? 'Delete') : undefined}
+      onClick={() => {
+        close?.()
+        setAsking(true)
+      }}
+      className={className}
+    >
+      {label}
+    </Button>
+  )
   return (
     <>
-      <Button
-        kind={label === null ? 'quiet' : 'danger'}
-        icon={label === null ? 'trash' : undefined}
-        disabled={disabled}
-        title={title}
-        aria-label={label === null ? (title ?? 'Delete') : undefined}
-        onClick={() => setAsking(true)}
-        className={className}
-      >
-        {label}
-      </Button>
+      {menu ? (
+        <Menu label={menu} icon="more" width="15rem">
+          {button}
+        </Menu>
+      ) : (
+        button()
+      )}
       <Modal open={asking} onClose={() => setAsking(false)}>
         <div className="p-5 flex flex-col gap-3">
           <h2 className="text-md font-semibold text-ink">{ask}</h2>

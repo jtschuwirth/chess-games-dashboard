@@ -38,6 +38,7 @@ import { gamesAt } from '@/lib/players'
 import {
   addLine,
   addTree,
+  bookFrom,
   countMoves,
   exitShare,
   keysAlong,
@@ -48,6 +49,7 @@ import {
   repertoireHref,
   setNote,
   tallyBook,
+  tallyLine,
   toggleLink,
   unsavedIn,
   type Book,
@@ -98,7 +100,7 @@ function RepertoireBody({ userId }: { userId: string }) {
   const [busy, setBusy] = useState(false)
   const [pasting, setPasting] = useState(false)
   const [allGames, setAllGames] = useState(false)
-  const board = useRef<HTMLDivElement>(null)
+  const top = useRef<HTMLDivElement>(null)
 
   const load = useCallback(() => {
     getRepertoire(userId, { onFresh: setRepertoire }).then(
@@ -145,7 +147,6 @@ function RepertoireBody({ userId }: { userId: string }) {
   const { games, scoped, filters, search, positionKeys, changes, routeOf } = slice
   const mine = useMemo(() => scoped.filter(game => game.color === color), [scoped, color])
   const readings = useBookReadings(repertoire, mine, positionKeys)
-  const tally = useMemo(() => tallyBook(readings.values()), [readings])
   const reached = useMemo(() => {
     const out = new Map<string, GameRecord[]>()
     for (const game of mine) {
@@ -262,6 +263,15 @@ function RepertoireBody({ userId }: { userId: string }) {
 
   if (!repertoire) return error ? <LoadError message={error} onRetry={load} /> : <Skeleton rows={6} />
 
+  /** The figures are for the line on the board, as far as it is saved. */
+  const within = keys.slice(0, ply + 1).findLastIndex(key => book[key])
+  const inside = within > 0
+  const tally = tallyBook(
+    inside ? (reached.get(keys[within]) ?? []).map(game => readings.get(game.id)) : readings.values(),
+  )
+  const yoursSoFar = color === 'white' ? Math.ceil(within / 2) : Math.floor(within / 2)
+  const further = Math.max(0, Math.round(10 * ((tally.average ?? 0) - yoursSoFar)) / 10)
+
   const empty = Object.keys(book).length === 0
   const label = ply > 0 ? moveLabel(START_FEN, ply - 1, full[ply - 1], true) : 'The start'
   const yours = (ply % 2 === 0) === (color === 'white')
@@ -310,16 +320,32 @@ function RepertoireBody({ userId }: { userId: string }) {
           Nothing prepared as {COLOR_LABEL[color]} yet. Play your moves on the board and save them, or import a PGN.
         </Notice>
       ) : (
-        <StatRow>
-          <Stat value={countMoves(book)} label="Moves prepared" />
-          <Stat value={`${tally.games} of ${mine.length}`} label="Games that entered it" />
-          <Stat value={tally.average ?? 'None'} label="Book moves a game" />
-          <Stat value={`${exitShare(tally, 'you')}%`} label="You left it first" title={`${tally.exits.you} of ${tally.games} games`} />
-        </StatRow>
+        <section ref={top} className="flex flex-col gap-2 scroll-mt-4">
+          <h2 className="text-base font-semibold text-ink">
+            {inside ? `From ${moveLabel(START_FEN, within - 1, full[within - 1], true)}` : 'Whole repertoire'}
+          </h2>
+          <StatRow>
+            <Stat value={tally.games} label={inside ? 'Games that got here' : 'Games'} />
+            <Stat
+              value={tally.average ?? 'None'}
+              label={inside && tally.games > 0 ? `Book moves a game, ${further} after this` : 'Book moves a game'}
+              title="Your own moves, counted from move 1"
+            />
+            {(['you', 'them'] as const).map(exit => (
+              <Stat
+                key={exit}
+                value={tally.games === 0 ? 'None' : `${exitShare(tally, exit)}%`}
+                label={exit === 'you' ? 'You left it first' : 'You had no answer'}
+                title={`${tally.exits[exit]} of ${tally.games} games`}
+              />
+            ))}
+            <Stat value={countMoves(bookFrom(book, keys[within]))} label={inside ? 'Moves prepared after this' : 'Moves prepared'} />
+          </StatRow>
+        </section>
       )}
 
       <div className="grid nav:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] gap-4 items-start">
-        <div ref={board} className="min-w-0 scroll-mt-4">
+        <div className="min-w-0">
           <Panel>
             <MoveTreeBoard
               tree={tree}
@@ -375,41 +401,19 @@ function RepertoireBody({ userId }: { userId: string }) {
                       )}
                     </Notice>
                   )}
-                  {(lost || ply > 0) && (
+                  {(lost || (ply > 0 && !isSaved(ply - 1))) && (
                     <div className="flex items-center gap-1 flex-wrap">
-                      {ply > 0 &&
-                        (isSaved(ply - 1) ? (
-                          <ConfirmDelete
-                            label="Remove from repertoire"
-                            ask={`Remove ${label} from your ${COLOR_LABEL[color]} repertoire?`}
-                            warning={`${
-                            goes === 1
-                              ? 'The move goes, with its comment and links.'
-                              : `${goes} moves go, this one and what only it leads to, with their comments and links.`
-                          } Positions you also reach another way stay.`}
-                          confirm="Remove"
-                            disabled={busy}
-                            onConfirm={() =>
-                              attempt(
-                                current => removeMove(current, keys[ply - 1], full[ply - 1]),
-                                () => {
-                                  setTried([])
-                                  go(full.slice(0, ply - 1))
-                                },
-                              )
-                            }
-                          />
-                        ) : (
-                          <Button
-                            kind="quiet"
-                            onClick={() => {
-                              setTried([])
-                              go(full.slice(0, ply - 1))
-                            }}
-                          >
-                            Take {label} off the board
-                          </Button>
-                        ))}
+                      {ply > 0 && !isSaved(ply - 1) && (
+                        <Button
+                          kind="quiet"
+                          onClick={() => {
+                            setTried([])
+                            go(full.slice(0, ply - 1))
+                          }}
+                        >
+                          Take {label} off the board
+                        </Button>
+                      )}
                       {lost && (
                         <Button kind="quiet" onClick={() => go(tried)}>
                           Back to the line you were trying
@@ -451,7 +455,10 @@ function RepertoireBody({ userId }: { userId: string }) {
                       </span>
                       <span className="flex-1 min-w-0 flex gap-1.5 flex-wrap">
                         {on ? (
-                          <Tag tone="you">Prepared</Tag>
+                          <>
+                            <Tag tone="you">Prepared</Tag>
+                            <span className="text-ink-3">{tallyLine(tallyBook(move.games.map(game => readings.get(game.id))))}</span>
+                          </>
                         ) : book[to] ? (
                           <Tag title="Another move order of yours reaches the same position">Prepared by another order</Tag>
                         ) : yours || prepared.length === 0 ? (
@@ -482,6 +489,32 @@ function RepertoireBody({ userId }: { userId: string }) {
             <RepertoirePosition
               key={here}
               title={ply > 0 ? `On ${label}` : 'On the start'}
+              actions={
+                ply > 0 &&
+                isSaved(ply - 1) && (
+                  <ConfirmDelete
+                    menu={`More for ${label}`}
+                    label="Remove from repertoire"
+                    ask={`Remove ${label} from your ${COLOR_LABEL[color]} repertoire?`}
+                    warning={`${
+                      goes === 1
+                        ? 'The move goes, with its comment and links.'
+                        : `${goes} moves go, this one and what only it leads to, with their comments and links.`
+                    } Positions you also reach another way stay.`}
+                    confirm="Remove"
+                    disabled={busy}
+                    onConfirm={() =>
+                      attempt(
+                        current => removeMove(current, keys[ply - 1], full[ply - 1]),
+                        () => {
+                          setTried([])
+                          go(full.slice(0, ply - 1))
+                        },
+                      )
+                    }
+                  />
+                )
+              }
               position={book[here]}
               comment={notes[color][here]?.comment ?? book[here]?.comment ?? ''}
               onComment={comment => note({ comment })}
@@ -503,8 +536,8 @@ function RepertoireBody({ userId }: { userId: string }) {
           at={full.slice(0, ply)}
           onOpen={sans => {
             go(sans)
-            // the list is below the board, so what it changed may be off the screen
-            board.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            // the list is below the board and its figures, so what it changed may be off the screen
+            top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
           }}
         />
       )}

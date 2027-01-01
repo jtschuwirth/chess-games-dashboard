@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/ui/States'
 import Tabs from '@/components/ui/Tabs'
 import { formatMoves } from '@/lib/opening'
 import {
+  exitShare,
   exitsBy,
   listedAt,
   runsOf,
@@ -79,8 +80,13 @@ export default function RepertoireLines({
       </div>
       {part === 'lines' ? (
         <div className="py-2">
+          <div aria-hidden="true" className="flex justify-end gap-3 px-5 py-1 text-sm text-ink-3 max-nav:hidden">
+            <span className="w-24 text-right">Book moves</span>
+            <span className="w-16 text-right">You left</span>
+            <span className="w-40 text-right">Games</span>
+          </div>
           {runs.map(run => (
-            <RunRow key={run.line.join()} run={run} depth={0} names={names} reached={reached} at={listed} onOpen={onOpen} />
+            <RunRow key={run.line.join()} run={run} depth={0} names={names} reached={reached} readings={readings} at={listed} onOpen={onOpen} />
           ))}
         </div>
       ) : groups.length === 0 ? (
@@ -103,10 +109,21 @@ export default function RepertoireLines({
   )
 }
 
-function GamesCell({ games }: { games: GameRecord[] }) {
+function GamesCell({ games, readings }: { games: GameRecord[]; readings?: Map<string, BookReading> }) {
   const stats = computeStats(games)
+  const tally = readings && tallyBook(games.map(game => readings.get(game.id)))
   return (
     <span className="flex items-center gap-3 shrink-0 text-sm">
+      {tally && tally.games > 0 && (
+        <>
+          <span className="w-24 text-right text-ink max-nav:hidden" title="Your own book moves a game, from move 1">
+            {tally.average}
+          </span>
+          <span className="w-16 text-right max-nav:hidden" title={`${tally.exits.you} of ${tally.games} games`}>
+            {exitShare(tally, 'you')}%
+          </span>
+        </>
+      )}
       {stats.total > 0 && (
         <span className="w-20 max-nav:hidden">
           <ResultBar wins={stats.wins} draws={stats.draws} losses={stats.losses} />
@@ -114,6 +131,11 @@ function GamesCell({ games }: { games: GameRecord[] }) {
       )}
       <span className={`nav:w-[68px] text-right whitespace-nowrap ${stats.total === 0 ? 'text-ink-3' : ''}`}>
         {stats.total === 0 ? 'No games' : `${stats.total} game${stats.total === 1 ? '' : 's'}`}
+        {tally && tally.games > 0 && (
+          <span className="block text-ink-3 nav:hidden">
+            {tally.average} moves, left {exitShare(tally, 'you')}%
+          </span>
+        )}
       </span>
     </span>
   )
@@ -125,6 +147,7 @@ function RunRow({
   depth,
   names,
   reached,
+  readings,
   at,
   onOpen,
 }: {
@@ -132,6 +155,7 @@ function RunRow({
   depth: number
   names: Map<string, string>
   reached: Map<string, GameRecord[]>
+  readings: Map<string, BookReading>
   at: string[]
   onOpen: (line: string[]) => void
 }) {
@@ -177,7 +201,7 @@ function RunRow({
         {!open && run.under.length > 0 && (
           <span className="text-sm text-ink-3 whitespace-nowrap mr-3 max-nav:hidden">{run.size} moves</span>
         )}
-        <GamesCell games={reached.get(run.keys[0]) ?? []} />
+        <GamesCell games={reached.get(run.keys[0]) ?? []} readings={readings} />
       </div>
       {open &&
         run.under.map(below => (
@@ -187,6 +211,7 @@ function RunRow({
             depth={depth + 1}
             names={names}
             reached={reached}
+            readings={readings}
             at={at}
             onOpen={onOpen}
           />

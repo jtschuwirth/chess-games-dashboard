@@ -498,7 +498,10 @@ app does; the old notes are kept until each one is upheld or removed.
     thought of the move on a line of its own, and only where the game is analysed.
     On By opening it is a third view of the same table, beside Count and Percent.
     Every game number on the page follows the dashboard's own filter (`useSlice`), without its
-    colour, which is the repertoire's (`colorPicked`).
+    colour, which is the repertoire's (`colorPicked`). **The figures at the top are for the line
+    on the board**, the whole repertoire at the start, and every prepared move and line in the
+    list carries its own. Book moves count from move 1 everywhere, so lines compare; the top
+    also says how many came after the position.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red

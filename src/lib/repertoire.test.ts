@@ -4,6 +4,7 @@ import {
   START_KEY,
   addLine,
   addTree,
+  bookFrom,
   countMoves,
   exitsBy,
   keysAlong,
@@ -21,6 +22,7 @@ import {
   savedLine,
   setNote,
   tallyBook,
+  tallyLine,
   toggleLink,
   unpackBook,
   unsavedIn,
@@ -166,6 +168,9 @@ describe('a game against the book', () => {
       const reading = readGame(caro, game, gamePositionKeys(game.moves))
       if (reading) readings.set(game.id, reading)
     }
+    expect(tallyLine(tallyBook(readings.values()))).toBe('0.7 book moves, you left 67%')
+    expect(tallyLine(tallyBook([]))).toBe('')
+    expect(countMoves(bookFrom(caro, endOf('e4 c6 d4 d5 e5')))).toBe(3)
     expect(tallyBook(games.map(game => readings.get(game.id)))).toEqual({
       games: 3,
       average: 0.7,

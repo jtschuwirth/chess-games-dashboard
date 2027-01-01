@@ -87,16 +87,22 @@ export function removeMove(book: Book, from: string, san: string): Book {
   delete moves[san]
   const cut: Book = { ...book, [from]: { ...book[from], moves } }
 
-  const out: Book = {}
-  const queue = [START_KEY]
-  while (queue.length > 0) {
-    const key = queue.pop()!
-    if (out[key] || !cut[key]) continue
-    out[key] = cut[key]
-    queue.push(...Object.values(cut[key].moves))
-  }
+  const out = bookFrom(cut, START_KEY)
   // a start with nothing after it is an empty repertoire
   return Object.keys(out).length > 1 ? out : {}
+}
+
+/** The part of a book that can be reached from a position, the position included. */
+export function bookFrom(book: Book, from: string): Book {
+  const out: Book = {}
+  const queue = [from]
+  while (queue.length > 0) {
+    const key = queue.pop()!
+    if (out[key] || !book[key]) continue
+    out[key] = book[key]
+    queue.push(...Object.values(book[key].moves))
+  }
+  return out
 }
 
 /** How many moves a book holds. */
@@ -371,6 +377,10 @@ export function tallyBook(readings: Iterable<BookReading | undefined>): BookTall
   }
   return { games, average: games === 0 ? null : Math.round((10 * moves) / games) / 10, exits }
 }
+
+/** A tally in a few words, for a move beside others: `6.2 book moves, you left 30%`. */
+export const tallyLine = (tally: BookTally): string =>
+  tally.average === null ? '' : `${tally.average} book moves, you left ${exitShare(tally, 'you')}%`
 
 /** A share of the games that entered, as a whole percentage. */
 export const exitShare = (tally: BookTally, exit: BookExit): number =>

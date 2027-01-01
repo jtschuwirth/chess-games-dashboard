@@ -20,6 +20,7 @@ const LINKS: { field: BookLink; href: string; add: string; find: string; empty: 
 /** What is written on the position on the board, and what it points at. */
 export default function RepertoirePosition({
   title,
+  actions,
   position,
   comment,
   onComment,
@@ -27,6 +28,7 @@ export default function RepertoirePosition({
   onLink,
 }: {
   title: string
+  actions?: React.ReactNode
   /** Absent while it is only being tried: there is nothing saved to link from. */
   position: BookPosition | undefined
   comment: string
@@ -45,6 +47,7 @@ export default function RepertoirePosition({
           </Info>
         </>
       }
+      actions={actions}
     >
       <Field label="Comment">
         <textarea
