@@ -48,6 +48,7 @@ writeFileSync(
     games: rows,
     openings: openings.docs.map(doc => ({ ...doc.data(), id: doc.id })),
     plans: plans.docs.map(doc => ({ ...doc.data(), id: doc.id })),
+    repertoires: (await user.collection('repertoires').get()).docs.map(doc => ({ ...doc.data(), id: doc.id })),
     ratingHistory: (await user.collection('ratingHistory').get()).docs.map(doc => ({ ...doc.data(), id: doc.id })),
   }),
 )
