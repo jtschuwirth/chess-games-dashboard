@@ -384,9 +384,12 @@ app does; the old notes are kept until each one is upheld or removed.
 17. **The drill's board and what is said about it sit side by side** from 900px. Replaces
     *The card is one column, and the board is on top of it*.
 18. **A list opens beside the board on Openings**: a press selects, a second one opens.
-19. **The patterns list is sections with the filters down the side** (`rail` on `Library`).
-    Each pattern is listed once, under the first of its tags in the vocabulary's order
-    (`sectionsByTag`), so arranging the tags arranges the list. Filter counts are drawn.
+19. **The patterns and studies lists are sections with the filters down the side** (`TagRail.tsx`,
+    in the `rail` of `Library`). Each thing is listed once, under the first of its tags
+    (`sectionsByTag`), and **dragging the tags in the rail arranges the list**. That order is
+    `tagOrder` on the user document, by kind, and not the vocabulary's: it cuts across the
+    groups, and a drag must not move a tag to another group. `getStudyTags` and
+    `getPatternTags` return it, so pills follow it too; a tag added since goes last.
     Replaces the one column of rows in *The overview is a finder, not a wall of cards*.
 20. **The boundary drill is Internalise**, in Practice (`lib/internalise.ts`):
     where the notes below say *pattern drill* or `/patterns/drill`, they mean it. It picks its

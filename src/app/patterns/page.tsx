@@ -6,6 +6,7 @@ import PageShell, { errorText } from '@/components/PageShell'
 import { cardsOf } from '@/lib/internalise'
 import PatternForm from '@/components/PatternForm'
 import InternaliseRow from '@/components/InternaliseRow'
+import { Rail, RailGroup, RailItem, TagRail, TagSections } from '@/components/TagRail'
 import TagPills from '@/components/TagPills'
 import Menu from '@/components/ui/Menu'
 import Library, { ListRow } from '@/components/ui/Library'
@@ -17,6 +18,7 @@ import {
   getPatternTags,
   getPatterns,
   savePattern,
+  saveTagOrder,
   setPatternDrillOff,
 } from '@/lib/firestore'
 import {
@@ -30,10 +32,8 @@ import {
 } from '@/lib/pattern'
 import type { Description } from '@/lib/pattern'
 import {
-  STUDY_TAG_SWATCH,
   offeredStudyTags,
   readTags,
-  sectionsByTag,
   studyTagName,
   type StudyTag,
 } from '@/lib/study-tags'
@@ -162,48 +162,6 @@ function writtenLine({ pattern, written, points, times }: Row): string {
     .join(', ')
 }
 
-/** One filter down the side of the list, and a chip on a phone. */
-function RailItem({
-  on,
-  count,
-  dot,
-  onClick,
-  children,
-}: {
-  on: boolean
-  count: number
-  dot?: string
-  onClick: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      disabled={count === 0 && !on}
-      onClick={onClick}
-      className={`flex items-center gap-2 min-h-[30px] max-nav:min-h-[38px] px-2.5 py-1 rounded-control border text-sm text-left transition-colors disabled:opacity-45 ${
-        on
-          ? 'bg-fill-you border-you text-you'
-          : 'border-transparent max-nav:border-line-strong text-ink-2 enabled:hover:text-ink enabled:hover:bg-raised'
-      }`}
-    >
-      {dot && <span aria-hidden="true" className={`w-[7px] h-[7px] shrink-0 rounded-full ${dot}`} />}
-      <span className="min-w-0 flex-1">{children}</span>
-      <span className={`text-xs ${on ? '' : 'text-ink-3'}`}>{count}</span>
-    </button>
-  )
-}
-
-function RailGroup({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-col gap-1.5">
-      <span className="text-sm font-medium text-ink nav:px-2.5">{label}</span>
-      <div className="flex nav:flex-col max-nav:flex-wrap gap-0.5 max-nav:gap-2">{children}</div>
-    </div>
-  )
-}
-
 function PatternsBody({ userId }: { userId: string }) {
   const searchParams = useSearchParams()
   const [patterns, setPatterns] = useState<PatternRecord[] | null>(null)
@@ -212,8 +170,6 @@ function PatternsBody({ userId }: { userId: string }) {
   const [vocabulary, setVocabulary] = useState<StudyTag[]>([])
   const [adding, setAdding] = useState(false)
   const [find, setFind] = useState<Find>(() => readFind(searchParams))
-  /** Whether the filters are unfolded, which only a phone asks. */
-  const [filtering, setFiltering] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
@@ -286,6 +242,18 @@ function PatternsBody({ userId }: { userId: string }) {
     }
   }
 
+  /** Shows the new order at once, and takes it back if it could not be kept. */
+  async function arrange(next: StudyTag[]) {
+    setVocabulary(next)
+    try {
+      await saveTagOrder(userId, 'patterns', next)
+      setError(null)
+    } catch (caught) {
+      setVocabulary(vocabulary)
+      setError(errorText(caught, 'Could not save that order.'))
+    }
+  }
+
   const rows = useMemo<Row[]>(
     () =>
       (patterns ?? [])
@@ -303,11 +271,6 @@ function PatternsBody({ userId }: { userId: string }) {
   const shown = useMemo(
     () => rows.filter(row => matches(row, find, vocabulary)),
     [rows, find, vocabulary],
-  )
-
-  const sections = useMemo(
-    () => sectionsByTag(shown, row => row.pattern.tags, vocabulary),
-    [shown, vocabulary],
   )
 
   /*
@@ -350,13 +313,6 @@ function PatternsBody({ userId }: { userId: string }) {
     }
   }, [rows, find, tags, vocabulary])
 
-  // how much Internalise has waiting, which is what the link says
-  // read once at mount: calling the clock in a render is what the purity rule forbids,
-  // and a due count that changed mid-render would be a different answer each time
-  const swatch = (tag: string) => {
-    const color = vocabulary.find(entry => entry.id === tag)?.color
-    return color && color !== 'zinc' ? STUDY_TAG_SWATCH[color] : undefined
-  }
   const picked = find.tags.length + (find.written ? 1 : 0) + (find.internalise ? 1 : 0)
 
   if (adding) {
@@ -398,68 +354,45 @@ function PatternsBody({ userId }: { userId: string }) {
         placeholder: 'Name, tag or condition',
       }}
       rail={
-        <div className="nav:sticky nav:top-6 flex flex-col gap-4 min-w-0">
-          <Button
-            kind="default"
-            icon="sliders"
-            className="nav:hidden self-start"
-            aria-expanded={filtering}
-            onClick={() => setFiltering(now => !now)}
-          >
-            {picked > 0 ? `Filters, ${picked} on` : 'Filters'}
-          </Button>
-          <div className={`flex flex-col gap-5 ${filtering ? '' : 'max-nav:hidden'}`}>
-            {tags.length > 0 && (
-              <RailGroup label="Tags">
-                {tags.map(tag => (
-                  <RailItem
-                    key={tag}
-                    on={find.tags.includes(tag)}
-                    count={counts.tag.get(tag) ?? 0}
-                    dot={swatch(tag)}
-                    onClick={() =>
-                      setFind(c => ({
-                        ...c,
-                        tags: c.tags.includes(tag) ? c.tags.filter(entry => entry !== tag) : [...c.tags, tag],
-                      }))
-                    }
-                  >
-                    {studyTagName(tag, vocabulary)}
-                  </RailItem>
-                ))}
-              </RailGroup>
-            )}
-            <RailGroup label="Written up">
-              {DESCRIPTIONS.map(written => (
-                <RailItem
-                  key={written}
-                  on={find.written === written}
-                  count={counts.written.get(written) ?? 0}
-                  onClick={() => setFind(c => ({ ...c, written: c.written === written ? null : written }))}
-                >
-                  {WRITTEN[written]}
-                </RailItem>
-              ))}
-            </RailGroup>
-            <RailGroup label="Internalise">
-              {(['in', 'out'] as const).map(state => (
-                <RailItem
-                  key={state}
-                  on={find.internalise === state}
-                  count={counts.internalise[state]}
-                  onClick={() => setFind(c => ({ ...c, internalise: c.internalise === state ? null : state }))}
-                >
-                  {ASK[state]}
-                </RailItem>
-              ))}
-            </RailGroup>
-            {picked > 0 && (
-              <Button kind="quiet" size="sm" className="self-start" onClick={() => setFind(c => ({ ...NOTHING, text: c.text }))}>
-                Clear filters
-              </Button>
-            )}
-          </div>
-        </div>
+        <Rail picked={picked} onClear={() => setFind(c => ({ ...NOTHING, text: c.text }))}>
+          <TagRail
+            tags={tags}
+            vocabulary={vocabulary}
+            picked={find.tags}
+            counts={counts.tag}
+            onPick={tag =>
+              setFind(c => ({
+                ...c,
+                tags: c.tags.includes(tag) ? c.tags.filter(entry => entry !== tag) : [...c.tags, tag],
+              }))
+            }
+            onArrange={arrange}
+          />
+          <RailGroup label="Written up">
+            {DESCRIPTIONS.map(written => (
+              <RailItem
+                key={written}
+                on={find.written === written}
+                count={counts.written.get(written) ?? 0}
+                onClick={() => setFind(c => ({ ...c, written: c.written === written ? null : written }))}
+              >
+                {WRITTEN[written]}
+              </RailItem>
+            ))}
+          </RailGroup>
+          <RailGroup label="Internalise">
+            {(['in', 'out'] as const).map(state => (
+              <RailItem
+                key={state}
+                on={find.internalise === state}
+                count={counts.internalise[state]}
+                onClick={() => setFind(c => ({ ...c, internalise: c.internalise === state ? null : state }))}
+              >
+                {ASK[state]}
+              </RailItem>
+            ))}
+          </RailGroup>
+        </Rail>
       }
       error={error}
       onRetry={() => setReload(n => n + 1)}
@@ -469,63 +402,51 @@ function PatternsBody({ userId }: { userId: string }) {
       onClear={() => setFind(NOTHING)}
       empty={{ title: 'No patterns yet', text: 'Start with the idea you keep missing.' }}
     >
-      <div className="flex flex-col gap-7 min-w-0">
-        {sections.map(({ tag, items }) => (
-          <section key={tag} className="flex flex-col gap-2.5">
-            <h2 className="flex items-center gap-2 text-md font-semibold text-ink">
-              {swatch(tag) && <span aria-hidden="true" className={`w-2 h-2 rounded-full ${swatch(tag)}`} />}
-              {tag ? studyTagName(tag, vocabulary) : 'No tag'}
-              <span className="text-sm font-normal text-ink-3">{items.length}</span>
-            </h2>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {items.map(row => {
-                const { id, name, drillOff } = row.pattern
-                const others = row.pattern.tags.filter(entry => entry !== tag)
-                const ask = askState(row)
-                return (
-                  <div key={id} className="bg-surface border border-line rounded-card overflow-hidden grid items-stretch">
-                    <ListRow
-                      href={`/patterns/${id}`}
-                      title={name}
-                      sub={
-                        <>
-                          {writtenLine(row)}
-                          {/* the heading already says the first one */}
-                          {others.length > 0 && (
-                            <span className="flex gap-1.5 flex-wrap mt-1.5">
-                              <TagPills tags={others} vocabulary={vocabulary} />
-                            </span>
-                          )}
-                        </>
-                      }
-                    >
-                      <Menu
-                        compact
-                        label={`Internalise ${name}`}
-                        value={ask ? ASK[ask] : 'No questions'}
-                        set={ask === 'out'}
-                      >
-                        {() => (
-                          <div className="flex flex-col gap-4">
-                            {ask ? (
-                              <InternaliseRow
-                                off={Boolean(drillOff)}
-                                onChange={off => leaveOut(row.pattern, off)}
-                              />
-                            ) : (
-                              <p className="text-sm">Answer its questions or add boundaries, and Internalise can ask about it.</p>
-                            )}
-                          </div>
-                        )}
-                      </Menu>
-                    </ListRow>
-                  </div>
-                )
-              })}
+      <TagSections items={shown} tagsOf={row => row.pattern.tags} vocabulary={vocabulary}>
+        {(row, others) => {
+          const { id, name, drillOff } = row.pattern
+          const ask = askState(row)
+          return (
+            <div key={id} className="bg-surface border border-line rounded-card overflow-hidden grid items-stretch">
+              <ListRow
+                href={`/patterns/${id}`}
+                title={name}
+                sub={
+                  <>
+                    {writtenLine(row)}
+                    {/* the heading already says the first one */}
+                    {others.length > 0 && (
+                      <span className="flex gap-1.5 flex-wrap mt-1.5">
+                        <TagPills tags={others} vocabulary={vocabulary} />
+                      </span>
+                    )}
+                  </>
+                }
+              >
+                <Menu
+                  compact
+                  label={`Internalise ${name}`}
+                  value={ask ? ASK[ask] : 'No questions'}
+                  set={ask === 'out'}
+                >
+                  {() => (
+                    <div className="flex flex-col gap-4">
+                      {ask ? (
+                        <InternaliseRow
+                          off={Boolean(drillOff)}
+                          onChange={off => leaveOut(row.pattern, off)}
+                        />
+                      ) : (
+                        <p className="text-sm">Answer its questions or add boundaries, and Internalise can ask about it.</p>
+                      )}
+                    </div>
+                  )}
+                </Menu>
+              </ListRow>
             </div>
-          </section>
-        ))}
-      </div>
+          )
+        }}
+      </TagSections>
     </Library>
   )
 }

@@ -7,16 +7,16 @@ import ColorDot from '@/components/ColorDot'
 import FormDialog from '@/components/FormDialog'
 import { Field } from '@/components/Label'
 import PageShell, { errorText } from '@/components/PageShell'
+import { Rail, TagRail, TagSections } from '@/components/TagRail'
 import TagPills from '@/components/TagPills'
 import Library, { List, ListRow } from '@/components/ui/Library'
 import { Skeleton } from '@/components/ui/States'
 import Tabs from '@/components/ui/Tabs'
 import Tag from '@/components/ui/Tag'
-import { getStudies, getStudyTags, saveStudyRecord } from '@/lib/firestore'
+import { getStudies, getStudyTags, saveStudyRecord, saveTagOrder } from '@/lib/firestore'
 import { sectionCount } from '@/lib/study-sections'
 import {
   offeredStudyTags,
-  studyTagName,
   type StudyTag,
 } from '@/lib/study-tags'
 import {
@@ -195,6 +195,18 @@ function StudiesBody({ userId }: { userId: string }) {
     }
   }
 
+  /** Shows the new order at once, and takes it back if it could not be kept. */
+  async function arrange(next: StudyTag[]) {
+    setVocabulary(next)
+    try {
+      await saveTagOrder(userId, 'studies', next)
+      setError(null)
+    } catch (caught) {
+      setVocabulary(vocabulary)
+      setError(errorText(caught, 'Could not save that order.'))
+    }
+  }
+
   const composed = useMemo(
     () => sortStudiesByName((studies ?? []).filter(study => study.format === 'sections')),
     [studies],
@@ -277,21 +289,28 @@ function StudiesBody({ userId }: { userId: string }) {
         onChange: text => setFilters(current => ({ ...current, search: text })),
         placeholder: 'Name, purpose or tag',
       }}
-      // tags on the composed list, kinds on the older one: the same question asked by two
-      // generations. Several tags narrow together.
+      // tags down the side of the composed list, kinds over the older one
+      rail={
+        tab === 'sections' &&
+        tags.length > 0 && (
+          <Rail
+            picked={filters.tags.length}
+            onClear={() => setFilters(current => ({ ...current, tags: [] }))}
+          >
+            <TagRail
+              tags={tags}
+              vocabulary={vocabulary}
+              picked={filters.tags}
+              counts={tagCounts}
+              onPick={toggleTag}
+              onArrange={arrange}
+            />
+          </Rail>
+        )
+      }
       filters={
         tab === 'sections'
-          ? tags.map(tag => (
-              <Chip
-                key={tag}
-                active={filters.tags.includes(tag)}
-                disabled={!filters.tags.includes(tag) && (tagCounts.get(tag) ?? 0) === 0}
-                count={tagCounts.get(tag) ?? 0}
-                onClick={() => toggleTag(tag)}
-              >
-                {studyTagName(tag, vocabulary)}
-              </Chip>
-            ))
+          ? null
           : kinds.map(entry => (
               <Chip
                 key={entry}
@@ -360,28 +379,45 @@ function StudiesBody({ userId }: { userId: string }) {
         </>
       }
     >
-      <List>
-        {shown.map(study => (
-          <ListRow
-            key={study.id}
-            href={`/studies/${study.id}`}
-            lead={study.format === 'fixed' && <ColorDot color={study.color} size="w-2.5 h-2.5" />}
-            title={study.name}
-            tags={
-              study.format === 'fixed' ? (
-                <Tag>{STUDY_KIND_LABEL[study.kind]}</Tag>
-              ) : (
-                <TagPills tags={study.tags} vocabulary={vocabulary} />
-              )
-            }
-            sub={study.description}
-          >
-            <span className="max-nav:hidden text-sm text-ink-3 whitespace-nowrap">
-              {study.format === 'sections' ? sectionLine(study) : sizeLine(study)}
-            </span>
-          </ListRow>
-        ))}
-      </List>
+      {tab === 'sections' ? (
+        <TagSections items={shown} tagsOf={study => study.tags} vocabulary={vocabulary}>
+          {(study, others) => (
+            <div key={study.id} className="bg-surface border border-line rounded-card overflow-hidden grid items-stretch">
+              <ListRow
+                href={`/studies/${study.id}`}
+                title={study.name}
+                sub={
+                  <>
+                    {study.description && <span className="block">{study.description}</span>}
+                    {sectionLine(study)}
+                    {/* the heading already says the first one */}
+                    {others.length > 0 && (
+                      <span className="flex gap-1.5 flex-wrap mt-1.5">
+                        <TagPills tags={others} vocabulary={vocabulary} />
+                      </span>
+                    )}
+                  </>
+                }
+              />
+            </div>
+          )}
+        </TagSections>
+      ) : (
+        <List>
+          {shown.map(study => (
+            <ListRow
+              key={study.id}
+              href={`/studies/${study.id}`}
+              lead={<ColorDot color={study.color} size="w-2.5 h-2.5" />}
+              title={study.name}
+              tags={<Tag>{STUDY_KIND_LABEL[study.kind]}</Tag>}
+              sub={study.description}
+            >
+              <span className="max-nav:hidden text-sm text-ink-3 whitespace-nowrap">{sizeLine(study)}</span>
+            </ListRow>
+          ))}
+        </List>
+      )}
     </Library>
   )
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { NO_TAG } from './mistakes'
 import { normalizePattern } from './pattern'
 import { cardsOf, drillCards, dueCards, matchesPatternDrill, reschedule } from './internalise'
-import { sectionsByTag } from './study-tags'
+import { inTagOrder, moveShownTag, sectionsByTag } from './study-tags'
 import type { PatternRecord } from '@/types/chess'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -66,4 +66,18 @@ it('lists each thing once, under the first of its tags the vocabulary names', ()
     { tag: 'stray', items: [['stray']] },
     { tag: '', items: [[]] },
   ])
+})
+
+it('keeps the order the tags were dragged into, with the tags nothing carries after them', () => {
+  const tag = (id: string) => ({ id, name: id })
+  const vocabulary = ['white', 'unused', 'endgame', 'rook'].map(tag)
+  const moved = moveShownTag(vocabulary, ['white', 'endgame', 'rook'], 'rook', 0)
+  expect(moved.map(entry => entry.id)).toEqual(['rook', 'white', 'endgame', 'unused'])
+
+  // read back beside a tag added since, and one that was removed
+  const order = ['gone', ...moved.map(entry => entry.id)]
+  expect(inTagOrder([tag('new'), ...vocabulary], order).map(entry => entry.id)).toEqual([
+    'rook', 'white', 'endgame', 'unused', 'new',
+  ])
+  expect(inTagOrder(vocabulary, undefined)).toBe(vocabulary)
 })

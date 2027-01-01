@@ -1,3 +1,4 @@
+import { moveTo } from './reorder'
 import { TAG_COLORS, TAG_SWATCH, type Tag, type TagColor } from './tags'
 
 /**
@@ -100,6 +101,22 @@ export function orderedStudyTags(ids: string[], tags: StudyTag[]): string[] {
         (rank.get(a.id) ?? tags.length + a.index) - (rank.get(b.id) ?? tags.length + b.index),
     )
     .map(entry => entry.id)
+}
+
+/**
+ * A vocabulary in the order its list was dragged into, which cuts across the groups. A tag
+ * added since goes last, in the vocabulary's own order.
+ */
+export function inTagOrder(tags: StudyTag[], order: unknown): StudyTag[] {
+  if (!Array.isArray(order)) return tags
+  const rank = new Map(order.map((id, index) => [id, index]))
+  // the sort is stable, so the unplaced keep the order they came in
+  return [...tags].sort((a, b) => (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length))
+}
+
+/** The vocabulary after one of the tags `shown` is dropped at `to` among them. */
+export function moveShownTag(tags: StudyTag[], shown: string[], id: string, to: number): StudyTag[] {
+  return inTagOrder(tags, moveTo(shown, shown.indexOf(id), to))
 }
 
 /**

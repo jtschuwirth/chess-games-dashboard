@@ -46,7 +46,7 @@ import { normalizePlan } from './plan'
 import { normalizeGuide, withExerciseTags } from './exercise'
 import { moveStepBody, normalizeDailyGame, normalizeMoveStep, sortSteps } from './daily'
 import { normalizeStudyRecord, studyRecordBody } from './studies'
-import type { StudyTag } from './study-tags'
+import { inTagOrder, type StudyTag } from './study-tags'
 import { normalizeSectionTemplate, sectionTemplateBody } from './study-sections'
 import { modelGameBody, normalizeModelGame } from './model-game'
 import { drillBody, drillsFromPatterns, normalizeDrill, withCopiedTags } from './drill-position'
@@ -1288,8 +1288,15 @@ export async function getVocabulary(
     revalidate(value, () => getTagGroups(userId, { fresh: true }), options.onFresh)
     return value
   }
-  const field = TAG_KINDS[kind].field
-  const read = (data: Record<string, unknown> | null) => normalizeTagGroups(data?.[field], [])
+  return readAccount(userId, data => normalizeTagGroups(data?.[TAG_KINDS[kind].field], []), options)
+}
+
+/** Something read off the user document: the device's copy first where the caller takes a second answer. */
+async function readAccount<T>(
+  userId: string,
+  read: (data: Record<string, unknown> | null) => T,
+  options?: LiveReadOptions<T>,
+): Promise<T> {
   const onFresh = options?.onFresh
   if (onFresh && !options?.fresh) {
     try {
@@ -1306,18 +1313,30 @@ export async function getVocabulary(
   return read(await getProfileDoc(userId, { fresh: options?.fresh ?? true }))
 }
 
-/** A vocabulary's tags in order, for the screens that draw and pick them flat. */
-async function flatVocabulary(
+/** A vocabulary's tags in the order its list was dragged into, for the screens that draw them flat. */
+function flatVocabulary(
   userId: string,
-  kind: TagKind,
+  kind: Exclude<TagKind, 'mistakes'>,
   options?: LiveReadOptions<StudyTag[]>,
 ): Promise<StudyTag[]> {
-  const onFresh = options?.onFresh
-  const groups = await getVocabulary(userId, kind, {
-    fresh: options?.fresh,
-    onFresh: onFresh && (fresh => onFresh(flatTags(fresh))),
-  })
-  return flatTags(groups)
+  return readAccount(
+    userId,
+    data =>
+      inTagOrder(
+        flatTags(normalizeTagGroups(data?.[TAG_KINDS[kind].field], [])),
+        (data?.tagOrder as Record<string, unknown> | undefined)?.[kind],
+      ),
+    options,
+  )
+}
+
+/** The order the tags of a list were dragged into. Beside the groups, which a drag must not change. */
+export async function saveTagOrder(
+  userId: string,
+  kind: 'studies' | 'patterns',
+  tags: StudyTag[],
+): Promise<void> {
+  await setDoc(doc(db, 'users', userId), { tagOrder: { [kind]: tags.map(tag => tag.id) } }, { merge: true })
 }
 
 export const getStudyTags = (userId: string, options?: LiveReadOptions<StudyTag[]>) =>
