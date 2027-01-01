@@ -410,9 +410,13 @@ export function exitsBy(
 
 /* ---------------------------------------------------------- the address and the document */
 
-/** The repertoire with a line on its board. */
-export const repertoireHref = (color: Color, line: string[]): string =>
-  `/openings/repertoire?${new URLSearchParams({ color, ...(line.length > 0 && { line: line.join(',') }) })}`
+/** The repertoire with a line on its board, and the filters its games are read under. */
+export function repertoireHref(color: Color, line: string[], search = ''): string {
+  const params = new URLSearchParams(search)
+  params.set('color', color)
+  if (line.length > 0) params.set('line', line.join(','))
+  return `/openings/repertoire?${params}`
+}
 
 /** Kept as one string: Firestore indexes every key of a map, and a position is a key. */
 export function packBook(book: Book): string {

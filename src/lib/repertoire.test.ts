@@ -228,4 +228,5 @@ it('travels as one string, with the moves in order', () => {
   expect(Object.keys(unpackBook(packBook(caro))[endOf('e4 c6 d4 d5')].moves)).toEqual(['e5', 'Nc3'])
   expect(unpackBook(undefined)).toEqual({})
   expect(new URL(repertoireHref('black', ['e4', 'Nf6+']), 'https://x').searchParams.get('line')).toBe('e4,Nf6+')
+  expect(repertoireHref('black', [], '?tc=180%2B2')).toBe('/openings/repertoire?tc=180%2B2&color=black')
 })

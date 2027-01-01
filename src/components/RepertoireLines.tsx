@@ -84,7 +84,7 @@ export default function RepertoireLines({
           ))}
         </div>
       ) : groups.length === 0 ? (
-        <EmptyState title="Nothing here">{EMPTY[part]}</EmptyState>
+        <EmptyState title="Nothing here">{readings.size === 0 ? 'None of these games entered your repertoire.' : EMPTY[part]}</EmptyState>
       ) : (
         <div className="divide-y divide-line">
           {(all ? groups : groups.slice(0, SHOWN)).map(group => (

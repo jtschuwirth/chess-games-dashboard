@@ -497,6 +497,8 @@ app does; the old notes are kept until each one is upheld or removed.
     would offer its move order as something to save. **Leaving your prep is not a mistake**: the game page says what the engine
     thought of the move on a line of its own, and only where the game is analysed.
     On By opening it is a third view of the same table, beside Count and Percent.
+    Every game number on the page follows the dashboard's own filter (`useSlice`), without its
+    colour, which is the repertoire's (`colorPicked`).
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red

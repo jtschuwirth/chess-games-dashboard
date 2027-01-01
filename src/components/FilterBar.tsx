@@ -233,6 +233,7 @@ export default function FilterBar({
   availableControls,
   arrivals,
   moves,
+  colorPicked = false,
 }: {
   filters: Filters
   setFilters: (next: Filters) => void
@@ -246,6 +247,8 @@ export default function FilterBar({
   /** How the slice splits by move order, or null when no one line is picked. */
   arrivals?: { played: number; transposed: number } | null
   moves?: MovesFilter
+  /** The page picks the colour itself, so it is not asked for again here. */
+  colorPicked?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<'games' | 'moves'>('games')
@@ -305,9 +308,11 @@ export default function FilterBar({
       <Menu label="Site" value={SOURCE_OPTIONS.find(option => option.value === source)?.label} set={source !== 'both'} width="21rem">
         {() => siteRow}
       </Menu>
-      <Menu label="Colour" value={color === 'both' ? 'Either' : COLOR_LABEL[color]} set={color !== 'both'}>
-        {() => colorRow}
-      </Menu>
+      {!colorPicked && (
+        <Menu label="Colour" value={color === 'both' ? 'Either' : COLOR_LABEL[color]} set={color !== 'both'}>
+          {() => colorRow}
+        </Menu>
+      )}
       <Menu label="Time control" value={controlsInWords(timeControls, availableControls)} set={timeControls.length > 0} width="24rem">
         {() => <div className="flex flex-col gap-4">{controls}</div>}
       </Menu>
@@ -408,7 +413,7 @@ export default function FilterBar({
                   )}
                   <FilterRow label="Site">{siteRow}</FilterRow>
                   <RatingListRow filters={filters} patch={patch} games={games} />
-                  <FilterRow label="I played">{colorRow}</FilterRow>
+                  {!colorPicked && <FilterRow label="I played">{colorRow}</FilterRow>}
                   {controls}
                   <MoreGameRows filters={filters} patch={patch} />
                 </>

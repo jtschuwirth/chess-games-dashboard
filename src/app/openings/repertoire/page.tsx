@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import Button from '@/components/Button'
 import ColorDot from '@/components/ColorDot'
 import ConfirmDelete from '@/components/ConfirmDelete'
+import FilterBar from '@/components/FilterBar'
 import GameRow from '@/components/GameRow'
 import MoveTreeBoard from '@/components/MoveTreeBoard'
 import OpeningsTabs from '@/components/OpeningsTabs'
@@ -18,8 +19,9 @@ import PageHeader from '@/components/ui/PageHeader'
 import Segmented from '@/components/ui/Segmented'
 import { Notice, Skeleton } from '@/components/ui/States'
 import Tag from '@/components/ui/Tag'
+import { writeFilters } from '@/lib/dashboard-filters'
 import { clearDraft, readDraft, writeDraft } from '@/lib/draft'
-import { editRepertoire, getGames, getOpenings, getPlayers, getRepertoire, getStudies } from '@/lib/firestore'
+import { editRepertoire, getOpenings, getPlayers, getRepertoire, getStudies } from '@/lib/firestore'
 import {
   START_FEN,
   drawAt,
@@ -31,9 +33,8 @@ import {
   treeFromMoves,
   type MoveTree,
 } from '@/lib/movetree'
-import { buildOpeningTree, formatMoves, isParentLine, openingRoute, routeSteps } from '@/lib/opening'
+import { formatMoves, isParentLine } from '@/lib/opening'
 import { gamesAt } from '@/lib/players'
-import { ratingChanges } from '@/lib/rating-change'
 import {
   addLine,
   addTree,
@@ -54,9 +55,9 @@ import {
   type BookNote,
   type Repertoire,
 } from '@/lib/repertoire'
-import { positionKeyMap } from '@/lib/scope'
 import { computeStats } from '@/lib/stats'
 import { useBookReadings } from '@/lib/use-repertoire'
+import { useSlice } from '@/lib/use-slice'
 import { withFrom } from '@/lib/nav'
 import {
   COLOR_LABEL,
@@ -90,7 +91,6 @@ function RepertoireBody({ userId }: { userId: string }) {
   const [notes, setNotes] = useState<Notes>(
     () => readDraft<Notes>('repertoire', userId, 'notes', body => Boolean(body && typeof body === 'object'))?.body ?? NO_NOTES,
   )
-  const [games, setGames] = useState<GameRecord[]>([])
   const [openings, setOpenings] = useState<OpeningLine[]>([])
   const [studies, setStudies] = useState<StudyRecord[]>([])
   const [players, setPlayers] = useState<PlayerRecord[]>([])
@@ -112,7 +112,6 @@ function RepertoireBody({ userId }: { userId: string }) {
   useEffect(() => {
     load()
     // what is only linked to or counted costs itself when it cannot be read, and not the page
-    getGames(userId).then(setGames, () => {})
     getOpenings(userId, { onFresh: setOpenings }).then(setOpenings, () => {})
     getStudies(userId, { onFresh: setStudies }).then(setStudies, () => {})
     getPlayers(userId, { onFresh: setPlayers }).then(setPlayers, () => {})
@@ -133,14 +132,18 @@ function RepertoireBody({ userId }: { userId: string }) {
   const tree = drawn ? drawAt(saved, path, drawn) : saved
   const isSaved = (at: number) => Boolean(book[keys[at]]?.moves[full[at]])
 
-  useEffect(() => {
-    window.history.replaceState(null, '', repertoireHref(color, full.slice(0, Math.max(ply, line.length))))
-  }, [color, full, ply, line.length])
-
   /* ------------------------------------------------------------- your games */
 
-  const mine = useMemo(() => games.filter(game => game.color === color && !game.opponentIsBot), [games, color])
-  const positionKeys = useMemo(() => positionKeyMap(games), [games])
+  // the colour is the repertoire's, and never a filter to lift
+  const [filterAddress] = useState(() => {
+    const address = new URLSearchParams(params)
+    address.delete('color')
+    return address
+  })
+  const shown = full.slice(0, Math.max(ply, line.length)).join(',')
+  const slice = useSlice(userId, { color, ...(shown && { line: shown }) }, filterAddress)
+  const { games, scoped, filters, search, positionKeys, changes, routeOf } = slice
+  const mine = useMemo(() => scoped.filter(game => game.color === color), [scoped, color])
   const readings = useBookReadings(repertoire, mine, positionKeys)
   const tally = useMemo(() => tallyBook(readings.values()), [readings])
   const reached = useMemo(() => {
@@ -157,8 +160,6 @@ function RepertoireBody({ userId }: { userId: string }) {
     () => gamesAt(mine, fen, game => positionKeys.get(game.id) ?? new Map()),
     [mine, fen, positionKeys],
   )
-  const openingTree = useMemo(() => buildOpeningTree(openings), [openings])
-  const changes = useMemo(() => ratingChanges(games), [games])
   const names = useMemo(
     () => new Map(openings.filter(opening => opening.color !== (color === 'white' ? 'black' : 'white')).flatMap(opening => opening.keys.map(key => [key, opening.name] as const))),
     [openings, color],
@@ -301,10 +302,12 @@ function RepertoireBody({ userId }: { userId: string }) {
         </Button>
       </div>
 
+      {games && <FilterBar {...slice.bar} scoped={mine} colorPicked />}
+      {slice.error && <Notice tone="bad">{slice.error}</Notice>}
       {error && <Notice tone="bad">{error}</Notice>}
       {empty ? (
         <Notice>
-          Nothing prepared as {COLOR_LABEL[color]} yet. Play your moves on the board and save them, or paste a PGN.
+          Nothing prepared as {COLOR_LABEL[color]} yet. Play your moves on the board and save them, or import a PGN.
         </Notice>
       ) : (
         <StatRow>
@@ -424,7 +427,7 @@ function RepertoireBody({ userId }: { userId: string }) {
           <Panel
             flush
             title={yours ? 'Your move' : 'Their move'}
-            meta={played.games.length > 0 ? `${plural(played.games.length, 'game')} of yours got here` : 'None of your games got here'}
+            meta={played.games.length > 0 ? `${plural(played.games.length, 'game')} of yours got here` : 'None of these games got here'}
           >
             {next.length === 0 ? (
               <p className="px-4 nav:px-5 py-4 text-sm text-ink-3">
@@ -513,8 +516,11 @@ function RepertoireBody({ userId }: { userId: string }) {
               key={game.id}
               userId={userId}
               game={game}
-              route={routeSteps(openingRoute(openingTree, game, positionKeys.get(game.id) ?? new Map()))}
-              href={withFrom(`/games/${game.id}`, repertoireHref(color, full.slice(0, ply)))}
+              route={routeOf(game)}
+              href={withFrom(
+                `/games/${game.id}${writeFilters({ ...filters, color })}`,
+                repertoireHref(color, full.slice(0, ply), search),
+              )}
               change={changes.get(game.id)}
             />
           ))}
