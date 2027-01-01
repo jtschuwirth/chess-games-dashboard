@@ -4,6 +4,7 @@ import { Fragment, Suspense, useCallback, useEffect, useMemo, useState } from 'r
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import PageShell, { LoadError, errorText } from '@/components/PageShell'
 import { PlanRatingStat } from '@/components/PlanRatings'
+import PlanFocusNote from '@/components/PlanFocusNote'
 import PlanBrief from '@/components/PlanBrief'
 import PlanRecap from '@/components/PlanRecap'
 import type { DaySave } from '@/components/PlanDayCard'
@@ -35,12 +36,14 @@ import {
   planWithDay,
   planWithTemplate,
   scoreTotals,
+  sprintOf,
   templateChanged,
   templateFrom,
   todayPosition,
   weekLabel,
   weekProgress,
   weekRange,
+  withSprintFocus,
   type TaskAt,
 } from '@/lib/plan'
 import { formatRange } from '@/lib/days'
@@ -389,6 +392,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
           weeks: current.weeks.map((entry, i) => (i === index ? update(entry) : entry)),
         }))
       }
+      onSprintFocus={focus => save(current => withSprintFocus(current, sprintOf(current, index) ?? 0, focus))}
       onRemove={() =>
         save(current => ({ ...current, weeks: current.weeks.filter((_, i) => i !== index) }))
       }
@@ -492,7 +496,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
               {plan.weeks.map((entry, index) => (
                 <Fragment key={index}>
                   {plan.sprintWeeks && index % plan.sprintWeeks === 0 && (
-                    <SprintHeading plan={plan} sprint={index / plan.sprintWeeks} />
+                    <SprintHeading plan={plan} sprint={index / plan.sprintWeeks} onChange={save} />
                   )}
                   {index === shown ? (
                     <div className="flex items-center gap-3 px-4 nav:px-5 py-3">
@@ -565,7 +569,15 @@ export default function PlanPage() {
 }
 
 /** A sprint's name, its dates and how much of it is done, above its weeks. */
-function SprintHeading({ plan, sprint }: { plan: StudyPlan; sprint: number }) {
+function SprintHeading({
+  plan,
+  sprint,
+  onChange,
+}: {
+  plan: StudyPlan
+  sprint: number
+  onChange: (update: (current: StudyPlan) => StudyPlan) => void
+}) {
   const size = plan.sprintWeeks ?? 1
   const first = sprint * size
   const last = Math.min(plan.weeks.length, first + size) - 1
@@ -575,14 +587,22 @@ function SprintHeading({ plan, sprint }: { plan: StudyPlan; sprint: number }) {
     .reduce((sum, week) => ({ done: sum.done + week.done, total: sum.total + week.total }), { done: 0, total: 0 })
 
   return (
-    <div className="flex items-center gap-3 px-4 nav:px-5 py-2.5 bg-inset">
-      <h3 className="text-sm font-semibold text-ink">Sprint {sprint + 1}</h3>
-      <span className="text-sm text-ink-3">
-        {formatRange(dayDate(plan, first, 0), dayDate(plan, last, Math.max(0, plan.weeks[last].days.length - 1)))}
-      </span>
-      <span className="ml-auto text-sm text-ink-3">
-        {done} of {total}
-      </span>
+    <div className="flex flex-col gap-2 px-4 nav:px-5 py-2.5 bg-inset">
+      <div className="flex items-center gap-3">
+        <h3 className="text-sm font-semibold text-ink">Sprint {sprint + 1}</h3>
+        <span className="text-sm text-ink-3">
+          {formatRange(dayDate(plan, first, 0), dayDate(plan, last, Math.max(0, plan.weeks[last].days.length - 1)))}
+        </span>
+        <span className="ml-auto text-sm text-ink-3">
+          {done} of {total}
+        </span>
+      </div>
+      <PlanFocusNote
+        books={plan.references}
+        of={`sprint ${sprint + 1}`}
+        value={plan.sprintFocus?.[sprint]}
+        onChange={focus => onChange(current => withSprintFocus(current, sprint, focus))}
+      />
     </div>
   )
 }

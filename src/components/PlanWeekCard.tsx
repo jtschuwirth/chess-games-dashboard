@@ -6,6 +6,7 @@ import ConfirmDelete from '@/components/ConfirmDelete'
 import { Field } from '@/components/Label'
 import Modal from '@/components/Modal'
 import PlanDayCard, { type DaySave } from '@/components/PlanDayCard'
+import PlanFocusNote from '@/components/PlanFocusNote'
 import { WeekRatings } from '@/components/PlanRatings'
 import Panel from '@/components/Section'
 import { UnsavedDot } from '@/components/Unsaved'
@@ -20,6 +21,7 @@ import {
   inheritsTemplate,
   isDaySettled,
   resolveDay,
+  sprintOf,
   templateFor,
   weekLabel,
   weekProgress,
@@ -30,7 +32,7 @@ import {
 import { STUDY_TAG_SWATCH, type StudyTagColor } from '@/lib/study-tags'
 import type { RatingHistory } from '@/lib/rating-history'
 import { dropTarget, type TaskDragController } from '@/lib/use-task-drag'
-import type { GameRecord, PlanWeek, StudyPlan } from '@/types/chess'
+import type { GameRecord, PlanFocus, PlanWeek, StudyPlan } from '@/types/chess'
 
 interface WeekProps {
   plan: StudyPlan
@@ -46,6 +48,8 @@ interface WeekProps {
   save: DaySave
   onChange: (update: (current: PlanWeek) => PlanWeek) => void
   onRemove: () => void
+  /** What the week's sprint is about changed. */
+  onSprintFocus: (focus: PlanFocus) => void
 }
 
 /**
@@ -64,6 +68,8 @@ export default function PlanWeekCard({ pinned = false, ...props }: WeekProps & {
     </Tag>
   )
 
+  const sprint = sprintOf(plan, index)
+
   if (pinned) {
     return (
       <Panel
@@ -76,6 +82,15 @@ export default function PlanWeekCard({ pinned = false, ...props }: WeekProps & {
           </>
         }
       >
+        {sprint !== null && (
+          <PlanFocusNote
+            key={sprint}
+            books={plan.references}
+            of={`sprint ${sprint + 1}`}
+            value={plan.sprintFocus?.[sprint]}
+            onChange={props.onSprintFocus}
+          />
+        )}
         <WeekBody {...props} />
       </Panel>
     )
@@ -94,6 +109,9 @@ export default function PlanWeekCard({ pinned = false, ...props }: WeekProps & {
           <span className="font-medium text-ink">{label}</span>
           <span className="text-sm text-ink-3">{weekRange(plan, index)}</span>
           {tag}
+          {!open && plan.weeks[index].focus?.text && (
+            <span className="basis-full text-sm text-ink-2 truncate">{plan.weeks[index].focus.text}</span>
+          )}
         </span>
         <Progress done={done} total={total} />
       </button>
@@ -126,6 +144,13 @@ function WeekBody({ plan, index, games, gameRow, today, history, drag, save, onC
 
   return (
     <>
+      <PlanFocusNote
+        books={plan.references}
+        of="this week"
+        value={week.focus}
+        onChange={focus => onChange(current => ({ ...current, focus }))}
+      />
+
       {/* each day is also where a task is dropped to move it there */}
       <div
         role="group"

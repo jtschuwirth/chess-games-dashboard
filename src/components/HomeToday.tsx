@@ -7,6 +7,7 @@ import Button from '@/components/Button'
 import { MarkCount } from '@/components/GameTable'
 import { LoadError } from '@/components/PageShell'
 import { RatingChart } from '@/components/RatingPanel'
+import { FocusText } from '@/components/PlanFocusNote'
 import Panel from '@/components/Section'
 import { LINK } from '@/components/ui'
 import { Delta, Result } from '@/components/ui/Figures'
@@ -21,7 +22,7 @@ import { getPatterns, getPlans, getRatingHistory } from '@/lib/firestore'
 import { sinceTimestamp } from '@/lib/game-filters'
 import { withFrom } from '@/lib/nav'
 import { dueCards } from '@/lib/internalise'
-import { resolveDay, taskComplete, taskMissed, templateFor, todayPosition } from '@/lib/plan'
+import { focusOf, resolveDay, taskComplete, taskMissed, templateFor, todayPosition } from '@/lib/plan'
 import { historyRange, seriesInRange, type RatingHistory } from '@/lib/rating-history'
 import { poolKey } from '@/lib/ratings'
 import { reviewQueue } from '@/lib/review'
@@ -102,6 +103,11 @@ function PlanCard({ plans, now }: { plans: StudyPlan[]; now: number }) {
       }
     >
       <ul className="divide-y divide-line">
+        {focusOf(plan, at.week).map((focus, index) => (
+          <li key={`focus-${index}`} className="px-4 nav:px-5 py-3 text-sm text-ink-2">
+            <FocusText focus={focus} books={plan.references} />
+          </li>
+        ))}
         {tasks.map((task, index) => {
           const done = taskComplete(task)
           return (

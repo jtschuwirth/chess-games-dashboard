@@ -451,6 +451,10 @@ app does; the old notes are kept until each one is upheld or removed.
     one on today. `planRecap` (`lib/plan-recap.ts`) is read off the days reached, nothing is
     stored, and today counts only what has been said about it. `?week=` opens a week, which is
     how a game opened from one comes back to it. Ratings and scores are on the recap.
+31. **A sprint and a week each say what they are about**: `sprintFocus` on the plan, by sprint,
+    and `focus` on the week, both written through `PlanFocusNote` and shown with today's tasks on
+    Home. Its references are the plan's books with the chapter as the note; one without a link of
+    its own opens the book's, matched by title.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red

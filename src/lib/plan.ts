@@ -4,6 +4,7 @@ import type {
   GameRecord,
   NewStudyPlan,
   PlanDay,
+  PlanFocus,
   PlanReference,
   PlanTask,
   PlanTemplateDay,
@@ -232,11 +233,9 @@ function normalizeTask(raw: PlanTask): PlanTask {
   return { ...scored, done: task.done, ...(task.missed ? { missed: task.missed } : {}) }
 }
 
-/** The plan's goals and references, empties dropped — absent rather than empty. */
-function withBrief(plan: StudyPlan): StudyPlan {
-  const next = { ...plan }
-  const goals = (plan.goals ?? []).filter(goal => typeof goal === 'string' && goal.trim())
-  const references = (plan.references ?? [])
+/** References with a title, each optional field set or left out. */
+function cleanReferences(raw: PlanReference[] | undefined): PlanReference[] {
+  return (Array.isArray(raw) ? raw : [])
     .filter(ref => ref && typeof ref.title === 'string' && ref.title.trim())
     .map(ref => {
       const clean: PlanReference = { title: ref.title }
@@ -244,6 +243,38 @@ function withBrief(plan: StudyPlan): StudyPlan {
       if (ref.note?.trim()) clean.note = ref.note
       return clean
     })
+}
+
+/** A focus as it is stored, or null when nothing is written in it. */
+function cleanFocus(raw: PlanFocus | undefined): PlanFocus | null {
+  const text = typeof raw?.text === 'string' ? raw.text : ''
+  const references = cleanReferences(raw?.references)
+  if (!text.trim() && references.length === 0) return null
+  return references.length > 0 ? { text, references } : { text }
+}
+
+/** The focus of each week and sprint cleaned, and absent where nothing is written. */
+function withFocus<T extends Pick<StudyPlan, 'weeks' | 'sprintFocus'>>(plan: T): T {
+  const next = {
+    ...plan,
+    weeks: plan.weeks.map(week => {
+      if (!('focus' in week)) return week
+      const { focus: raw, ...rest } = week
+      const focus = cleanFocus(raw)
+      return focus ? { ...rest, focus } : rest
+    }),
+  }
+  const sprints = (Array.isArray(plan.sprintFocus) ? plan.sprintFocus : []).map(cleanFocus)
+  if (sprints.some(Boolean)) next.sprintFocus = sprints.map(focus => focus ?? { text: '' })
+  else delete next.sprintFocus
+  return next
+}
+
+/** The plan's goals and references, empties dropped — absent rather than empty. */
+function withBrief(plan: StudyPlan): StudyPlan {
+  const next = { ...plan }
+  const goals = (plan.goals ?? []).filter(goal => typeof goal === 'string' && goal.trim())
+  const references = cleanReferences(plan.references)
   const pools = Array.isArray(plan.pools) ? plan.pools.filter(id => typeof id === 'string') : null
 
   if (goals.length > 0) next.goals = goals
@@ -317,6 +348,7 @@ export function normalizePlan(raw: StudyPlan): StudyPlan {
         tasks: (day.tasks ?? []).map(normalizeTask),
       })),
       ...(typeof week.template === 'string' && week.template ? { template: week.template } : {}),
+      ...(week.focus ? { focus: week.focus } : {}),
     })),
   }
 
@@ -343,15 +375,17 @@ export function normalizePlan(raw: StudyPlan): StudyPlan {
   if (sprint >= 2 && sprint <= MAX_SPRINT_WEEKS) next.sprintWeeks = sprint
   else delete next.sprintWeeks
 
-  return withBrief(next)
+  return withBrief(withFocus(next))
 }
 
 /** The stored shape of a plan, without the document id Firestore keeps separately. */
 export function planBody(plan: StudyPlan): NewStudyPlan {
+  // a focus is edited as you type too
+  const { weeks, sprintFocus } = withFocus(plan)
   const body: NewStudyPlan = {
     name: plan.name,
     startDate: plan.startDate,
-    weeks: plan.weeks,
+    weeks,
     createdAt: plan.createdAt,
   }
 
@@ -359,6 +393,7 @@ export function planBody(plan: StudyPlan): NewStudyPlan {
   if (plan.template) body.template = plan.template
   if (plan.weekTemplates?.length) body.weekTemplates = plan.weekTemplates
   if (plan.sprintWeeks) body.sprintWeeks = plan.sprintWeeks
+  if (sprintFocus) body.sprintFocus = sprintFocus
   // the brief is edited as you type, so it is cleaned here rather than trusted
   const brief = withBrief(plan)
   if (brief.goals) body.goals = brief.goals
@@ -627,6 +662,26 @@ export const MAX_SPRINT_WEEKS = 8
 /** Which sprint a week is in, counting from 0, or null when the plan is not in sprints. */
 export function sprintOf(plan: Pick<StudyPlan, 'sprintWeeks'>, weekIndex: number): number | null {
   return plan.sprintWeeks ? Math.floor(weekIndex / plan.sprintWeeks) : null
+}
+
+/** The plan with what one sprint is about changed, by its place from 0. */
+export function withSprintFocus(plan: StudyPlan, sprint: number, focus: PlanFocus): StudyPlan {
+  const length = Math.max(sprint + 1, plan.sprintFocus?.length ?? 0)
+  return {
+    ...plan,
+    sprintFocus: Array.from({ length }, (_, at) => (at === sprint ? focus : (plan.sprintFocus?.[at] ?? { text: '' }))),
+  }
+}
+
+/** What a week is for: its sprint's focus, then its own. */
+export function focusOf(
+  plan: Pick<StudyPlan, 'weeks' | 'sprintWeeks' | 'sprintFocus'>,
+  weekIndex: number,
+): PlanFocus[] {
+  const sprint = sprintOf(plan, weekIndex)
+  return [sprint === null ? undefined : plan.sprintFocus?.[sprint], plan.weeks[weekIndex]?.focus].flatMap(
+    focus => cleanFocus(focus) ?? [],
+  )
 }
 
 /**

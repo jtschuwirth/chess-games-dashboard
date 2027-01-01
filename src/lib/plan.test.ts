@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blankTask, boxStates, exerciseLabel, isDaySettled, missRest, pressBox, moveTask, scoreSummary, normalizePlan, planBody, planWithTemplate, scoreTotals, sprintOf, templateChanged, templateFor, weekProgress, withTaskScore } from './plan'
+import { focusOf, withSprintFocus, blankTask, boxStates, exerciseLabel, isDaySettled, missRest, pressBox, moveTask, scoreSummary, normalizePlan, planBody, planWithTemplate, scoreTotals, sprintOf, templateChanged, templateFor, weekProgress, withTaskScore } from './plan'
 import { planRecap } from './plan-recap'
 import { DEFAULT_FILTERS } from './dashboard-filters'
 import { matchesCriteria } from './game-filters'
@@ -271,5 +271,22 @@ describe('the recap', () => {
       ({ playedAt, source: 'chesscom', timeClass: 'rapid', result: 'win', ...more }) as GameRecord
     const games = [game(noon(28)), game(noon(27)), game(noon(28), { opponentIsBot: true })]
     expect(planRecap(plan, games, noon(40))!.games).toMatchObject([{ total: 1, wins: 1 }])
+  })
+})
+
+describe('what a sprint and a week are about', () => {
+  const week = () => ({ name: '', days: [] })
+  const plan = { id: 'p', name: '', startDate: 0, createdAt: 0, sprintWeeks: 2, weeks: [week(), week(), week()] } as StudyPlan
+
+  it('survives a save and a read, and is never stored empty', () => {
+    const chapter = { title: 'Silman', note: 'Part 4' }
+    const written = withSprintFocus(plan, 1, { text: 'rook endgames', references: [chapter, { title: '' }] })
+    written.weeks = written.weeks.map((one, at) => ({ ...one, focus: { text: at === 2 ? 'Lucena' : ' ', references: [] } }))
+    const read = normalizePlan({ id: 'p', ...planBody(written) })
+    expect(read.sprintFocus).toEqual([{ text: '' }, { text: 'rook endgames', references: [chapter] }])
+    expect(focusOf(read, 2)).toEqual([read.sprintFocus![1], { text: 'Lucena' }])
+    expect('focus' in read.weeks[0]).toBe(false)
+    expect(focusOf(read, 0)).toEqual([])
+    expect('sprintFocus' in planBody(withSprintFocus(read, 1, { text: ' ' }))).toBe(false)
   })
 })

@@ -3,8 +3,9 @@
 import { useState } from 'react'
 import Button from '@/components/Button'
 import { Field } from '@/components/Label'
+import ReferenceFields from '@/components/ReferenceFields'
 import Panel from '@/components/Section'
-import { INPUT, LINK, TEXTAREA } from '@/components/ui'
+import { LINK, TEXTAREA } from '@/components/ui'
 import type { PlanReference, StudyPlan } from '@/types/chess'
 
 /**
@@ -22,10 +23,10 @@ export default function PlanBrief({
   const references = plan.references ?? []
   const goals = (plan.goals ?? []).filter(goal => goal.trim())
 
-  function setReference(index: number, patch: Partial<PlanReference>) {
+  function setReference(index: number, next: PlanReference) {
     onChange(current => ({
       ...current,
-      references: (current.references ?? []).map((ref, i) => (i === index ? { ...ref, ...patch } : ref)),
+      references: (current.references ?? []).map((ref, i) => (i === index ? next : ref)),
     }))
   }
 
@@ -54,48 +55,19 @@ export default function PlanBrief({
           </Field>
           <div className="flex flex-col gap-4">
             {references.map((ref, index) => (
-              <fieldset key={index} className="flex flex-col gap-2 border-t border-line pt-3">
-                <div className="flex items-end gap-2">
-                  <Field label="Book or reference" className="flex-1">
-                    <input
-                      value={ref.title}
-                      onChange={event => setReference(index, { title: event.target.value })}
-                      placeholder="Silman's Complete Endgame Course"
-                      className={INPUT}
-                    />
-                  </Field>
-                  <Button
-                    kind="quiet"
-                    icon="trash"
-                    title="Remove this reference"
-                    aria-label="Remove this reference"
-                    onClick={() =>
-                      onChange(current => ({
-                        ...current,
-                        references: (current.references ?? []).filter((_, i) => i !== index),
-                      }))
-                    }
-                  />
-                </div>
-                <div className="grid sm:grid-cols-2 gap-2">
-                  <Field label="What it is for">
-                    <input
-                      value={ref.note ?? ''}
-                      onChange={event => setReference(index, { note: event.target.value })}
-                      placeholder="Rook endings"
-                      className={INPUT}
-                    />
-                  </Field>
-                  <Field label="Link">
-                    <input
-                      value={ref.url ?? ''}
-                      onChange={event => setReference(index, { url: event.target.value })}
-                      placeholder="https://"
-                      className={INPUT}
-                    />
-                  </Field>
-                </div>
-              </fieldset>
+              <ReferenceFields
+                key={index}
+                value={ref}
+                noteLabel="What it is for"
+                notePlaceholder="Rook endings"
+                onChange={next => setReference(index, next)}
+                onRemove={() =>
+                  onChange(current => ({
+                    ...current,
+                    references: (current.references ?? []).filter((_, i) => i !== index),
+                  }))
+                }
+              />
             ))}
             <Button
               kind="default"

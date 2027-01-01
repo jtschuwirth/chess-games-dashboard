@@ -941,9 +941,17 @@ export interface PlanTemplateDay {
   tasks: PlanTask[]
 }
 
+/** What a sprint or a week is about, and where to read for it: a reference's note is the chapter. */
+export interface PlanFocus {
+  text: string
+  references?: PlanReference[]
+}
+
 /** A week of one. Named when you want to; "week 3" when you do not. */
 export interface PlanWeek {
   name: string
+  /** What the week is about. Absent when nothing is written. */
+  focus?: PlanFocus
   days: PlanDay[]
   /** The id of the `weekTemplates` entry its days are shown through; absent is the plan's own `template`. */
   template?: string
@@ -1004,6 +1012,8 @@ export interface StudyPlan {
   weekTemplates?: PlanWeekTemplate[]
   /** Weeks per sprint, so the weeks read in groups. Absent when the plan is not in sprints. */
   sprintWeeks?: number
+  /** What each sprint is about, by its place from 0, empty where nothing is written. Absent when none is. */
+  sprintFocus?: PlanFocus[]
   /** What the plan is for, a line each. Absent when none. */
   goals?: string[]
   /** The books and courses it uses. Absent when none. */
