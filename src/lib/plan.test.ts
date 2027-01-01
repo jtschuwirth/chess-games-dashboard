@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { blankTask, boxStates, exerciseLabel, isDaySettled, missRest, pressBox, moveTask, scoreSummary, normalizePlan, planBody, planWithTemplate, scoreTotals, sprintOf, templateChanged, templateFor, weekProgress, withTaskScore } from './plan'
+import { planRecap } from './plan-recap'
 import { DEFAULT_FILTERS } from './dashboard-filters'
 import { matchesCriteria } from './game-filters'
 import { ratingPool } from './rating-change'
@@ -222,4 +223,53 @@ describe('scores by exercise', () => {
     expect('score' in withTaskScore(task, { results: [{}, {}] })).toBe(false)
   })
 
+})
+
+describe('the recap', () => {
+  const chapter = (n: number, done: number): PlanTask => ({ text: `Test - Chapter ${n}`, target: 1, done })
+  const blitz = (done: number): PlanTask => ({ text: 'Blitz', target: 4, done })
+  const plan = normalizePlan({
+    id: 'p',
+    name: 'Recap',
+    startDate: new Date(2026, 8, 28).getTime(),
+    createdAt: 0,
+    weeks: [
+      {
+        name: '',
+        days: [
+          { note: 'tired', tasks: [chapter(1, 1), blitz(1)] },
+          { note: '', tasks: [chapter(2, 1), { ...blitz(1), missed: [3] }] },
+          { note: '', tasks: [blitz(0), { text: 'Once', target: 1, done: 0 }] },
+        ],
+      },
+    ],
+  } as StudyPlan)
+  const noon = (day: number) => new Date(2026, 8, day, 12).getTime()
+
+  it('adds a finished plan up, chapters together and the most missed first', () => {
+    const recap = planRecap(plan, [], noon(1 + 30))!
+    expect(recap.over).toBe(true)
+    expect(recap.progress).toEqual({ done: 4, total: 15 })
+    expect(recap.tasks.map(row => [row.text, row.done, row.total, row.days])).toEqual([
+      ['Blitz', 2, 12, 3],
+      ['Test', 2, 2, 2],
+    ])
+    expect(recap.once).toMatchObject({ done: 0, total: 1, days: 1 })
+    expect(recap.notes.map(note => note.text)).toEqual(['tired'])
+  })
+
+  it('stops at today, where only what was said counts', () => {
+    const recap = planRecap(plan, [], noon(29))!
+    expect(recap.over).toBe(false)
+    // all of Monday, then one chapter, one blitz done and one blitz marked not done
+    expect(recap.progress).toEqual({ done: 4, total: 5 + 3 })
+    expect(planRecap(plan, [], noon(27))).toBeNull()
+  })
+
+  it('counts the games of its own days, and none against an engine', () => {
+    const game = (playedAt: number, more = {}) =>
+      ({ playedAt, source: 'chesscom', timeClass: 'rapid', result: 'win', ...more }) as GameRecord
+    const games = [game(noon(28)), game(noon(27)), game(noon(28), { opponentIsBot: true })]
+    expect(planRecap(plan, games, noon(40))!.games).toMatchObject([{ total: 1, wins: 1 }])
+  })
 })

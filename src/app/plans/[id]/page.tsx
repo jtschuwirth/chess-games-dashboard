@@ -1,11 +1,11 @@
 'use client'
 
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import PageShell, { LoadError, errorText } from '@/components/PageShell'
-import { PlanRatings, PlanRatingStat } from '@/components/PlanRatings'
+import { PlanRatingStat } from '@/components/PlanRatings'
 import PlanBrief from '@/components/PlanBrief'
-import PlanScores from '@/components/PlanScores'
+import PlanRecap from '@/components/PlanRecap'
 import type { DaySave } from '@/components/PlanDayCard'
 import PlanTemplateCard from '@/components/PlanTemplateCard'
 import PlanWeekCard from '@/components/PlanWeekCard'
@@ -14,6 +14,7 @@ import Panel from '@/components/Section'
 import { Progress, Stat, StatRow } from '@/components/ui/Figures'
 import PageHeader from '@/components/ui/PageHeader'
 import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
+import Tabs from '@/components/ui/Tabs'
 import Tag from '@/components/ui/Tag'
 import { deletePlan, getGames, getOpenings, getPlans, getRatingHistory, updatePlan } from '@/lib/firestore'
 import GameRow from '@/components/GameRow'
@@ -43,6 +44,7 @@ import {
   type TaskAt,
 } from '@/lib/plan'
 import { formatRange } from '@/lib/days'
+import { planRecap } from '@/lib/plan-recap'
 import { useCrumb } from '@/lib/use-crumb'
 import { closingRatings, mergeHistory, type RatingHistory } from '@/lib/rating-history'
 import { ghostTarget, useTaskDrag } from '@/lib/use-task-drag'
@@ -50,24 +52,17 @@ import type { GameRecord, NewStudyPlan, OpeningLine, StudyPlan } from '@/types/c
 import Button from '@/components/Button'
 import DraftBanner from '@/components/DraftBanner'
 
-/**
- * Which week to open on arrival: the one today falls in, or failing that the first with
- * anything still to do. A plan you have finished opens on its last week rather than on
- * nothing.
- */
+/** The week to open: the one today falls in, else the first before the plan starts and the last after it. */
 function weekToOpen(plan: StudyPlan): number {
   const today = todayPosition(plan)
   if (today) return today.week
-
-  const unfinished = plan.weeks.findIndex((_, index) => {
-    const { done, total } = weekProgress(plan, index)
-    return total === 0 || done < total
-  })
-  return unfinished === -1 ? Math.max(0, plan.weeks.length - 1) : unfinished
+  return dayDate(plan, 0, 0) > Date.now() ? 0 : Math.max(0, plan.weeks.length - 1)
 }
 
 function PlanBody({ userId, planId }: { userId: string; planId: string }) {
   const router = useRouter()
+  // a game opened from a week comes back to that week
+  const asked = useSearchParams().get('week')
   const [plan, setPlan] = useState<StudyPlan | null>(null)
   const [games, setGames] = useState<GameRecord[]>([])
   const [openings, setOpenings] = useState<OpeningLine[]>([])
@@ -88,8 +83,12 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
   const [saving, setSaving] = useState<string | null>(null)
   /** The day just written, for the word beside its button. */
   const [savedDay, setSavedDay] = useState<string | null>(null)
-  /** The week shown at the top when today is outside the plan. */
-  const [pinned, setPinned] = useState(0)
+  /** The week shown at the top, or null until one is asked for. */
+  const [pinned, setPinned] = useState<number | null>(() =>
+    asked !== null && /^\d+$/.test(asked) ? Number(asked) : null,
+  )
+  /** Null until you pick: a finished plan opens on its recap and any other on its weeks. */
+  const [view, setView] = useState<'recap' | 'weeks' | null>(pinned === null ? null : 'weeks')
   const [templating, setTemplating] = useState(false)
   /** When a draft restored from this device was last edited, or null if there was none. */
   const [restored, setRestored] = useState<number | null>(null)
@@ -102,14 +101,14 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
   const tree = useMemo(() => buildOpeningTree(openings), [openings])
   const changes = useMemo(() => ratingChanges(games), [games])
   const gameRow = useCallback(
-    (game: GameRecord) => (
+    (game: GameRecord, week: number) => (
       <GameRow
         key={game.id}
         userId={userId}
         game={game}
         route={routeSteps(openingRoute(tree, game, gamePositionKeys(game.moves)))}
         change={changes.get(game.id)}
-        href={withFrom(`/games/${game.id}`, `/plans/${planId}`)}
+        href={withFrom(`/games/${game.id}`, `/plans/${planId}?week=${week}`)}
       />
     ),
     [userId, tree, changes, planId],
@@ -157,7 +156,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
           setRestored(null)
         }
 
-        if (found) setPinned(weekToOpen(found))
+        if (found) setPinned(current => current ?? weekToOpen(found))
         setStored(body)
         setMissing(found === null)
         setGames(loadedGames)
@@ -364,10 +363,12 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
 
   if (!plan) return <Skeleton rows={8} />
 
-  const { done, total } = planProgress(plan)
   const today = todayPosition(plan)
   // held rather than derived, or finishing the week would swap the card under your hand
-  const shown = today?.week ?? Math.min(pinned, plan.weeks.length - 1)
+  const shown = Math.min(pinned ?? 0, plan.weeks.length - 1)
+  const recap = planRecap(plan, games)
+  const tab = recap ? (view ?? (recap.over ? 'recap' : 'weeks')) : 'weeks'
+  const { done, total } = recap && tab === 'recap' ? recap.progress : planProgress(plan)
   const scores = scoreTotals(plan)
 
   const week = (index: number, isPinned: boolean) => (
@@ -377,7 +378,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
       plan={plan}
       index={index}
       games={games}
-      gameRow={gameRow}
+      gameRow={game => gameRow(game, index)}
       today={today}
       history={history}
       drag={drag}
@@ -425,7 +426,7 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
       {error && <Notice tone="bad">{error}</Notice>}
 
       <StatRow>
-        <Stat value={`${done} of ${total}`} label="tasks done" />
+        <Stat value={`${done} of ${total}`} label={tab === 'recap' && !recap?.over ? 'tasks done so far' : 'tasks done'} />
         {today && (
           <Stat value={`${weekLabel(plan.weeks[today.week], today.week)}, day ${today.day + 1}`} label="today" />
         )}
@@ -438,59 +439,82 @@ function PlanBody({ userId, planId }: { userId: string; planId: string }) {
         )}
       </StatRow>
 
-      {plan.weeks[shown] && week(shown, true)}
+      {recap && (
+        <Tabs
+          label="Plan views"
+          tabs={[
+            { value: 'recap', label: 'Recap' },
+            { value: 'weeks', label: 'Weeks' },
+          ]}
+          value={tab}
+          onChange={setView}
+        />
+      )}
 
-      <Panel
-        title="All weeks"
-        flush
-        actions={
-          plan.weeks.length < MAX_PLAN_WEEKS && (
-            <Button
-              kind="default"
-              size="sm"
-              icon="plus"
-              onClick={() =>
-                save(current => ({
-                  ...current,
-                  // a new week asks for whatever the last one asks for
-                  weeks: [...current.weeks, buildWeek(templateFrom(current))],
-                }))
-              }
-            >
-              Add a week
-            </Button>
-          )
-        }
-      >
-        <div className="divide-y divide-line">
-          {plan.weeks.map((entry, index) => (
-            <Fragment key={index}>
-              {plan.sprintWeeks && index % plan.sprintWeeks === 0 && (
-                <SprintHeading plan={plan} sprint={index / plan.sprintWeeks} />
-              )}
-              {index === shown ? (
-                <div className="flex items-center gap-3 px-4 nav:px-5 py-3">
-                  <span className="w-4 shrink-0" />
-                  <span className="flex-1 min-w-0 flex items-center gap-x-3 gap-y-1 flex-wrap">
-                    <span className="font-medium text-ink">{weekLabel(entry, index)}</span>
-                    <span className="text-sm text-ink-3">{weekRange(plan, index)}</span>
-                    <Tag tone="you">Open above</Tag>
-                  </span>
-                  <Progress {...weekProgress(plan, index)} />
-                </div>
-              ) : (
-                week(index, false)
-              )}
-            </Fragment>
-          ))}
-        </div>
-      </Panel>
+      {recap && tab === 'recap' ? (
+        <PlanRecap
+          plan={plan}
+          recap={recap}
+          history={history}
+          onWeek={index => {
+            setPinned(index)
+            setView('weeks')
+          }}
+          onChange={save}
+        />
+      ) : (
+        <>
+          {plan.weeks[shown] && week(shown, true)}
 
-      <div className="grid nav:grid-cols-2 gap-5 items-start">
-        <PlanBrief plan={plan} onChange={save} />
-        <PlanRatings plan={plan} history={history} onPools={pools => save(current => ({ ...current, pools }))} />
-        <PlanScores plan={plan} />
-      </div>
+          <Panel
+            title="All weeks"
+            flush
+            actions={
+              plan.weeks.length < MAX_PLAN_WEEKS && (
+                <Button
+                  kind="default"
+                  size="sm"
+                  icon="plus"
+                  onClick={() =>
+                    save(current => ({
+                      ...current,
+                      // a new week asks for whatever the last one asks for
+                      weeks: [...current.weeks, buildWeek(templateFrom(current))],
+                    }))
+                  }
+                >
+                  Add a week
+                </Button>
+              )
+            }
+          >
+            <div className="divide-y divide-line">
+              {plan.weeks.map((entry, index) => (
+                <Fragment key={index}>
+                  {plan.sprintWeeks && index % plan.sprintWeeks === 0 && (
+                    <SprintHeading plan={plan} sprint={index / plan.sprintWeeks} />
+                  )}
+                  {index === shown ? (
+                    <div className="flex items-center gap-3 px-4 nav:px-5 py-3">
+                      <span className="w-4 shrink-0" />
+                      <span className="flex-1 min-w-0 flex items-center gap-x-3 gap-y-1 flex-wrap">
+                        <span className="font-medium text-ink">{weekLabel(entry, index)}</span>
+                        <span className="text-sm text-ink-3">{weekRange(plan, index)}</span>
+                        <Tag tone="you">Open above</Tag>
+                      </span>
+                      <Progress {...weekProgress(plan, index)} />
+                    </div>
+                  ) : (
+                    week(index, false)
+                  )}
+                </Fragment>
+              ))}
+            </div>
+          </Panel>
+
+          <PlanBrief plan={plan} onChange={save} />
+        </>
+      )}
 
       <ConfirmDelete
         label="Delete plan"

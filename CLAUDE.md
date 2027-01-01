@@ -447,6 +447,10 @@ app does; the old notes are kept until each one is upheld or removed.
     which boxes, so one rapid game of two reads as one done and one not; `true` was the whole
     task and is read forward. `taskMissed` is nothing left to say with some not done. Replaces
     *ticking the task clears it* in the note on marking a task as not done.
+30. **A plan is two tabs, Recap and Weeks.** A finished plan opens on the recap and a running
+    one on today. `planRecap` (`lib/plan-recap.ts`) is read off the days reached, nothing is
+    stored, and today counts only what has been said about it. `?week=` opens a week, which is
+    how a game opened from one comes back to it. Ratings and scores are on the recap.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red
