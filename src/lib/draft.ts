@@ -18,7 +18,7 @@
  */
 
 /** What is being drafted. Also the key's prefix, so two kinds cannot collide. */
-export type DraftKind = 'plan' | 'study' | 'guide' | 'daily' | 'studydoc' | 'model'
+export type DraftKind = 'plan' | 'study' | 'guide' | 'daily' | 'studydoc' | 'model' | 'repertoire'
 
 export interface Draft<T> {
   body: T

@@ -11,6 +11,7 @@ import PageShell, { LoadError, errorText } from '@/components/PageShell'
 import PlayerExplorer from '@/components/PlayerExplorer'
 import PlayerFetch from '@/components/PlayerFetch'
 import PlayerForm from '@/components/PlayerForm'
+import RepertoireLinks from '@/components/RepertoireLinks'
 import Panel from '@/components/Section'
 import TagPills from '@/components/TagPills'
 import { LINK } from '@/components/ui'
@@ -158,6 +159,7 @@ function PlayerBody({ userId, playerId }: { userId: string; playerId: string }) 
           <p className="text-base whitespace-pre-wrap max-w-[76ch]">{player.notes}</p>
         </Panel>
       )}
+      <RepertoireLinks userId={userId} field="playerIds" id={playerId} />
       {(saveError || gamesError || error) && <Notice tone="bad">{saveError ?? gamesError ?? error}</Notice>}
 
       <Tabs<Tab>

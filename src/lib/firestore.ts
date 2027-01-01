@@ -60,8 +60,10 @@ import {
   type RatingHistory,
 } from './rating-history'
 import type { DocumentData, Query, QuerySnapshot } from 'firebase/firestore'
+import { packBook, unpackBook, type Book, type Repertoire } from './repertoire'
 import { normalizeSavedFilters, type SavedFilter } from './saved-filters'
 import type {
+  Color,
   DailyGame,
   DrillStat,
   PracticeGame,
@@ -831,6 +833,39 @@ export async function updateOpening(
 
 export async function deleteOpening(userId: string, openingId: string): Promise<void> {
   await deleteDoc(doc(db, 'users', userId, 'patterns', openingId))
+}
+
+/* ------------------------------------------------------------- repertoire */
+
+/** What you have prepared move by move, a document a colour. See `lib/repertoire.ts`. */
+const REPERTOIRES = 'repertoires'
+
+export async function getRepertoire(userId: string, options?: LiveReadOptions<Repertoire>): Promise<Repertoire> {
+  return readLive(
+    query(collection(db, 'users', userId, REPERTOIRES)),
+    snapshot => {
+      const of = (color: Color) => unpackBook(snapshot.docs.find(d => d.id === color)?.data().book)
+      return { white: of('white'), black: of('black') }
+    },
+    options,
+    true,
+  )
+}
+
+/**
+ * Changes one colour's book and returns it. The edit is made to the server's copy and not to
+ * the one on screen, or a laptop left open would write over the lines added on a phone.
+ */
+export async function editRepertoire(userId: string, color: Color, edit: (book: Book) => Book): Promise<Book> {
+  const ref = doc(db, 'users', userId, REPERTOIRES, color)
+  const book = await runTransaction(db, async transaction => {
+    const next = edit(unpackBook((await transaction.get(ref)).data()?.book))
+    transaction.set(ref, { book: packBook(next), updatedAt: Date.now() })
+    return next
+  })
+  // a transaction leaves this device's copy as it was, and the other pages read that one first
+  await getDoc(ref).catch(() => {})
+  return book
 }
 
 /* --------------------------------------------------------- thematic patterns */

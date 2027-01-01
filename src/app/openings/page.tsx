@@ -16,6 +16,7 @@ import Tag from '@/components/ui/Tag'
 import { replayGame } from '@/lib/board'
 import { computeStats, type StatBlock } from '@/lib/stats'
 import OpeningForm from '@/components/OpeningForm'
+import OpeningsTabs from '@/components/OpeningsTabs'
 import TagPills from '@/components/TagPills'
 import { useVocabulary } from '@/lib/use-vocabulary'
 import {
@@ -256,19 +257,22 @@ function OpeningsBody({ userId }: { userId: string }) {
       onClear={() => search({ text: '', color: 'any' })}
       empty={{ title: 'No lines saved yet', text: 'Save a line you play and every game that reached it is counted under it.' }}
       before={
-        (editing || adding) && (
-          <OpeningForm
-            key={editingId ?? 'new'}
-            initial={editing}
-            others={(openings ?? []).filter(opening => opening.id !== editingId)}
-            onSubmit={handleSubmit}
-            vocabulary={openingTags}
-            onClose={() => {
-              setEditingId(null)
-              setAdding(false)
-            }}
-          />
-        )
+        <>
+          <OpeningsTabs value="/openings" />
+          {(editing || adding) && (
+            <OpeningForm
+              key={editingId ?? 'new'}
+              initial={editing}
+              others={(openings ?? []).filter(opening => opening.id !== editingId)}
+              onSubmit={handleSubmit}
+              vocabulary={openingTags}
+              onClose={() => {
+                setEditingId(null)
+                setAdding(false)
+              }}
+            />
+          )}
+        </>
       }
     >
       <div className="grid nav:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-4 items-start">

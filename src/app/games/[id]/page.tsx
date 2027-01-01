@@ -14,6 +14,7 @@ import OpeningRoute from '@/components/OpeningRoute'
 import PageShell, { LoadError, errorText } from '@/components/PageShell'
 import PlayFromHere from '@/components/PlayFromHere'
 import PlayerTags from '@/components/PlayerTags'
+import RepertoirePanel from '@/components/RepertoirePanel'
 import ReviewEditor from '@/components/ReviewEditor'
 import Panel from '@/components/Section'
 import UploadDetails from '@/components/UploadDetails'
@@ -47,6 +48,7 @@ import {
   type Path,
 } from '@/lib/movetree'
 import { backTarget, readFrom, withFrom } from '@/lib/nav'
+import { useBookReadings, useRepertoire } from '@/lib/use-repertoire'
 import {
   alignClocks,
   formatClock,
@@ -458,6 +460,10 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
   /** One replay of every game, kept off the filter path so changing a filter is cheap. */
   const keys = useMemo(() => positionKeyMap(games ?? []), [games])
 
+  const repertoire = useRepertoire(userId)
+  const alone = useMemo(() => (game ? [game] : []), [game])
+  const reading = useBookReadings(repertoire, alone, keys).get(gameId)
+
   const route = useMemo(() => {
     if (!game) return []
     return routeSteps(openingRoute(tree, game, keys.get(game.id) ?? new Map()))
@@ -835,6 +841,15 @@ function GameBody({ userId, gameId }: { userId: string; gameId: string }) {
               </div>
             </div>
           </Panel>
+
+          {reading && (
+            <RepertoirePanel
+              game={game}
+              book={repertoire![game.color]}
+              reading={reading}
+              onShow={() => setMoved(mainPath(moveTree, reading.ply))}
+            />
+          )}
 
           <CurrentMovePanel
             userId={userId}

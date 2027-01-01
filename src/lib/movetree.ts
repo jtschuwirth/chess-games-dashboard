@@ -586,9 +586,9 @@ function tokenize(pgn: string): Token[] {
  * An illegal move ends the line it is in and the rest of that bracket is skipped,
  * rather than the whole paste being thrown away: the same rule the review form
  * follows for a typed line, and the one that keeps a stray token from costing you
- * everything you pasted.
+ * everything you pasted. `onBad` is told each move that ended one.
  */
-export function fromPgn(pgn: string, startFen: string = START_FEN): MoveTree {
+export function fromPgn(pgn: string, startFen: string = START_FEN, onBad?: (san: string) => void): MoveTree {
   const tokens = tokenize(pgn)
   let tree = emptyTree(startFen)
 
@@ -647,6 +647,7 @@ export function fromPgn(pgn: string, startFen: string = START_FEN): MoveTree {
 
     const played = playAt(tree, path, { san: token.text })
     if (!played) {
+      onBad?.(token.text)
       // inside a bracket, abandon the rest of it; at the top level there is nothing
       // left to resume into, so the paste simply ends here
       if (stack.length > 0) skipping = 1

@@ -11,6 +11,7 @@ import { formatTimeControl, userMoveCount } from '@/lib/clocks'
 import { formatDate } from '@/lib/days'
 import type { RouteStep } from '@/lib/opening'
 import type { RatingChange } from '@/lib/rating-change'
+import { readingLine, type BookReading } from '@/lib/repertoire'
 import { hasReview } from '@/lib/review'
 import { tellingOf } from '@/lib/shape'
 import { endingWord } from '@/lib/termination'
@@ -78,6 +79,7 @@ export default function GameTable({
   routeOf,
   changes,
   hrefFor,
+  readings,
 }: {
   userId: string
   games: GameRecord[]
@@ -85,6 +87,8 @@ export default function GameTable({
   routeOf: (game: GameRecord) => RouteStep[]
   changes: Map<string, RatingChange>
   hrefFor: (game: GameRecord) => string
+  /** How each game went against the repertoire, where it entered it. */
+  readings?: Map<string, BookReading>
 }) {
   return (
     <table className="tbl">
@@ -104,6 +108,12 @@ export default function GameTable({
         {games.map(game => {
           const route = routeOf(game)
           const telling = tellingOf(game)
+          const reading = readings?.get(game.id)
+          const book = reading && (
+            <span className={`block text-xs font-normal ${reading.exit === 'you' ? 'text-mistake' : 'text-ink-3'}`}>
+              {readingLine(reading, game)}
+            </span>
+          )
           const opening = route.length > 0 ? <OpeningRoute steps={route} dot={false} className="" /> : game.openingName
           return (
             <tr key={game.id}>
@@ -121,6 +131,7 @@ export default function GameTable({
                         {[route.at(-1)?.name ?? game.openingName, telling?.name ?? endingWord(game), formatDate(game.playedAt)]
                           .filter(Boolean)
                           .join(', ')}
+                        {book}
                       </span>
                     </span>
                   </span>
@@ -137,6 +148,7 @@ export default function GameTable({
                   {opening}
                 </span>
                 {telling && <span className="block text-xs text-ink-3">{telling.name}</span>}
+                {book}
               </td>
               <td className="r">
                 <RatingDelta change={changes.get(game.id)} />

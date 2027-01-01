@@ -316,12 +316,16 @@ export function linkedLines(tree: OpeningNode[], ids: string[]): { node: Opening
 const START_KEY = positionKey(START_FEN)
 
 /** The games that stood in this position, however they got there, and what each played next. */
-export function gamesAt<T extends GameRecord>(games: T[], fen: string): { games: T[]; next: { san: string; games: T[] }[] } {
+export function gamesAt<T extends GameRecord>(
+  games: T[],
+  fen: string,
+  keysOf: (game: GameRecord) => GameKeys = prepKeys,
+): { games: T[]; next: { san: string; games: T[] }[] } {
   const key = positionKey(fen)
   const here: T[] = []
   const next = new Map<string, T[]>()
   for (const game of games) {
-    const ply = key === START_KEY ? 0 : prepKeys(game).get(key)
+    const ply = key === START_KEY ? 0 : keysOf(game).get(key)
     if (ply === undefined) continue
     here.push(game)
     const san = game.moves[ply]

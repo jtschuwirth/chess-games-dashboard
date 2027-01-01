@@ -18,6 +18,7 @@ import {
   type Path,
 } from '@/lib/movetree'
 import Button from '@/components/Button'
+import type { Shape } from '@/lib/shapes'
 import type { Color } from '@/types/chess'
 
 /** How a branch is drawn. The caller says what each node is; this only colours it. */
@@ -50,6 +51,7 @@ export default function MoveTreeBoard({
   onTree,
   orientation = 'white',
   edits = true,
+  onShapes,
   onFlip,
   styleOf,
   badge,
@@ -73,6 +75,8 @@ export default function MoveTreeBoard({
    * anyone meant to make.
    */
   edits?: boolean
+  /** Keeps what is drawn, for a screen that saves drawings its own way. An edited line keeps them in its tree. */
+  onShapes?: (shapes: Shape[]) => void
   orientation?: Color
   onFlip?: () => void
   /** What each node is — the game, yours, a review's line. Default is undifferentiated. */
@@ -106,6 +110,7 @@ export default function MoveTreeBoard({
   const fen = fenAt(tree, path)
   const editable = onTree !== undefined
   const shapes = shapesAt(tree, path)
+  const draw = onShapes ?? (onTree && edits ? (next: Shape[]) => onTree(drawAt(tree, path, next), path) : undefined)
 
   /** The next move along the line you are standing on, for the forward button. */
   const forward = useMemo(() => {
@@ -132,7 +137,7 @@ export default function MoveTreeBoard({
         badge={badge}
         engine={engine}
         shapes={shapes}
-        onShapes={onTree && edits ? next => onTree(drawAt(tree, path, next), path) : undefined}
+        onShapes={draw}
         onPlay={editable ? play : undefined}
       />
 
@@ -172,9 +177,9 @@ export default function MoveTreeBoard({
 
       {footer}
 
-      {editable && edits && (path.length > 0 || shapes.length > 0) && (
+      {((editable && edits && path.length > 0) || (draw && shapes.length > 0)) && (
         <div className="flex items-center gap-1 flex-wrap -ml-2.5">
-          {path.length > 0 && (
+          {editable && edits && path.length > 0 && (
             <>
               <Button
                 kind="quiet"
@@ -197,11 +202,11 @@ export default function MoveTreeBoard({
               </Button>
             </>
           )}
-          {shapes.length > 0 && (
+          {draw && shapes.length > 0 && (
             <Button
               kind="quiet"
               size="sm"
-              onClick={() => onTree(drawAt(tree, path, []), path)}
+              onClick={() => draw([])}
               title="Right-click draws: a press is a circle, a drag an arrow. Shift is red, Alt blue, both yellow"
             >
               Clear the drawings

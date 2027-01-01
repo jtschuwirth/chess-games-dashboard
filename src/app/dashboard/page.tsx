@@ -8,7 +8,7 @@ import Chip from '@/components/Chip'
 import ColorDot from '@/components/ColorDot'
 import FilterBar from '@/components/FilterBar'
 import GameTable from '@/components/GameTable'
-import OpeningTable, { type OpeningRow } from '@/components/OpeningTable'
+import OpeningTable, { type OpeningRow, type TableShow } from '@/components/OpeningTable'
 import PageShell, { LoadError } from '@/components/PageShell'
 import PhasesView from '@/components/PhasesView'
 import RatingPanel from '@/components/RatingPanel'
@@ -43,14 +43,16 @@ import {
 } from '@/lib/opening'
 import { eloTally, ratingPool, type EloTally } from '@/lib/rating-change'
 import { NO_LIST } from '@/lib/ratings'
+import { exitShare, repertoireHref, tallyBook, type BookReading } from '@/lib/repertoire'
 import type { RatingHistory } from '@/lib/rating-history'
 import { averageDecidingMove } from '@/lib/shape'
 import { computeSplit, computeStats, type StatBlock } from '@/lib/stats'
 import { studyTagName } from '@/lib/study-tags'
 import { openSync } from '@/lib/synced'
+import { useBookReadings, useRepertoire } from '@/lib/use-repertoire'
 import { useSlice } from '@/lib/use-slice'
 import { VERDICT_LABEL, verdictTally } from '@/lib/verdict'
-import { SOURCE_LABEL, type GameRecord, type OpeningColor } from '@/types/chess'
+import { COLOR_LABEL, SOURCE_LABEL, type GameRecord, type OpeningColor } from '@/types/chess'
 
 const VIEWS = [
   { value: 'overview', label: 'Overview' },
@@ -86,6 +88,12 @@ function DashboardBody({ userId }: { userId: string }) {
   const [view, setView] = useState<View>(VIEWS.find(entry => entry.value === asked)?.value ?? 'overview')
   const slice = useSlice(userId, view === 'overview' ? {} : { view })
   const { games, scoped, filters, patch, error, reload, bar, search } = slice
+  const readings = useBookReadings(useRepertoire(userId), scoped, slice.positionKeys)
+  const [show, setShow] = useState<TableShow>('count')
+  const openOpenings = (as: TableShow) => {
+    setShow(as)
+    setView('openings')
+  }
 
   return (
     <>
@@ -114,9 +122,9 @@ function DashboardBody({ userId }: { userId: string }) {
               <EmptyState title="No games match these filters">Widen them, or reset them from the bar above.</EmptyState>
             </Panel>
           ) : view === 'overview' ? (
-            <Overview userId={userId} slice={slice} onOpenings={() => setView('openings')} />
+            <Overview userId={userId} slice={slice} readings={readings} onOpenings={openOpenings} />
           ) : view === 'openings' ? (
-            <ByOpening slice={slice} />
+            <ByOpening slice={slice} readings={readings} show={show} />
           ) : (
             <PhasesView games={scoped} filters={filters} patch={patch} />
           )}
@@ -345,7 +353,17 @@ function MissingChanges({ slice: { scoped, changes } }: { slice: Slice }) {
   )
 }
 
-function Overview({ userId, slice, onOpenings }: { userId: string; slice: Slice; onOpenings: () => void }) {
+function Overview({
+  userId,
+  slice,
+  readings,
+  onOpenings,
+}: {
+  userId: string
+  slice: Slice
+  readings: Map<string, BookReading>
+  onOpenings: (show: TableShow) => void
+}) {
   const { scoped, filters, search, changes, routeOf } = slice
   const { overall, white, black } = useMemo(() => computeSplit(scoped), [scoped])
   const pool = useMemo(() => ratingPool(scoped), [scoped])
@@ -434,7 +452,7 @@ function Overview({ userId, slice, onOpenings }: { userId: string; slice: Slice;
           flush
           title="Rating won and lost by opening"
           actions={
-            <button type="button" onClick={onOpenings} className={LINK}>
+            <button type="button" onClick={() => onOpenings('count')} className={LINK}>
               All openings
             </button>
           }
@@ -452,6 +470,10 @@ function Overview({ userId, slice, onOpenings }: { userId: string; slice: Slice;
         <MistakeSummary games={scoped} search={search} />
       </div>
 
+      {readings.size > 0 && (
+        <RepertoireSummary games={scoped} readings={readings} onOpenings={() => onOpenings('book')} />
+      )}
+
       <Panel
         flush
         title="Recent games"
@@ -466,10 +488,82 @@ function Overview({ userId, slice, onOpenings }: { userId: string; slice: Slice;
           games={scoped.slice(0, 5)}
           routeOf={routeOf}
           changes={changes}
+          readings={readings}
           hrefFor={game => withFrom(`/games/${game.id}${search}`, '/dashboard')}
         />
       </Panel>
     </>
+  )
+}
+
+/** How far these games followed the repertoire, and who left it first. */
+function RepertoireSummary({
+  games,
+  readings,
+  onOpenings,
+}: {
+  games: GameRecord[]
+  readings: Map<string, BookReading>
+  onOpenings: () => void
+}) {
+  const of = (list: GameRecord[]) => tallyBook(list.map(game => readings.get(game.id)))
+  const rows = (['white', 'black'] as const).map(color => {
+    const played = games.filter(game => game.color === color)
+    return { color, played: played.length, tally: of(played) }
+  })
+  return (
+    <Panel
+      flush
+      title={
+        <>
+          Your repertoire
+          <Info label="How these are counted">
+            Only games that entered your repertoire count, and book moves are your own. It is left at the last position the
+            two share, so another move order into your line is not leaving it. It says nothing about whether the move was good.
+          </Info>
+        </>
+      }
+      meta={`${of(games).average} book moves a game`}
+      actions={
+        <button type="button" onClick={onOpenings} className={LINK}>
+          By opening
+        </button>
+      }
+    >
+      <table className="tbl">
+        <thead>
+          <tr>
+            <th>Side</th>
+            <th className="r">In it</th>
+            <th className="r">Book moves</th>
+            <th className="r">You left</th>
+            <th className="r hide-m">They left</th>
+            <th className="r hide-m">Line ended</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows
+            .filter(row => row.tally.games > 0)
+            .map(({ color, played, tally }) => (
+              <tr key={color}>
+                <th scope="row">
+                  <ColorDot color={color} size="w-[11px] h-[11px]" className="mr-2 -mt-px" />
+                  <Link href={repertoireHref(color, [])} className="hover:underline">
+                    {COLOR_LABEL[color]}
+                  </Link>
+                </th>
+                <td className="r">
+                  {tally.games} <span className="text-ink-3">of {played}</span>
+                </td>
+                <td className="r font-semibold text-ink">{tally.average}</td>
+                <td className={`r ${tally.exits.you > 0 ? 'text-mistake' : ''}`}>{exitShare(tally, 'you')}%</td>
+                <td className="r hide-m">{exitShare(tally, 'them')}%</td>
+                <td className="r hide-m">{exitShare(tally, 'ended')}%</td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </Panel>
   )
 }
 
@@ -643,7 +737,15 @@ function Highlight({ label, row, figure, note }: { label: string; row: EloRow; f
 
 const side = (color?: OpeningColor) => (color === 'white' ? ' as White' : color === 'black' ? ' as Black' : '')
 
-function ByOpening({ slice }: { slice: Slice }) {
+function ByOpening({
+  slice,
+  readings,
+  show,
+}: {
+  slice: Slice
+  readings: Map<string, BookReading>
+  show: TableShow
+}) {
   const { scoped, tree, path, positionKeys, changes, patch, filters, openingTags } = slice
   const { opening, then } = filters
   const pool = useMemo(() => ratingPool(scoped), [scoped])
@@ -666,6 +768,7 @@ function ByOpening({ slice }: { slice: Slice }) {
       stats: computeStats(games),
       decidedAt: averageDecidingMove(games),
       tally: eloTally(games, changes),
+      book: tallyBook(games.map(game => readings.get(game.id))),
     })
     const matching = (games: GameRecord[], node: OpeningNode) =>
       games.filter(game => gameMatchesNode(game, positionKeys.get(game.id) ?? new Map(), node))
@@ -722,7 +825,7 @@ function ByOpening({ slice }: { slice: Slice }) {
       })
     }
     return result
-  }, [scoped, tree, path, current, positionKeys, changes, patch, unclassified, then, tagged])
+  }, [scoped, tree, path, current, positionKeys, changes, patch, unclassified, then, tagged, readings])
 
   const ply = current?.opening.ply ?? 0
   const picked = current?.opening.name ?? 'Not in a saved opening'
@@ -815,7 +918,7 @@ function ByOpening({ slice }: { slice: Slice }) {
           )}
         </>
       )}
-      <OpeningTable title={title} rows={rows} up={up} rated={pool !== null} />
+      <OpeningTable title={title} rows={rows} up={up} rated={pool !== null} prepared={readings.size > 0} initial={show} />
     </>
   )
 }

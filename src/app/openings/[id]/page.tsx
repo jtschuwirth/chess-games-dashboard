@@ -12,6 +12,7 @@ import Panel from '@/components/Section'
 import ConfirmDelete from '@/components/ConfirmDelete'
 import MoveTreeBoard from '@/components/MoveTreeBoard'
 import OpeningForm from '@/components/OpeningForm'
+import RepertoireLinks from '@/components/RepertoireLinks'
 import TagPills from '@/components/TagPills'
 import { Delta, ResultBar, Stat, StatRow } from '@/components/ui/Figures'
 import Icon from '@/components/ui/Icon'
@@ -400,6 +401,8 @@ function OpeningBody({ userId, openingId }: { userId: string; openingId: string 
               ))}
             </div>
           </Panel>
+
+          <RepertoireLinks userId={userId} field="openingIds" id={openingId} opening={opening} />
 
           {waysIn.length > 1 && (
             <Panel title="Other move orders" flush>

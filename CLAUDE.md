@@ -29,6 +29,11 @@ the patterns those studies are made of, and the model games showing them played.
    *know* about it is a study, so the page lists the studies covering this line and starts
    one from it in a press — carrying over anything written on the line before studies
    existed.
+   The other half of the section is `/openings/repertoire`: **the exact moves you play**, one
+   repertoire as White and one as Black. Paste a PGN or play moves on the board and save them,
+   comment and draw arrows on any move, link a position to openings, studies and players, and see what your
+   opponents played there that you have no answer to. Every game is read against it: how many
+   book moves, and who left it and where, on the game, in the lists and on the dashboard.
 4. `/studies` — what you know, written up once and pointed at from everywhere else. A
    study is created **blank**: a name and a line saying what it is for. What it is about
    is **tags** you pick, from a list you keep at `/studies/tags` — renaming one renames
@@ -231,6 +236,7 @@ src/
 │   ├── profile/page.tsx        # Redirects to settings
 │   ├── openings/page.tsx       # Saved opening lines
 │   ├── openings/[id]/page.tsx  # One opening: the line, its ways in, the lines under it
+│   ├── openings/repertoire/page.tsx # The moves you play, as White and as Black
 │   ├── dashboard/page.tsx      # Overview, by opening, phases and clock
 │   ├── games/page.tsx          # The game list
 │   ├── mistakes/page.tsx       # Every marked move, the heatmap, the tag table
@@ -298,6 +304,8 @@ src/
 │   ├── wait.ts                 # a button that rests between presses, on this device
 │   ├── fast-replay.ts          # a stored game's positions without chess.js, for matching
 │   ├── opening.ts              # position keys, opening parsing, matching
+│   ├── repertoire.ts           # the repertoire as positions: merging, removing, reading a game
+│   ├── use-repertoire.ts       # both repertoires, and every game read against them
 │   ├── study.ts                # a write-up's body: the ideas, the links, the sections
 │   ├── studies.ts              # the study document: tags, the links, the panels
 │   ├── study-sections.ts       # the section kinds, and the section you set up
@@ -467,6 +475,28 @@ app does; the old notes are kept until each one is upheld or removed.
     and `focus` on the week, both written through `PlanFocusNote` and shown with today's tasks on
     Home. Its references are the plan's books with the chapter as the note; one without a link of
     its own opens the book's, matched by title.
+32. **The repertoire is positions, not lines** (`lib/repertoire.ts`). A `Book` maps a position
+    key to the moves saved there and the key each leads to, so two move orders meet by
+    themselves and a comment or a link belongs to the position. One document a colour in
+    `repertoires`, the book packed as one JSON string: one read, and nothing in it indexed.
+    Every change goes through `editRepertoire`, a transaction on the server's copy, so a phone
+    and a laptop cannot undo each other, and so editing needs a connection.
+    **Trying a move is not saving it**: what is not saved is amber with one Save under the
+    board, and taking it off asks nothing. Removing a saved move asks, says how many go with
+    it, and keeps what another order still reaches.
+    **What you draw belongs to the position, like its comment**, and one Save takes both. A
+    `BookNote` holds what is not saved, on the device until it is, and `unsavedIn` says which
+    half differs so only that half is written. `onShapes` on `MoveTreeBoard` is for a screen
+    that keeps drawings outside the tree, as this one does.
+    **A game is read on every visit and nothing is stored on it** (`readGame`), so editing the
+    repertoire re-reads every old game. It left at the **last** position it shared with the
+    book, so a transposition back in is not leaving: `you` had a move prepared and played
+    another, `them` played one you have no answer to, `end` is your line running out. A game
+    that shared only the starting position never entered it and is in no average. Bots are
+    left out. A transposed game opens by the order you have saved (`savedLine`), or the board
+    would offer its move order as something to save. **Leaving your prep is not a mistake**: the game page says what the engine
+    thought of the move on a line of its own, and only where the game is analysed.
+    On By opening it is a third view of the same table, beside Count and Percent.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red
@@ -2436,7 +2466,7 @@ behind `ui/Info`. Colours are the tokens in `globals.css`, never a Tailwind pale
   for the starting position) and is written into the PGN as `[%csl Ge5][%cal Gd4e5]`, which is
   lichess's own form: no new field is stored, and a pasted lichess chapter brings its own.
 
-  `MoveTreeBoard` saves them only where the line can be edited. On any other board they are
+  `MoveTreeBoard` saves them where the line can be edited, or through `onShapes`. On any other board they are
   scratch, kept in the board and gone with the next left click or the next position.
 
   The reader used to strip every `[ ]` before it looked at anything, which took the drawings
@@ -5373,6 +5403,8 @@ yarn test   # vitest: src/**/*.test.ts, the rules that have broken before
   `ignored` field is no longer read or written. Old documents may still carry it; it is inert.
 
 ## Known limitations
+- A repertoire holds about 6,000 moves a colour, since it is one document of 1 MB. Games are
+  read against it for their first 60 half-moves, like the openings.
 - Lichess arena *berserk* games halve the starting clock while still reporting the full
   `clock.initial`, so the first move's time is overstated for them. Nothing else is affected.
 - `clocks` is null on games synced before clock capture existed; a re-sync backfills them.
@@ -5382,6 +5414,11 @@ yarn test   # vitest: src/**/*.test.ts, the rules that have broken before
   says a re-sync repairs an old game, nothing in the app does that any more.
 
 ## Not built yet
+- Spaced repetition of the repertoire. The book has everything a card needs: the position,
+  and the moves you saved there.
+- Taking the repertoire out as a PGN. `/api/export` does not include it either.
+- Drawing circles and arrows by touch, on any board: it takes the right button. They show on a
+  phone.
 - A drill over a study. The pieces are all there — a study names its patterns, and those
   already have the boundary drill behind them — but nothing yet asks a question *about a
   study*, and it is not obvious what the question would be.

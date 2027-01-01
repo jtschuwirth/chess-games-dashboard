@@ -14,6 +14,7 @@ import { EmptyState, Skeleton } from '@/components/ui/States'
 import { withFrom } from '@/lib/nav'
 import { reviewQueue } from '@/lib/review'
 import { openSync } from '@/lib/synced'
+import { useBookReadings, useRepertoire } from '@/lib/use-repertoire'
 import { useSlice } from '@/lib/use-slice'
 import type { GameRecord } from '@/types/chess'
 
@@ -24,6 +25,7 @@ const SHOWS = [
   { value: 'review', label: 'To review' },
   { value: 'lost', label: 'Lost' },
   { value: 'won', label: 'Won' },
+  { value: 'prep', label: 'I left my repertoire' },
 ] as const
 type Show = (typeof SHOWS)[number]['value']
 
@@ -31,7 +33,8 @@ function GamesBody({ userId }: { userId: string }) {
   const asked = useSearchParams().get('show')
   const [show, setShow] = useState<Show>(SHOWS.find(entry => entry.value === asked)?.value ?? 'all')
   const slice = useSlice(userId, show === 'all' ? {} : { show })
-  const { games, scoped, error, reload, bar, search, crumb, routeOf, changes } = slice
+  const { games, scoped, error, reload, bar, search, crumb, routeOf, changes, positionKeys } = slice
+  const readings = useBookReadings(useRepertoire(userId), scoped, positionKeys)
   const [limit, setLimit] = useState(PAGE)
 
   const lists = useMemo<Record<Show, GameRecord[]>>(() => {
@@ -42,8 +45,9 @@ function GamesBody({ userId }: { userId: string }) {
       review: scoped.filter(game => waiting.has(game.id)),
       lost: scoped.filter(game => game.result === 'loss'),
       won: scoped.filter(game => game.result === 'win'),
+      prep: scoped.filter(game => readings.get(game.id)?.exit === 'you'),
     }
-  }, [scoped])
+  }, [scoped, readings])
   const list = lists[show]
 
   return (
@@ -72,7 +76,7 @@ function GamesBody({ userId }: { userId: string }) {
           <QueueNotice />
           <Panel flush>
             <div className="flex items-center gap-2 flex-wrap px-4 nav:px-5 py-3.5 border-b border-line">
-              {SHOWS.map(entry => (
+              {SHOWS.filter(({ value }) => value !== 'prep' || readings.size > 0 || show === 'prep').map(entry => (
                 <Chip
                   key={entry.value}
                   active={show === entry.value}
@@ -101,6 +105,7 @@ function GamesBody({ userId }: { userId: string }) {
                 games={list.slice(0, limit)}
                 routeOf={routeOf}
                 changes={changes}
+                readings={readings}
                 hrefFor={game => withFrom(`/games/${game.id}${search}`, '/games')}
               />
             )}

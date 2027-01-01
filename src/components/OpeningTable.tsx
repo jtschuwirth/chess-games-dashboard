@@ -9,8 +9,12 @@ import Icon from '@/components/ui/Icon'
 import Info from '@/components/ui/Info'
 import Segmented from '@/components/ui/Segmented'
 import type { EloTally } from '@/lib/rating-change'
+import { exitShare, type BookExit, type BookTally } from '@/lib/repertoire'
 import type { StatBlock } from '@/lib/stats'
 import type { OpeningColor } from '@/types/chess'
+
+/** What the columns say: results counted, results as shares, or how far the repertoire went. */
+export type TableShow = 'count' | 'percent' | 'book'
 
 export interface OpeningRow {
   key: string
@@ -21,6 +25,8 @@ export interface OpeningRow {
   /** Average move the analysed games were decided on, the clock's own aside. */
   decidedAt: number | null
   tally: EloTally
+  /** How its games went against your repertoire. */
+  book: BookTally
   /** The saved lines under this one, worked out when it is unfolded. */
   children?: () => OpeningRow[]
   onSelect?: () => void
@@ -35,6 +41,8 @@ export default function OpeningTable({
   rows,
   up,
   rated,
+  prepared = false,
+  initial = 'count',
 }: {
   title: string
   rows: OpeningRow[]
@@ -42,15 +50,24 @@ export default function OpeningTable({
   up?: { label: string; onSelect: () => void }
   /** Whether the slice is one site and one class, which is when a rating adds up. */
   rated: boolean
+  /** Whether any of the games entered the repertoire, which is when it can be shown. */
+  prepared?: boolean
+  initial?: TableShow
 }) {
-  const [show, setShow] = useState<'count' | 'percent'>('count')
+  const [picked, setShow] = useState<TableShow>(initial)
+  const show = prepared || picked !== 'book' ? picked : 'count'
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const percent = show === 'percent'
 
   function draw(row: OpeningRow, depth: number, trail: string): React.ReactNode {
     const id = `${trail}/${row.key}`
     const unfolded = open.has(id)
-    const { stats } = row
+    const { stats, book } = row
+    const exit = (which: BookExit, className: string) => (
+      <td className={`r ${className}`} title={`${book.exits[which]} of ${book.games} games`}>
+        {book.games > 0 && `${exitShare(book, which)}%`}
+      </td>
+    )
     return (
       <Fragment key={id}>
         <tr>
@@ -88,28 +105,40 @@ export default function OpeningTable({
               </div>
             </div>
           </th>
-          <td className="r font-semibold text-ink">{stats.total}</td>
-          <td className="r hide-m text-win">{percent ? `${stats.winPct}%` : stats.wins}</td>
-          <td className="r hide-m">{percent ? `${stats.drawPct}%` : stats.draws}</td>
-          <td className="r hide-m text-loss">{percent ? `${stats.lossPct}%` : stats.losses}</td>
-          <td className="hide-m">
-            <ResultBar wins={stats.wins} draws={stats.draws} losses={stats.losses} />
-          </td>
-          <td className="r font-semibold text-ink">{stats.total > 0 && `${stats.score}%`}</td>
-          <td className="r hide-m whitespace-nowrap">
-            {row.decidedAt !== null && (
-              <>
-                <span className="text-ink-3">move</span> {row.decidedAt}
-              </>
-            )}
-          </td>
-          {rated && (
-            <td
-              className="r"
-              title={row.tally.counted < row.tally.games ? `${row.tally.counted} of ${row.tally.games} games carry a rating change` : undefined}
-            >
-              {row.tally.counted > 0 && <Delta value={Math.round(row.tally.net * 100) / 100} />}
-            </td>
+          <td className={`r font-semibold text-ink ${show === 'book' ? 'hide-m' : ''}`}>{stats.total}</td>
+          {show === 'book' ? (
+            <>
+              <td className="r">{book.games}</td>
+              <td className="r font-semibold text-ink">{book.average}</td>
+              {exit('you', book.exits.you > 0 ? 'text-mistake' : '')}
+              {exit('them', 'hide-m')}
+              {exit('ended', 'hide-m')}
+            </>
+          ) : (
+            <>
+              <td className="r hide-m text-win">{percent ? `${stats.winPct}%` : stats.wins}</td>
+              <td className="r hide-m">{percent ? `${stats.drawPct}%` : stats.draws}</td>
+              <td className="r hide-m text-loss">{percent ? `${stats.lossPct}%` : stats.losses}</td>
+              <td className="hide-m">
+                <ResultBar wins={stats.wins} draws={stats.draws} losses={stats.losses} />
+              </td>
+              <td className="r font-semibold text-ink">{stats.total > 0 && `${stats.score}%`}</td>
+              <td className="r hide-m whitespace-nowrap">
+                {row.decidedAt !== null && (
+                  <>
+                    <span className="text-ink-3">move</span> {row.decidedAt}
+                  </>
+                )}
+              </td>
+              {rated && (
+                <td
+                  className="r"
+                  title={row.tally.counted < row.tally.games ? `${row.tally.counted} of ${row.tally.games} games carry a rating change` : undefined}
+                >
+                  {row.tally.counted > 0 && <Delta value={Math.round(row.tally.net * 100) / 100} />}
+                </td>
+              )}
+            </>
           )}
         </tr>
         {unfolded && row.children?.().map(child => draw(child, depth + 1, id))}
@@ -125,7 +154,8 @@ export default function OpeningTable({
           {title}
           <Info label="How games are counted">
             A game counts for every line it reached, by any move order, so one game can be in several rows. Decided is the
-            average move the analysed games were won, lost or levelled for good.
+            average move the analysed games were won, lost or levelled for good. Under Repertoire, the shares are of the
+            games that entered it, and book moves are your own.
           </Info>
         </>
       }
@@ -143,6 +173,7 @@ export default function OpeningTable({
             options={[
               { value: 'count', label: 'Count' },
               { value: 'percent', label: 'Percent' },
+              ...(prepared ? [{ value: 'book' as const, label: 'Repertoire' }] : []),
             ]}
           />
         </>
@@ -155,14 +186,26 @@ export default function OpeningTable({
           <thead>
             <tr>
               <th className="nav:w-[32%]">Opening</th>
-              <th className="r">Games</th>
-              <th className="r hide-m">Won</th>
-              <th className="r hide-m">Drawn</th>
-              <th className="r hide-m">Lost</th>
-              <th className="hide-m w-[13%]" aria-label="Results" />
-              <th className="r">Score</th>
-              <th className="r hide-m">Decided</th>
-              {rated && <th className="r">Rating</th>}
+              <th className={`r ${show === 'book' ? 'hide-m' : ''}`}>Games</th>
+              {show === 'book' ? (
+                <>
+                  <th className="r">In it</th>
+                  <th className="r">Book moves</th>
+                  <th className="r">You left</th>
+                  <th className="r hide-m">They left</th>
+                  <th className="r hide-m">Line ended</th>
+                </>
+              ) : (
+                <>
+                  <th className="r hide-m">Won</th>
+                  <th className="r hide-m">Drawn</th>
+                  <th className="r hide-m">Lost</th>
+                  <th className="hide-m w-[13%]" aria-label="Results" />
+                  <th className="r">Score</th>
+                  <th className="r hide-m">Decided</th>
+                  {rated && <th className="r">Rating</th>}
+                </>
+              )}
             </tr>
           </thead>
           <tbody>{rows.map(row => draw(row, 0, ''))}</tbody>

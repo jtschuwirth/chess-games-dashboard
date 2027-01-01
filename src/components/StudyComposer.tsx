@@ -10,6 +10,7 @@ import { Caption, Field } from '@/components/Label'
 import Modal from '@/components/Modal'
 import { LoadError, errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
+import RepertoireLinks from '@/components/RepertoireLinks'
 import StudySectionCard, { type SectionData } from '@/components/StudySectionCard'
 import TagPills from '@/components/TagPills'
 import TagPractice from '@/components/TagPractice'
@@ -617,6 +618,7 @@ export default function StudyComposer({
         </div>
       )}
 
+      {!editing && <RepertoireLinks userId={userId} field="studyIds" id={studyId} />}
       {!editing && <TagPractice userId={userId} field="studyIds" id={studyId} />}
 
       <Modal open={adding} onClose={() => setAdding(false)} title="Add a section" width="34rem">
