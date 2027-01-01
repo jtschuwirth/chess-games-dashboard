@@ -30,7 +30,7 @@ the patterns those studies are made of, and the model games showing them played.
    one from it in a press — carrying over anything written on the line before studies
    existed.
    The other half of the section is `/openings/repertoire`: **the exact moves you play**, one
-   repertoire as White and one as Black. Paste a PGN or play moves on the board and save them,
+   repertoire as White and one as Black. Import a PGN, pasted or as a file, or play moves on the board and save them,
    comment and draw arrows on any move, link a position to openings, studies and players, and see what your
    opponents played there that you have no answer to. Every game is read against it: how many
    book moves, and who left it and where, on the game, in the lists and on the dashboard.

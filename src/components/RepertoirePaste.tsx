@@ -2,9 +2,8 @@
 
 import { useMemo, useState } from 'react'
 import FormDialog from '@/components/FormDialog'
-import { Field } from '@/components/Label'
 import { errorText } from '@/components/PageShell'
-import { TEXTAREA } from '@/components/ui'
+import PgnField from '@/components/PgnField'
 import Segmented from '@/components/ui/Segmented'
 import { addTree, countMoves, readPgn, type Repertoire } from '@/lib/repertoire'
 import type { MoveTree } from '@/lib/movetree'
@@ -51,7 +50,7 @@ export default function RepertoirePaste({
     <FormDialog
       open
       onClose={onClose}
-      title="Paste a PGN"
+      title="Import a PGN"
       submit={`Add to ${COLOR_LABEL[color]}`}
       width="38rem"
       busy={busy}
@@ -65,16 +64,14 @@ export default function RepertoirePaste({
         onChange={setColor}
         options={(['white', 'black'] as const).map(value => ({ value, label: COLOR_LABEL[value] }))}
       />
-      <Field label="PGN" hint="A line, a game or a whole study. Variations and comments come with it.">
-        <textarea
-          data-autofocus
-          value={text}
-          onChange={event => setText(event.target.value)}
-          rows={9}
-          placeholder="1.e4 c6 2.d4 d5 (2...g6 3.Nc3) 3.e5 Bf5"
-          className={TEXTAREA}
-        />
-      </Field>
+      <PgnField
+        data-autofocus
+        value={text}
+        onChange={setText}
+        rows={9}
+        placeholder="1.e4 c6 2.d4 d5 (2...g6 3.Nc3) 3.e5 Bf5"
+        hint="A line, a game or a whole study, pasted or from a file. Variations and comments come with it."
+      />
       {text.trim() && (
         <div role="status" className="flex flex-col gap-1 text-sm">
           <p className="text-ink">

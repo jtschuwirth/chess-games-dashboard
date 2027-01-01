@@ -297,7 +297,7 @@ function RepertoireBody({ userId }: { userId: string }) {
           }))}
         />
         <Button kind="default" icon="import" onClick={() => setPasting(true)} className="ml-auto">
-          Paste a PGN
+          Import a PGN
         </Button>
       </div>
 

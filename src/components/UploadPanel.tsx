@@ -2,8 +2,9 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import PgnField from '@/components/PgnField'
 import Panel from '@/components/Section'
-import { INPUT, LINK, TEXTAREA } from '@/components/ui'
+import { INPUT, LINK } from '@/components/ui'
 import { Result } from '@/components/ui/Figures'
 import Segmented from '@/components/ui/Segmented'
 import { Notice } from '@/components/ui/States'
@@ -194,38 +195,13 @@ export default function UploadPanel({
     <Panel title={rows === null ? 'Paste a game' : 'Check what was read'}>
       {rows === null ? (
         <>
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-3">
-              <label htmlFor="pgn" className="text-sm font-medium text-ink">
-                PGN
-              </label>
-              <label className={`${LINK} cursor-pointer has-focus-visible:outline-2`}>
-                Choose a file
-                <input
-                  type="file"
-                  accept=".pgn,text/plain"
-                  className="sr-only"
-                  onChange={async event => {
-                    const file = event.target.files?.[0]
-                    if (file) setPgn(await file.text())
-                    event.target.value = ''
-                  }}
-                />
-              </label>
-            </div>
-            <textarea
-              id="pgn"
-              value={pgn}
-              onChange={event => setPgn(event.target.value)}
-              rows={7}
-              placeholder="Paste one game or a whole file, a Lichess study export included"
-              className={TEXTAREA}
-            />
-            <span className="text-sm text-ink-3">
-              Games you import count in every view, like synced ones. Nothing is stored until you have
-              checked them.
-            </span>
-          </div>
+          <PgnField
+            value={pgn}
+            onChange={setPgn}
+            rows={7}
+            placeholder="Paste one game or a whole file, a Lichess study export included"
+            hint="Games you import count in every view, like synced ones. Nothing is stored until you have checked them."
+          />
 
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium text-ink">I played</span>
