@@ -279,7 +279,8 @@ function RepertoireBody({ userId }: { userId: string }) {
   const next = [
     ...prepared.map(san => ({ san, games: played.next.find(move => move.san === san)?.games ?? [] })),
     ...played.next.filter(move => !prepared.includes(move.san)),
-  ]
+    // most played first, as the filters leave it, and the order they are saved in between equals
+  ].sort((a, b) => b.games.length - a.games.length)
   const goes = ply > 0 && isSaved(ply - 1) ? countMoves(book) - countMoves(removeMove(book, keys[ply - 1], full[ply - 1])) : 0
   const lost = tried.length > 0 && countMoves(addLine(book, tried)) > countMoves(book) && !isParentLine(tried, line) && tried.join() !== line.join()
 
