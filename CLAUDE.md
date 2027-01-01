@@ -377,6 +377,8 @@ app does; the old notes are kept until each one is upheld or removed.
 9. **Delete asks in a dialog**, not inline.
 10. **The board comes first at every width**, with the graph, the moves and the current move
     beside it.
+    The engine's good moves are behind a button, asked for move by move, so that looking at a
+    mistake does not give its answer away.
 11. **Imported games and tags are tabs of `/settings`**; `/profile`, `/uploads` and `/tags`
     redirect there. Replaces *Uploads are a section, not a box at the bottom of the profile*.
 12. **The game list has a page of its own**, `/games`; the dashboard shows the five latest.

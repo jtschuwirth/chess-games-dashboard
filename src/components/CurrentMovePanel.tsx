@@ -61,6 +61,9 @@ export default function CurrentMovePanel({
 }) {
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  /** The move whose answer was asked for, so that stepping to another one hides its own. */
+  const [revealed, setRevealed] = useState<string | null>(null)
+  const here = `${game.id}:${ply}`
   const queue = useAnalysisQueue()
   const place = placeOf(queue, game.id)
 
@@ -138,7 +141,12 @@ export default function CurrentMovePanel({
           )}
         </p>
 
-        {fault && !dismissed && good.length > 0 && (
+        {fault && !dismissed && good.length > 0 && revealed !== here && (
+          <Button kind="default" className="self-start" onClick={() => setRevealed(here)}>
+            {good.length === 1 ? 'Show the good move' : `Show the ${good.length} good moves`}
+          </Button>
+        )}
+        {fault && !dismissed && good.length > 0 && revealed === here && (
           <div className="grid gap-2 grid-cols-2">
             {good.map(candidate => (
               <Button
