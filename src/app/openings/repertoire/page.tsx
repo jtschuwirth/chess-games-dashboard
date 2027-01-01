@@ -335,11 +335,19 @@ function RepertoireBody({ userId }: { userId: string }) {
           <h2 className="text-base font-semibold text-ink">
             {inside ? `From ${moveLabel(START_FEN, within - 1, full[within - 1], true)}` : 'Whole repertoire'}
           </h2>
+          {/* the same labels at every move, or a longer one takes a second line and the board jumps */}
           <StatRow>
-            <Stat value={tally.games} label={inside ? 'Games that got here' : 'Games'} />
+            <Stat value={tally.games} label="Games" />
             <Stat
-              value={tally.average ?? 'None'}
-              label={inside && tally.games > 0 ? `Book moves a game, ${further} after this` : 'Book moves a game'}
+              value={
+                <span className="whitespace-nowrap">
+                  {tally.average ?? 'None'}
+                  {inside && tally.games > 0 && (
+                    <span className="ml-2 text-sm font-normal text-ink-3">{further} after this</span>
+                  )}
+                </span>
+              }
+              label="Book moves a game"
               title="Your own moves, counted from move 1"
             />
             {(['you', 'them'] as const).map(exit => (
@@ -350,7 +358,7 @@ function RepertoireBody({ userId }: { userId: string }) {
                 title={`${tally.exits[exit]} of ${tally.games} games`}
               />
             ))}
-            <Stat value={countMoves(bookFrom(book, keys[within]))} label={inside ? 'Moves prepared after this' : 'Moves prepared'} />
+            <Stat value={countMoves(bookFrom(book, keys[within]))} label="Moves prepared" />
           </StatRow>
         </section>
       )}
