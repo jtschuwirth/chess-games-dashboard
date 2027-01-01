@@ -1377,6 +1377,19 @@ export async function saveSavedFilters(userId: string, savedFilters: SavedFilter
   await setDoc(doc(db, 'users', userId), { savedFilters }, { merge: true })
 }
 
+/** The saved filters, and the id of the one Home deals from. Null is Home's own. */
+export async function getHomeFilters(userId: string): Promise<{ saved: SavedFilter[]; picked: string | null }> {
+  const data = await getProfileDoc(userId, { fresh: true })
+  return {
+    saved: normalizeSavedFilters(data?.savedFilters),
+    picked: typeof data?.homeFilter === 'string' ? data.homeFilter : null,
+  }
+}
+
+export async function saveHomeFilter(userId: string, homeFilter: string | null): Promise<void> {
+  await setDoc(doc(db, 'users', userId), { homeFilter }, { merge: true })
+}
+
 /**
  * Take tags off every document carrying them, in a collection whose documents hold a
  * `tags` list — studies, patterns, saved openings. Removing a word from a vocabulary has

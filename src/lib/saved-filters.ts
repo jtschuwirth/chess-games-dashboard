@@ -18,6 +18,9 @@ export function filterQuery(raw: string): string {
   return params.toString()
 }
 
+/** Whether it is about the positions in your games, and not another part of Practice. */
+export const ofGames = (saved: SavedFilter) => !new URLSearchParams(saved.query).has('drill')
+
 /** Whether two sets narrow by the same things, whatever order they were picked in. */
 export function sameFilters(a: string, b: string, ignore: string[] = []): boolean {
   const plain = (raw: string) =>

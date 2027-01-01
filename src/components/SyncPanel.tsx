@@ -94,7 +94,7 @@ function SyncForm({
   }
 
   const [sources, setSources] = useState<ProviderSource[]>(['chesscom', 'lichess'])
-  const [timeClasses, setTimeClasses] = useState<TimeClass[]>(['blitz', 'rapid'])
+  const [timeClasses, setTimeClasses] = useState<TimeClass[]>(['blitz', 'rapid', 'classical'])
   const [mode, setMode] = useState<SyncMode>('new')
   const [running, setRunning] = useState(false)
   const [messages, setMessages] = useState<string[]>([])

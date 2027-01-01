@@ -5,37 +5,40 @@ import Link from 'next/link'
 import Board from '@/components/Board'
 import Button from '@/components/Button'
 import { MarkCount } from '@/components/GameTable'
-import { LoadError } from '@/components/PageShell'
+import { LoadError, errorText } from '@/components/PageShell'
 import { RatingChart } from '@/components/RatingPanel'
 import { FocusText } from '@/components/PlanFocusNote'
 import Panel from '@/components/Section'
 import { LINK } from '@/components/ui'
 import { Delta, Result } from '@/components/ui/Figures'
 import Icon from '@/components/ui/Icon'
+import Menu from '@/components/ui/Menu'
 import PageHeader from '@/components/ui/PageHeader'
 import { EmptyState, Skeleton } from '@/components/ui/States'
 import { userMoveCount } from '@/lib/clocks'
-import { DEFAULT_FILTERS, writeFilters, type Filters } from '@/lib/dashboard-filters'
+import { DEFAULT_FILTERS, readFilters, writeFilters, type Filters } from '@/lib/dashboard-filters'
 import { chessDayKey, formatLongDay, keyToDate, startOfDay } from '@/lib/days'
-import { buildDrillCards, dealCard, inRecordState, matchesRecord, type RecordState } from '@/lib/drill'
-import { getPatterns, getPlans, getRatingHistory } from '@/lib/firestore'
+import { buildDrillCards, dealCard, inRecordState, matchesDrill, matchesRecord, readRecordFilter } from '@/lib/drill'
+import { getHomeFilters, getPatterns, getPlans, getRatingHistory, saveHomeFilter } from '@/lib/firestore'
 import { sinceTimestamp } from '@/lib/game-filters'
+import { readMoveFilter } from '@/lib/mistakes'
 import { withFrom } from '@/lib/nav'
 import { dueCards } from '@/lib/internalise'
 import { focusOf, resolveDay, taskComplete, taskMissed, templateFor, todayPosition } from '@/lib/plan'
 import { historyRange, seriesInRange, type RatingHistory } from '@/lib/rating-history'
 import { poolKey } from '@/lib/ratings'
 import { reviewQueue } from '@/lib/review'
+import { ofGames, type SavedFilter } from '@/lib/saved-filters'
 import { scopeGames } from '@/lib/scope'
 import { openSync, useSyncCount } from '@/lib/synced'
 import { endingWord } from '@/lib/termination'
 import { useSlice } from '@/lib/use-slice'
 import type { GameRecord, PatternRecord, StudyPlan } from '@/types/chess'
 
-/** What Home deals from: recent games, and the positions still to learn in them. */
+/** What Home reads, and what it deals until you pick a filter of yours: the positions still to learn. */
 const RECENT: Filters = { ...DEFAULT_FILTERS, since: '3m' }
-const TO_LEARN: RecordState[] = ['new', 'missed']
-const PRACTICE = `/learn${writeFilters(RECENT)}&record=${TO_LEARN.join(',')}`
+const TO_LEARN = `${writeFilters(RECENT).slice(1)}&record=new,missed`
+const OWN_NAME = 'Last 3 months'
 
 const RESULT_WORD = { win: 'won', draw: 'drawn', loss: 'lost' }
 
@@ -153,6 +156,86 @@ function PatternsCard({ patterns, now }: { patterns: PatternRecord[]; now: numbe
   )
 }
 
+/** The positions a filter finds, to start on. It is one you saved, or Home's own. */
+function PositionsCard({
+  cards,
+  games,
+  query,
+  saved,
+  chosen,
+  error,
+  onPick,
+}: {
+  cards: ReturnType<typeof buildDrillCards>
+  /** The games they were looked for in. */
+  games: GameRecord[]
+  query: string
+  saved: SavedFilter[]
+  chosen: SavedFilter | undefined
+  error: string | null
+  onPick: (id: string | null) => void
+}) {
+  const preview = useMemo(() => {
+    const first = cards[0]
+    return first ? dealCard(first, games.find(game => game.id === first.gameId)) : null
+  }, [cards, games])
+  const missed = cards.filter(card => inRecordState(card.stat, 'missed')).length
+
+  return (
+    <section className={`bg-surface border border-line rounded-card grid ${preview ? 'sm:grid-cols-2' : ''}`}>
+      {preview && (
+        <div className="p-5">
+          <Board fen={preview.fen} orientation={preview.color} />
+        </div>
+      )}
+      <div className={`p-6 flex flex-col items-start justify-center gap-4 ${preview ? 'max-sm:pt-0' : ''}`}>
+        {saved.length > 0 && (
+          <Menu label="From" value={chosen?.name ?? OWN_NAME} set={chosen !== undefined}>
+            {close => (
+              <div className="flex flex-col -m-2">
+                {[{ id: null, name: OWN_NAME }, ...saved].map(one => (
+                  <button
+                    key={one.id}
+                    type="button"
+                    aria-pressed={one.id === (chosen?.id ?? null)}
+                    onClick={() => {
+                      onPick(one.id)
+                      close()
+                    }}
+                    className={`px-2.5 py-2 rounded-control text-left text-sm ${
+                      one.id === (chosen?.id ?? null) ? 'bg-fill-you text-you' : 'hover:bg-raised hover:text-ink'
+                    }`}
+                  >
+                    {one.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Menu>
+        )}
+        {error && <p className="text-sm text-loss">{error}</p>}
+        <div className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold text-ink">{plural(cards.length, 'position')} to practise</h2>
+          <p>
+            {chosen
+              ? `From your filter, in ${plural(games.length, 'game')}.`
+              : `From mistakes in your last 3 months, ${plural(games.length, 'game')}.`}
+            {missed > 0 && ` You got ${missed} of them wrong last time.`}
+          </p>
+        </div>
+        {cards.length > 0 && (
+          <Button size="lg" href={`/learn?${query}&start=1`}>
+            Start practising
+          </Button>
+        )}
+        <Link href={`/learn?${query}`} className={LINK}>
+          Choose different positions
+        </Link>
+      </div>
+    </section>
+  )
+}
+
 /** What to do next: positions to practise, games to review, today's plan and what is due. */
 export default function HomeToday({ userId }: { userId: string }) {
   const { games, tree, positionKeys, routeOf, error, reload } = useSlice(userId)
@@ -182,22 +265,61 @@ export default function HomeToday({ userId }: { userId: string }) {
     () => scopeGames(games ?? [], tree, positionKeys, RECENT),
     [games, tree, positionKeys],
   )
-  const cards = useMemo(
-    () => buildDrillCards(recent).filter(card => matchesRecord(card.stat, TO_LEARN)),
-    [recent],
+
+  /** Null until it is read, so the card does not open on one set and turn into another. */
+  const [home, setHome] = useState<{ saved: SavedFilter[]; picked: string | null } | null>(null)
+  const [homeError, setHomeError] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    getHomeFilters(userId)
+      .catch(() => ({ saved: [], picked: null }))
+      .then(found => live && setHome({ ...found, saved: found.saved.filter(ofGames) }))
+    return () => {
+      live = false
+    }
+  }, [userId])
+  // one deleted since is not found, and Home is back on its own
+  const chosen = home?.saved.find(one => one.id === home.picked)
+  const query = chosen?.query ?? TO_LEARN
+  const asked = useMemo(
+    () => scopeGames(games ?? [], tree, positionKeys, readFilters(new URLSearchParams(query))),
+    [games, tree, positionKeys, query],
   )
-  const preview = useMemo(() => {
-    const first = cards[0]
-    return first ? dealCard(first, recent.find(game => game.id === first.gameId)) : null
-  }, [cards, recent])
+  const cards = useMemo(() => {
+    const params = new URLSearchParams(query)
+    const moves = readMoveFilter(params)
+    const record = readRecordFilter(params)
+    return buildDrillCards(asked).filter(card => matchesRecord(card.stat, record) && matchesDrill(card, moves))
+  }, [asked, query])
+
+  /** Shows the pick at once, and takes it back if it could not be kept. */
+  async function pickFilter(picked: string | null) {
+    const before = home
+    setHome(current => current && { ...current, picked })
+    try {
+      await saveHomeFilter(userId, picked)
+      setHomeError(null)
+    } catch (caught) {
+      setHome(before)
+      setHomeError(errorText(caught, 'That could not be saved.'))
+    }
+  }
+
   const waiting = useMemo(() => reviewQueue(recent), [recent])
-  const missed = cards.filter(card => inRecordState(card.stat, 'missed')).length
 
   return (
     <>
       <PageHeader
         title={greeting(now)}
         sub={`${formatLongDay(now)}. ${games && games.length > 0 ? lastGameLine(games, now) : ''}`}
+        actions={
+          games !== null &&
+          games.length > 0 && (
+            <Button kind="default" icon="sync" onClick={openSync}>
+              Get new games
+            </Button>
+          )
+        }
       />
       {error ? (
         <LoadError message={error} onRetry={reload} />
@@ -223,29 +345,21 @@ export default function HomeToday({ userId }: { userId: string }) {
       ) : (
         <div className="grid gap-4 nav:grid-cols-[minmax(0,1fr)_380px] items-start">
           <div className="flex flex-col gap-4 min-w-0">
-            {cards.length > 0 && (
-              <section className="bg-surface border border-line rounded-card grid sm:grid-cols-2">
-                {preview && (
-                  <div className="p-5">
-                    <Board fen={preview.fen} orientation={preview.color} />
-                  </div>
-                )}
-                <div className="p-6 max-sm:pt-0 flex flex-col items-start justify-center gap-4">
-                  <div className="flex flex-col gap-2">
-                    <h2 className="text-lg font-semibold text-ink">{plural(cards.length, 'position')} to practise</h2>
-                    <p>
-                      From mistakes in your last 3 months, {plural(recent.length, 'game')}.
-                      {missed > 0 && ` You got ${missed} of them wrong last time.`}
-                    </p>
-                  </div>
-                  <Button size="lg" href={`${PRACTICE}&start=1`}>
-                    Start practising
-                  </Button>
-                  <Link href={PRACTICE} className={LINK}>
-                    Choose different positions
-                  </Link>
-                </div>
-              </section>
+            {!home ? (
+              <Skeleton rows={4} />
+            ) : (
+              // with filters of yours an empty one still shows, or there would be nowhere to pick another
+              (cards.length > 0 || home.saved.length > 0) && (
+                <PositionsCard
+                  cards={cards}
+                  games={asked}
+                  query={query}
+                  saved={home.saved}
+                  chosen={chosen}
+                  error={homeError}
+                  onPick={pickFilter}
+                />
+              )
             )}
 
             {waiting.length > 0 && (
@@ -289,7 +403,7 @@ export default function HomeToday({ userId }: { userId: string }) {
               </Panel>
             )}
 
-            {cards.length === 0 && waiting.length === 0 && (
+            {home?.saved.length === 0 && cards.length === 0 && waiting.length === 0 && (
               <Panel>
                 <EmptyState
                   title="Nothing waiting for you"

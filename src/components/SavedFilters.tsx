@@ -8,7 +8,7 @@ import { Field } from '@/components/Label'
 import { errorText } from '@/components/PageShell'
 import { INPUT } from '@/components/ui'
 import { getSavedFilters, saveSavedFilters } from '@/lib/firestore'
-import { filterQuery, sameFilters, updatedQuery, type SavedFilter } from '@/lib/saved-filters'
+import { filterQuery, ofGames, sameFilters, updatedQuery, type SavedFilter } from '@/lib/saved-filters'
 
 /**
  * The filters you named, each one press away, and the way to keep the ones that are on now.
@@ -49,7 +49,7 @@ export default function SavedFilters({
 
   const ignore = gamesOnly ? ['record'] : []
   const narrowed = !sameFilters(current, '', [...ignore, 'drill'])
-  const shown = (saved ?? []).filter(one => !gamesOnly || !new URLSearchParams(one.query).has('drill'))
+  const shown = (saved ?? []).filter(one => !gamesOnly || ofGames(one))
   const on = narrowed ? shown.find(one => sameFilters(one.query, current, ignore)) : undefined
   if (on && on.id !== last) setLast(on.id)
   const changed = narrowed && !on ? shown.find(one => one.id === last) : undefined

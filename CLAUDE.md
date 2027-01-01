@@ -353,7 +353,7 @@ app does; the old notes are kept until each one is upheld or removed.
 1. **Panels do not fold.** The dashboard is three tabs: Overview, By opening, Phases and
    clock. Replaces *Every dashboard panel folds, and stays folded*.
 2. **Sync is in the sidebar on every page**, in a dialog that also holds Refresh, now called
-   *Read again*. Replaces *Sync lives where you notice games are missing*.
+   *Read again*. Home's *Get new games* opens the same one. Replaces *Sync lives where you notice games are missing*.
 3. **A sidebar replaces the menu, and Home says what to do next.** On a phone it is a bar at
    the foot and `/menu`. The first breadcrumb is what Back was. Replaces *The menu replaces
    `← Home`* and *The home page scrolls and lays out in two columns*.
@@ -436,6 +436,8 @@ app does; the old notes are kept until each one is upheld or removed.
     string the pages already write (`lib/saved-filters.ts`), so a new filter needs nothing
     there. On Practice for every part, and on Mistakes for the ones about your games, which
     leaves a saved practice record alone. Replaces *There are no saved slices*.
+    **Home deals from one of them**, picked on its card and kept as its id in `homeFilter`, so
+    changing the filter changes Home. None picked, or one deleted since, is Home's own.
 26. **Stats are read off the records**, nothing is stored for them (`lib/practice-stats.ts`): by
     kind, tag, pattern, and the moves filter's own rows, each row a drill of itself. They are
     ranked by a rate that starts from one right and one wrong, so one miss in one does not
