@@ -17,7 +17,7 @@ import {
   openingsMet,
   readGame,
   readPgn,
-  recentExits,
+  openExits,
   removeMove,
   repertoireHref,
   runsOf,
@@ -201,7 +201,7 @@ it('lists where both colours were left lately, the latest first and the same mov
   const readings = new Map(
     games.map(game => [game.id, readGame(repertoire[game.color], game, gamePositionKeys(game.moves))!]),
   )
-  const found = recentExits(repertoire, games, readings)
+  const found = openExits(repertoire, games, readings)
   expect(found.map(one => [one.color, one.exit, one.line.join(' '), one.games.map(game => game.id).join()])).toEqual([
     ['black', 'you', 'e4 e5', 'c,a'],
     ['white', 'them', 'e4 c5', 'b'],
@@ -209,7 +209,7 @@ it('lists where both colours were left lately, the latest first and the same mov
 
   // only what is written on that move, in the latest game, takes your own slip off
   const noted = (id: string, ply: number) =>
-    recentExits(
+    openExits(
       repertoire,
       games.map(game => (game.id === id ? { ...game, review: { mistakes: [], notes: '', moveNotes: [{ ply }] } } : game)) as GameRecord[],
       readings,

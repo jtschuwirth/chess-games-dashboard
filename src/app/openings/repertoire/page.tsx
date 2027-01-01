@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import Button from '@/components/Button'
 import ColorDot from '@/components/ColorDot'
@@ -14,6 +15,7 @@ import RepertoireLines from '@/components/RepertoireLines'
 import RepertoirePaste from '@/components/RepertoirePaste'
 import RepertoirePosition, { type LinkItems } from '@/components/RepertoirePosition'
 import Panel from '@/components/Section'
+import { LINK } from '@/components/ui'
 import { ResultBar, Stat, StatRow } from '@/components/ui/Figures'
 import PageHeader from '@/components/ui/PageHeader'
 import Segmented from '@/components/ui/Segmented'
@@ -303,6 +305,11 @@ function RepertoireBody({ userId }: { userId: string }) {
 
   return (
     <>
+      {slice.crumb && (
+        <Link href={slice.crumb.href} className={`${LINK} self-start`}>
+          Back to {slice.crumb.href.startsWith('/openings/mistakes') ? 'opening mistakes' : slice.crumb.label}
+        </Link>
+      )}
       <div className="flex items-center gap-3 flex-wrap">
         <Segmented
           label="Which repertoire"

@@ -237,6 +237,7 @@ src/
 │   ├── openings/page.tsx       # Saved opening lines
 │   ├── openings/[id]/page.tsx  # One opening: the line, its ways in, the lines under it
 │   ├── openings/repertoire/page.tsx # The moves you play, as White and as Black
+│   ├── openings/mistakes/page.tsx # Where your games left the repertoire, still to deal with
 │   ├── dashboard/page.tsx      # Overview, by opening, phases and clock
 │   ├── games/page.tsx          # The game list
 │   ├── mistakes/page.tsx       # Every marked move, the heatmap, the tag table
@@ -507,7 +508,9 @@ app does; the old notes are kept until each one is upheld or removed.
     **The openings a line goes through are found by position, and the studies by those
     openings** (`openingsMet`), so neither is linked by hand. `openingIds` and `studyIds` left
     on a stored position are inert.
-    **Home lists where the last three months left it** (`recentExits`, `HomeOpenings`): their
+    **`/openings/mistakes` lists every place a game left it and nothing was done about it**
+    (`openExits`, `OpeningExits`), under the dashboard's filters; Home shows the first five of
+    the last three months. The filters go along to the game or the repertoire and back. Their
     moves with no answer and yours that were not the prepared one, latest first, each once
     however often it happened. Their move opens the repertoire and
     goes once it has an answer; yours opens its latest game on that move (`?ply=`) and goes

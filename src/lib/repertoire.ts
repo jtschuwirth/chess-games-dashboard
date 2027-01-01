@@ -437,7 +437,7 @@ export function exitsBy(
  * latest first. A move of theirs goes once it is answered in the book; one of yours once its
  * latest game says something about that move, so playing it again brings it back.
  */
-export function recentExits(
+export function openExits(
   repertoire: Repertoire,
   games: GameRecord[],
   readings: Map<string, BookReading>,

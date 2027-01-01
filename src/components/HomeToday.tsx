@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import Board from '@/components/Board'
-import HomeOpenings from '@/components/HomeOpenings'
+import OpeningExits from '@/components/OpeningExits'
 import Button from '@/components/Button'
 import { MarkCount } from '@/components/GameTable'
 import { LoadError, errorText } from '@/components/PageShell'
@@ -28,7 +28,7 @@ import { dueCards } from '@/lib/internalise'
 import { focusOf, resolveDay, taskComplete, taskMissed, templateFor, todayPosition } from '@/lib/plan'
 import { historyRange, seriesInRange, type RatingHistory } from '@/lib/rating-history'
 import { poolKey } from '@/lib/ratings'
-import { recentExits } from '@/lib/repertoire'
+import { openExits } from '@/lib/repertoire'
 import { reviewQueue } from '@/lib/review'
 import { ofGames, type SavedFilter } from '@/lib/saved-filters'
 import { scopeGames } from '@/lib/scope'
@@ -312,7 +312,7 @@ export default function HomeToday({ userId }: { userId: string }) {
   const repertoire = useRepertoire(userId)
   const readings = useBookReadings(repertoire, recent, positionKeys)
   const exits = useMemo(
-    () => (repertoire ? recentExits(repertoire, recent, readings) : []),
+    () => (repertoire ? openExits(repertoire, recent, readings) : []),
     [repertoire, recent, readings],
   )
 
@@ -372,7 +372,17 @@ export default function HomeToday({ userId }: { userId: string }) {
             )}
 
             {exits.length > 0 && (
-              <HomeOpenings exits={exits} routeOf={routeOf} />
+              <Panel
+                flush
+                title="Openings to review"
+                actions={
+                  <Link href="/openings/mistakes?since=3m" className={LINK}>
+                    See all {exits.length}
+                  </Link>
+                }
+              >
+                <OpeningExits exits={exits.slice(0, 5)} routeOf={routeOf} from="/" />
+              </Panel>
             )}
 
             {waiting.length > 0 && (
