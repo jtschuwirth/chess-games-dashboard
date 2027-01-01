@@ -10,9 +10,11 @@ import FilterRow from '@/components/FilterRow'
 import { LoadError, errorText } from '@/components/PageShell'
 import PracticeBoard from '@/components/PracticeBoard'
 import { useAddress, type TrainingProps } from '@/components/PracticeHead'
+import Modal from '@/components/Modal'
 import Panel from '@/components/Section'
 import TagFilterRows from '@/components/TagFilterRows'
 import TagPills from '@/components/TagPills'
+import TryList from '@/components/TryList'
 import { LINK } from '@/components/ui'
 import Segmented from '@/components/ui/Segmented'
 import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
@@ -30,6 +32,9 @@ const NO_FILTER: DrillFilter = { goal: null, from: [], tags: [], record: [] }
 const KINDS = Object.keys(ORIGIN_LABEL) as DrillOrigin['kind'][]
 /** How many rows show before the rest are asked for. */
 const PAGE = 30
+
+/** Every game played on a drill, newest first. All are from its position, whatever their move counters say. */
+const gamesOf = (drill: DrillPosition) => Object.values(drill.practice ?? {}).sort((a, b) => b.at - a.at)
 
 /** `ptag` and not `tag`, which is the games' own filter in Practice. */
 function readDrills(params: URLSearchParams): DrillFilter {
@@ -64,6 +69,8 @@ export default function Drills({ userId, address, head }: TrainingProps) {
   const [results, setResults] = useState<boolean[]>([])
   const [offer, setOffer] = useState<DrillOffer | null>(null)
   const [limit, setLimit] = useState(PAGE)
+  /** The position whose games are being looked back at. */
+  const [looking, setLooking] = useState<DrillPosition | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -298,6 +305,15 @@ export default function Drills({ userId, address, head }: TrainingProps) {
                         </td>
                         <td className="r">
                           <span className="inline-flex gap-1">
+                            {gamesOf(drill).length > 0 && (
+                              <Button
+                                kind="quiet"
+                                icon="chart"
+                                title="Analyse your games from here"
+                                aria-label={`Analyse your games from ${drill.name}`}
+                                onClick={() => setLooking(drill)}
+                              />
+                            )}
                             <Button
                               kind="quiet"
                               icon="play"
@@ -330,6 +346,15 @@ export default function Drills({ userId, address, head }: TrainingProps) {
           </Panel>
         </>
       )}
+
+      <Modal open={looking !== null} onClose={() => setLooking(null)} title={looking?.name ?? 'Your games'} width="40rem">
+        {looking && (
+          <div className="p-5 flex flex-col gap-3">
+            <p className="text-sm text-ink-3">Press a game to go through it on the board.</p>
+            <TryList tries={gamesOf(looking)} />
+          </div>
+        )}
+      </Modal>
 
       <DrillDialog userId={userId} offer={offer} onClose={() => setOffer(null)} onChanged={changed} />
 

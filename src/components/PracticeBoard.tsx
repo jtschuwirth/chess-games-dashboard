@@ -5,6 +5,7 @@ import Board from '@/components/Board'
 import Button from '@/components/Button'
 import ColorDot from '@/components/ColorDot'
 import ConfirmDelete from '@/components/ConfirmDelete'
+import MoveTreeBoard from '@/components/MoveTreeBoard'
 import { errorText } from '@/components/PageShell'
 import { Notice } from '@/components/ui/States'
 import TryList, { TRY_RESULT } from '@/components/TryList'
@@ -14,7 +15,7 @@ import { formatLine, sideToMove } from '@/lib/board'
 import { formatClock, formatTimeControl } from '@/lib/clocks'
 import { analyzePosition, search } from '@/lib/engine'
 import { MAIA_MAX, MAIA_STEP, type Maia } from '@/lib/maia'
-import { moveNumberAt } from '@/lib/movetree'
+import { moveNumberAt, treeFromMoves, type MoveTree, type Path } from '@/lib/movetree'
 import {
   HOLD_MOVES,
   adjudicate,
@@ -111,6 +112,8 @@ export default function PracticeBoard({
   const [error, setError] = useState<string | null>(null)
   /** Asked again after Maia failed to answer. */
   const [asks, setAsks] = useState(0)
+  /** The finished game on a board to go through. What is played on it is kept nowhere. */
+  const [analysis, setAnalysis] = useState<{ tree: MoveTree; path: Path } | null>(null)
 
   const dialog = useRef<HTMLDialogElement>(null)
   const kept = useRef(0)
@@ -307,8 +310,8 @@ export default function PracticeBoard({
               onConfirm={onLeave}
             />
           ) : (
-            <Button kind="quiet" icon="back" onClick={onLeave}>
-              Back
+            <Button kind="quiet" icon="back" onClick={analysis ? () => setAnalysis(null) : onLeave}>
+              {analysis ? 'Back to the result' : 'Back'}
             </Button>
           )}
           {drill ? (
@@ -325,6 +328,16 @@ export default function PracticeBoard({
           )}
         </div>
 
+        {analysis ? (
+          <MoveTreeBoard
+            tree={analysis.tree}
+            path={analysis.path}
+            onPath={path => setAnalysis(current => current && { ...current, path })}
+            onTree={(tree, path) => setAnalysis({ tree, path })}
+            orientation={color}
+          />
+        ) : (
+        <>
         {side(color === 'white' ? 'black' : 'white')}
         <Board
           fen={game.fen}
@@ -380,6 +393,15 @@ export default function PracticeBoard({
               {game.over.result === 'win' && !stockfish && level < MAIA_MAX && (
                 <Button kind="default" size="md" onClick={() => again(level + MAIA_STEP)}>
                   Try Maia {level + MAIA_STEP}
+                </Button>
+              )}
+              {game.sans.length > 0 && (
+                <Button
+                  kind="default"
+                  size="md"
+                  onClick={() => setAnalysis({ tree: treeFromMoves(game.sans, game.startFen), path: [] })}
+                >
+                  Analyse the game
                 </Button>
               )}
               {drill?.source && (
@@ -474,6 +496,8 @@ export default function PracticeBoard({
           </div>
           </>
         )}
+        </>
+        )}
 
         {error && (
           <p className="text-sm text-loss flex items-center gap-2">
@@ -492,7 +516,7 @@ export default function PracticeBoard({
           </p>
         )}
 
-        {game.sans.length > 0 && (
+        {!game.over && game.sans.length > 0 && (
           <p className="text-sm text-ink-3 px-1">{formatLine(startPly, game.sans)}</p>
         )}
       </div>

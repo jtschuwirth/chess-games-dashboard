@@ -12,7 +12,9 @@ import Menu from '@/components/ui/Menu'
 import Library, { ListRow } from '@/components/ui/Library'
 import PageHeader from '@/components/ui/PageHeader'
 import { Notice, Skeleton } from '@/components/ui/States'
+import Tag from '@/components/ui/Tag'
 import {
+  getDrills,
   getGames,
   getOpenings,
   getPatternTags,
@@ -38,7 +40,9 @@ import {
   type StudyTag,
 } from '@/lib/study-tags'
 import { answersTwice } from '@/lib/changed-reads'
+import { exampleDrillIds } from '@/lib/drill-position'
 import type {
+  DrillPosition,
   GameRecord,
   NewPattern,
   OpeningLine,
@@ -56,6 +60,9 @@ interface Row {
   times: number
   /** How many questions Internalise can ask about it, whether or not it is left out. */
   questions: number
+  /** Examples that can be played out, and how many of them are among the drills. */
+  drillable: number
+  drilled: number
 }
 
 /**
@@ -167,6 +174,7 @@ function PatternsBody({ userId }: { userId: string }) {
   const [patterns, setPatterns] = useState<PatternRecord[] | null>(null)
   const [openings, setOpenings] = useState<OpeningLine[]>([])
   const [games, setGames] = useState<GameRecord[]>([])
+  const [drills, setDrills] = useState<DrillPosition[]>([])
   const [vocabulary, setVocabulary] = useState<StudyTag[]>([])
   const [adding, setAdding] = useState(false)
   const [find, setFind] = useState<Find>(() => readFind(searchParams))
@@ -185,18 +193,21 @@ function PatternsBody({ userId }: { userId: string }) {
     let live = true
 
     const vocabularyRead = answersTwice<StudyTag[]>(fresh => live && setVocabulary(fresh))
+    const drillsRead = answersTwice<DrillPosition[]>(fresh => live && setDrills(fresh))
     Promise.all([
       getPatterns(userId),
       getOpenings(userId),
       getGames(userId),
       getPatternTags(userId, vocabularyRead),
+      getDrills(userId, drillsRead),
     ])
-      .then(([loadedPatterns, loadedOpenings, loadedGames, loadedTags]) => {
+      .then(([loadedPatterns, loadedOpenings, loadedGames, loadedTags, loadedDrills]) => {
         if (!live) return
         setPatterns(loadedPatterns)
         setOpenings(loadedOpenings)
         setGames(loadedGames)
         vocabularyRead.first(loadedTags)
+        drillsRead.first(loadedDrills)
         setError(null)
       })
       .catch(caught => {
@@ -255,17 +266,24 @@ function PatternsBody({ userId }: { userId: string }) {
   }
 
   const rows = useMemo<Row[]>(
-    () =>
-      (patterns ?? [])
-        .map(pattern => ({
-          pattern,
-          written: describedBy(pattern),
-          points: pointsBySection(pattern.essentials),
-          times: timesTagged(games, pattern),
-          questions: cardsOf(pattern).length,
-        }))
-        .sort((a, b) => a.pattern.name.localeCompare(b.pattern.name)),
-    [patterns, games],
+    () => {
+      const inDrills = new Set(drills.map(drill => drill.id))
+      return (patterns ?? [])
+        .map(pattern => {
+          const ids = exampleDrillIds(pattern)
+          return {
+            pattern,
+            drillable: ids.length,
+            drilled: ids.filter(id => inDrills.has(id)).length,
+            written: describedBy(pattern),
+            points: pointsBySection(pattern.essentials),
+            times: timesTagged(games, pattern),
+            questions: cardsOf(pattern).length,
+          }
+        })
+        .sort((a, b) => a.pattern.name.localeCompare(b.pattern.name))
+    },
+    [patterns, games, drills],
   )
 
   const shown = useMemo(
@@ -411,6 +429,17 @@ function PatternsBody({ userId }: { userId: string }) {
               <ListRow
                 href={`/patterns/${id}`}
                 title={name}
+                tags={
+                  row.drillable > 0 && (
+                    <Tag
+                      tone={row.drilled > 0 ? 'you' : 'neutral'}
+                      icon={row.drilled === row.drillable ? 'check' : undefined}
+                      title={`${row.drilled} of ${row.drillable} examples are in your drills`}
+                    >
+                      {row.drilled}/{row.drillable} in drills
+                    </Tag>
+                  )
+                }
                 sub={
                   <>
                     {writtenLine(row)}

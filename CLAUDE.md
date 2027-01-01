@@ -391,6 +391,8 @@ app does; the old notes are kept until each one is upheld or removed.
     groups, and a drag must not move a tag to another group. `getStudyTags` and
     `getPatternTags` return it, so pills follow it too; a tag added since goes last.
     Replaces the one column of rows in *The overview is a finder, not a wall of cards*.
+    A pattern says how many of its examples are among the drills, `1/2 in drills`, read off the
+    position each opens on (`exampleDrillIds`), so nothing is stored for it.
 20. **Internalise asks about the pattern itself as well as its changes**, where the changes have
     boards to hide it among, so the answers are *It works* and *It does not work*. It is the
     first example only, since a later one may show where the idea gives out. The questions are
@@ -1790,6 +1792,8 @@ behind `ui/Info`. Colours are the tokens in `globals.css`, never a Tailwind pale
   tied to a position by its FEN. A win with a move taken back says so. A try in the list
   opens on a board under it, built from its stored `moves`, to step through with the
   engine's gear; what is played on it there is scratch and kept nowhere.
+  **Analyse the game** on the result does the same for the one just played, from its first
+  move, in place of the moves written out. A drill's older games open from its row in the list.
 
 - **A tap picks a piece up, and the press had already done it.** The board selects on the
   press, so a drag has something to carry, and the click that followed found the piece

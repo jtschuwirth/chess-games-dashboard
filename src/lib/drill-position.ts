@@ -30,6 +30,15 @@ export function drillId(fen: string): string {
   return positionKey(fen).replaceAll('/', '_').replaceAll(' ', '.')
 }
 
+/** The id each example would have as a drill, from where it opens. One already over cannot be played out. */
+export function exampleDrillIds({ examples }: Pick<PatternRecord, 'examples'>): string[] {
+  return examples.flatMap(example => {
+    const tree = lineTree(example)
+    const { fen, over } = positionAfter(tree.startFen, sansAlong(tree, lineHome(tree, example.startPly)))
+    return over ? [] : [drillId(fen)]
+  })
+}
+
 /** Only first tries count: one played again straight after is practice, and carries no goal. */
 export function drillStat({ practice }: Pick<DrillPosition, 'practice'>): DrillStat | null {
   const tries = Object.values(practice ?? {})

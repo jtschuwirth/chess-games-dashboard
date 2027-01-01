@@ -4,6 +4,7 @@ import { useState } from 'react'
 import ColorDot from '@/components/ColorDot'
 import MoveTreeBoard from '@/components/MoveTreeBoard'
 import { formatTimeControl } from '@/lib/clocks'
+import { formatDate } from '@/lib/days'
 import { botLabel } from '@/lib/practice'
 import { treeFromMoves, type MoveTree, type Path } from '@/lib/movetree'
 import type { GameResult, PracticeGame } from '@/types/chess'
@@ -44,7 +45,7 @@ export default function TryList({ tries }: { tries: PracticeGame[] }) {
                 {botLabel(one)}, {one.control ? formatTimeControl(one.control) : 'no clock'}
               </span>
               <span className="text-ink-3 ml-auto">
-                {one.ending}
+                {formatDate(one.at)}, {one.ending}
                 {one.tookBack && ', with take backs'}
               </span>
             </button>

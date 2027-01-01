@@ -4,6 +4,7 @@ import {
   drillId,
   drillStat,
   drillsFromPatterns,
+  exampleDrillIds,
   matchesPosition,
   normalizeDrill,
   originLink,
@@ -64,6 +65,15 @@ describe('a drilled position', () => {
     expect(matchesPosition(one, { ...all, goal: 'draw' }, 'goal')).toBe(true)
     expect(originLink(one.origin)?.href).toBe('/games/g?ply=40')
   })
+})
+
+it('knows an example by where it opens, and leaves out one that is already over', () => {
+  const mated = 'R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1'
+  const game = at(PASSIVE, { pgn: '1. Kf5 *', moves: ['Kf5'], startPly: 1 })
+  expect(exampleDrillIds(pattern([at(LUCENA), at(mated), game]))).toEqual([
+    drillId(LUCENA),
+    drillId('r5k1/8/1R6/5KP1/8/8/8/8 b - - 1 1'),
+  ])
 })
 
 describe('the drills that were on the examples of a pattern', () => {
