@@ -523,8 +523,11 @@ app does; the old notes are kept until each one is upheld or removed.
 33. **Openings, in Practice, asks the repertoire move by move** (`lib/opening-drill.ts`,
     `OpeningTraining.tsx`, `OpeningDrillCard.tsx`). One question for every position where the move
     is yours, met once however many orders reach it. **The moves that get there are played out
-    first**, every one of them in under two seconds together, so it is never a position out of
-    nowhere. Any move saved there is right, and so is one that reaches a saved position by
+    first**, at a pace you can follow (`STEP`), so it is never a position out of nowhere.
+    **A branch is asked whole** (`dealLines`): weight picks a move, and every move of yours on its
+    line is asked, from the first down to where the branch ends, each once a round. Asking only
+    the move picked showed the ones in between and never asked them. Down the same line the board
+    carries on from your last answer. A move found nearly every time is shown on the way instead. Any move saved there is right, and so is one that reaches a saved position by
     another order, which is `readGame`'s own rule for not having left. A right answer with no
     comment, drawing or game behind it moves on by itself; a miss asks before it tells.
     **A game is not an answer.** Where your games left the repertoire by your own move

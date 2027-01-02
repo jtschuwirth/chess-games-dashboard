@@ -6,7 +6,7 @@
  * as an answer.
  */
 import { UNCLASSIFIED_OPENING } from './dashboard-filters'
-import { matchesRecord, drillWeight, readRecordFilter, type RecordState } from './drill'
+import { matchesRecord, drillWeight, readRecordFilter, shuffleByWeight, type RecordState } from './drill'
 import { isFor, keysAlong, START_KEY, type Book, type BookReading, type Repertoire } from './repertoire'
 import type { Color, DrillStat, GameRecord, OpeningLine } from '@/types/chess'
 
@@ -114,6 +114,53 @@ export function toReinforce({ slips, stat }: Pick<OpeningCard, 'slips' | 'stat'>
 
 /** How often a move comes up: one a game cost you twice as often as one never shown, then the drill's own rule. */
 export const openingWeight = (card: OpeningCard): number => (toReinforce(card) ? 2 : drillWeight(card.stat))
+
+/** Found nearly every time it was asked, so on the way to another move it is shown instead. */
+const settled = (card: OpeningCard): boolean =>
+  Boolean(card.stat?.lastCorrect && card.stat.attempts >= 3 && card.stat.correct / card.stat.attempts >= 0.8) &&
+  !toReinforce(card)
+
+/**
+ * The order to ask in. Weight picks where to go, and the whole branch through it is asked:
+ * your moves from the first one down to where it ends. Each is asked once, so the next
+ * branch only asks what it does not share with the ones before.
+ */
+export function dealLines(cards: OpeningCard[], seed: number): OpeningCard[] {
+  const order = shuffleByWeight(cards, seed, openingWeight)
+  // a card's line always runs through the lines of the cards above it, two moves apart
+  const at = (color: Color, line: string[]) => cardKey(color, line.join(' '))
+  const byLine = new Map(order.map(card => [at(card.color, card.line), card]))
+  const below = new Map<string, OpeningCard[]>()
+  for (const card of order) {
+    if (card.line.length < 2) continue
+    const above = at(card.color, card.line.slice(0, -2))
+    below.set(above, [...(below.get(above) ?? []), card])
+  }
+
+  const dealt = new Set<OpeningCard>()
+  for (const head of order) {
+    if (dealt.has(head)) continue
+    for (let plies = head.line.length % 2; plies < head.line.length; plies += 2) {
+      const card = byLine.get(at(head.color, head.line.slice(0, plies)))
+      if (card && !settled(card)) dealt.add(card)
+    }
+    dealt.add(head)
+    let card: OpeningCard | undefined = head
+    while ((card = below.get(at(card.color, card.line))?.find(one => !dealt.has(one)))) {
+      if (!settled(card)) dealt.add(card)
+    }
+  }
+  return [...dealt]
+}
+
+/**
+ * How much of a question's line is on the board already, after the last one asked.
+ * Any other branch is shown from its first move.
+ */
+export function alreadyShown(line: string[], last: { line: string[]; played: string | null } | null): number {
+  if (!last || last.line.length >= line.length || last.line.some((san, i) => san !== line[i])) return 0
+  return last.line.length + (last.played === line[last.line.length] ? 1 : 0)
+}
 
 /** What a move is scored under: the openings its line goes through, or that there is none. */
 export const filedUnder = (card: OpeningCard): string[] =>

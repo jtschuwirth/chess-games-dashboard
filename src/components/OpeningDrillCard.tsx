@@ -28,10 +28,8 @@ import { staysInBook, toReinforce, type OpeningCard } from '@/lib/opening-drill'
 import { repertoireHref, type Book } from '@/lib/repertoire'
 import type { OpeningLine } from '@/types/chess'
 
-/** Every move of the way there is shown, and the longest way still takes under two seconds. */
-const LEAD_IN = 1600
-const QUICKEST = 70
-const SLOWEST = 200
+/** How long each move of the way there stays on the board, in milliseconds. */
+const STEP = 600
 /** How long a right answer stays on the board when there is nothing to read about it. */
 const GLANCE = 700
 
@@ -44,6 +42,7 @@ export default function OpeningDrillCard({
   book,
   openings,
   counted,
+  startAt,
   from,
   onAnswered,
   onNext,
@@ -54,9 +53,11 @@ export default function OpeningDrillCard({
   openings: OpeningLine[]
   /** Already answered this round, so another go is only practice. */
   counted: boolean
+  /** How many moves of the line are on the board to begin with. */
+  startAt: number
   /** The practice this is part of, for the pages it links to to come back to. */
   from: string
-  onAnswered: (correct: boolean) => void
+  onAnswered: (correct: boolean, played: string | null) => void
   /** Keeps its identity, since a right answer moves on by a timer. */
   onNext: () => void
 }) {
@@ -64,7 +65,7 @@ export default function OpeningDrillCard({
   const start = useMemo(() => treeFromMoves(line), [line])
   const prepared = Object.keys(book[position]?.moves ?? {})
 
-  const [shown, setShown] = useState(0)
+  const [shown, setShown] = useState(startAt)
   /** What you put on the board yourself. Until then it follows the moves being shown. */
   const [board, setBoard] = useState<{ tree: MoveTree; path: Path } | null>(null)
   const [played, setPlayed] = useState<string | null>(null)
@@ -77,10 +78,9 @@ export default function OpeningDrillCard({
   const leading = shown < line.length
   useEffect(() => {
     if (!leading) return
-    const step = Math.min(SLOWEST, Math.max(QUICKEST, LEAD_IN / line.length))
-    const timer = setTimeout(() => setShown(count => count + 1), step)
+    const timer = setTimeout(() => setShown(count => count + 1), STEP)
     return () => clearTimeout(timer)
-  }, [leading, shown, line.length])
+  }, [leading, shown])
 
   useEffect(() => {
     if (!passing) return
@@ -108,9 +108,9 @@ export default function OpeningDrillCard({
     setAnswer(true)
   }
 
-  function finish(outcome: 'right' | 'wrong' | 'shown') {
+  function finish(outcome: 'right' | 'wrong' | 'shown', san: string | null = null) {
     setOver(outcome)
-    if (!recorded) onAnswered(outcome === 'right')
+    if (!recorded) onAnswered(outcome === 'right', san)
     setRecorded(true)
   }
 
@@ -129,7 +129,7 @@ export default function OpeningDrillCard({
     const saved = book[position]?.moves[move.san]
     const told = [book[position], book[saved]].some(one => one?.comment || one?.shapes)
     setPassing(Boolean(saved) && !told && !recorded && slips.length === 0)
-    finish('right')
+    finish('right', move.san)
   }
 
   function again(from: number) {
@@ -194,8 +194,8 @@ export default function OpeningDrillCard({
                   Show answer
                 </Button>
                 {line.length > 0 && (
-                  <Button kind="quiet" disabled={leading} onClick={() => again(0)}>
-                    Play the moves again
+                  <Button kind="quiet" onClick={() => (leading ? setShown(line.length) : again(0))}>
+                    {leading ? 'Skip to my move' : 'Play the moves again'}
                   </Button>
                 )}
               </div>

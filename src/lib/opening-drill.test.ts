@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { shuffleByWeight } from './drill'
 import { gamePositionKeys, normalizeOpening } from './opening'
 import {
+  alreadyShown,
   cardKey,
+  dealLines,
   endOf,
   matchesOpeningFilter,
   NO_OPENING_FILTER,
@@ -104,6 +106,44 @@ describe('mistakes in games', () => {
     expect(first.slip).toBeGreaterThan(first.new)
     expect(first.new).toBeGreaterThan(first.known * 4)
     expect(first.known).toBeGreaterThan(0)
+  })
+})
+
+describe('the order', () => {
+  const deep = { white: book('d4 d5 c4 e6 Nc3 Nf6 Bg5', 'd4 d5 c4 c6 Nf3', 'd4 Nf6 c4'), black: {} }
+  const cards = openingCards(deep, [], NONE, new Map())
+  const lines = (from: typeof cards) => from.map(card => card.line.join(' '))
+
+  it('asks every move once, each after the ones before it on its line', () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      const dealt = lines(dealLines(cards, seed))
+      expect([...dealt].sort()).toEqual(lines(cards).sort())
+      for (const [i, line] of dealt.entries()) {
+        const above = line.split(' ').slice(0, -2).join(' ')
+        if (line) expect(dealt.indexOf(above)).toBeLessThan(i)
+      }
+      // the first branch is walked to where it ends before another begins
+      expect(dealt.slice(0, 2)).toEqual(['', expect.stringMatching(/^d4 (d5|Nf6)$/)])
+      if (dealt[1] === 'd4 d5') expect(dealt[2]).toMatch(/^d4 d5 c4 /)
+    }
+  })
+
+  it('shows a move you always find instead of asking it on the way', () => {
+    const known = cards.map(card => (card.line.length === 2 ? { ...card, stat: stat(5, 5) } : card))
+    for (let seed = 1; seed <= 50; seed++) {
+      const dealt = lines(dealLines(known, seed))
+      expect([...dealt].sort()).toEqual(lines(cards).sort())
+    }
+    expect(lines(dealLines(known, 3)).slice(0, 3)).not.toContain('d4 d5')
+  })
+
+  it('carries on from the last answer down the same line, and starts over on another', () => {
+    const line = sans('d4 d5 c4 e6')
+    expect(alreadyShown(line, { line: sans('d4 d5'), played: 'c4' })).toBe(3)
+    expect(alreadyShown(line, { line: sans('d4 d5'), played: null })).toBe(2)
+    expect(alreadyShown(line, { line: sans('d4 Nf6'), played: 'c4' })).toBe(0)
+    expect(alreadyShown(line, { line: sans('d4 d5 c4 e6 Nc3 Nf6'), played: 'Bg5' })).toBe(0)
+    expect(alreadyShown(line, null)).toBe(0)
   })
 })
 

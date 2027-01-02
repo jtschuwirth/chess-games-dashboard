@@ -21,18 +21,19 @@ import RemovableTag from '@/components/ui/RemovableTag'
 import { EmptyState, Notice, Skeleton } from '@/components/ui/States'
 import { UNCLASSIFIED_OPENING, readFilters } from '@/lib/dashboard-filters'
 import { chessDayKey } from '@/lib/days'
-import { recordAttempt, shuffleByWeight } from '@/lib/drill'
+import { recordAttempt } from '@/lib/drill'
 import { terminateEngine } from '@/lib/engine'
 import { queueBusy } from '@/lib/analysis-queue'
 import { getOpeningGoal, getOpeningPractice, saveOpeningAnswer, saveOpeningGoal } from '@/lib/firestore'
 import { findPath, formatMoves, openingTagNodes, subtreeOpenings } from '@/lib/opening'
 import {
   NO_OPENING_FILTER,
+  alreadyShown,
+  dealLines,
   endOf,
   filedUnder,
   matchesOpeningFilter,
   openingCards,
-  openingWeight,
   readOpeningFilter,
   slipsOf,
   toReinforce,
@@ -46,6 +47,7 @@ import { scoresBy } from '@/lib/practice-stats'
 import { bookFrom } from '@/lib/repertoire'
 import { useBookReadings, useRepertoire } from '@/lib/use-repertoire'
 import { useSlice } from '@/lib/use-slice'
+import type { Color } from '@/types/chess'
 
 const SLIPS: { value: SlipState; label: string; title: string }[] = [
   { value: 'open', label: 'To reinforce', title: 'Missed in a game, and not found here since that game' },
@@ -186,12 +188,15 @@ export default function OpeningTraining({ userId, address, head }: TrainingProps
   const [index, setIndex] = useState(0)
   /** This round's answers, by card. */
   const [results, setResults] = useState<Record<string, boolean>>({})
+  /** The last question answered, so the next one down the same line carries on from it. */
+  const [last, setLast] = useState<{ color: Color; line: string[]; played: string | null } | null>(null)
   const [seed] = useState(newSeed)
   const [now] = useState(() => Date.now())
   const next = useCallback(() => setIndex(value => value + 1), [])
 
   function deal(from: OpeningCard[], order = newSeed()) {
-    setQueue(shuffleByWeight(from, order, openingWeight))
+    setQueue(dealLines(from, order))
+    setLast(null)
     setIndex(0)
     setResults({})
   }
@@ -231,11 +236,12 @@ export default function OpeningTraining({ userId, address, head }: TrainingProps
 
   const today = practice.days[chessDayKey(now)] ?? 0
 
-  async function answered({ key, color, position }: OpeningCard, correct: boolean) {
+  async function answered({ key, color, position, line }: OpeningCard, correct: boolean, played: string | null) {
     const at = Date.now()
     const day = chessDayKey(at)
     const stat = recordAttempt(practice!.drills[color][position] ?? null, correct, at)
     setResults(current => ({ ...current, [key]: correct }))
+    setLast({ color, line, played: correct ? played : null })
     setPractice(
       current =>
         current && {
@@ -319,8 +325,9 @@ export default function OpeningTraining({ userId, address, head }: TrainingProps
               book={repertoire[card.color]}
               openings={card.openings.flatMap(id => openings.find(one => one.id === id) ?? [])}
               counted={card.key in results}
+              startAt={last?.color === card.color ? alreadyShown(card.line, last) : 0}
               from={`/learn?${slice.query}`}
-              onAnswered={correct => answered(card, correct)}
+              onAnswered={(correct, played) => answered(card, correct, played)}
               onNext={next}
             />
           </>
