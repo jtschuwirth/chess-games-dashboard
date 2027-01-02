@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import Button from '@/components/Button'
+import OpeningName from '@/components/OpeningName'
 import { LoadError, errorText } from '@/components/PageShell'
 import { useAddress, type TrainingProps } from '@/components/PracticeHead'
 import Panel from '@/components/Section'
@@ -13,15 +14,41 @@ import { thinkWords } from '@/lib/accuracy'
 import { gamePhases } from '@/lib/clocks'
 import { buildDrillCards, buildExerciseCards } from '@/lib/drill'
 import { ORIGIN_LABEL, drillStat, originLink } from '@/lib/drill-position'
-import { getDrills, getGames, getGuides, getPatterns, getTagGroups, getVocabulary } from '@/lib/firestore'
+import { formatDate } from '@/lib/days'
+import {
+  getDrills,
+  getGames,
+  getGuides,
+  getOpeningPractice,
+  getOpenings,
+  getPatterns,
+  getRepertoire,
+  getTagGroups,
+  getVocabulary,
+} from '@/lib/firestore'
 import { drillCards } from '@/lib/internalise'
 import { NO_MISTAKE_FILTER, NO_TAG, PIECE_LABEL, writeMoveFilter, type MoveFacts } from '@/lib/mistakes'
 import { withFrom } from '@/lib/nav'
+import { buildOpeningTree, findPath } from '@/lib/opening'
+import { filedUnder, openingCards, slipsOf, toReinforce, type OpeningCard, type OpeningPractice } from '@/lib/opening-drill'
 import { hardest, scoreOf, scoresBy, type Score } from '@/lib/practice-stats'
+import { repertoireHref, type Repertoire } from '@/lib/repertoire'
+import { positionKeyMap } from '@/lib/scope'
 import { ARC_LABEL } from '@/lib/shape'
 import { tagName, type TagGroup } from '@/lib/tags'
+import { useBookReadings } from '@/lib/use-repertoire'
 import { BREADTH_LABEL, STANDING_LABEL } from '@/lib/verdict'
-import type { DrillOrigin, DrillPosition, DrillStat, ExerciseGuide, GameRecord, PatternRecord } from '@/types/chess'
+import {
+  COLOR_LABEL,
+  type Color,
+  type DrillOrigin,
+  type DrillPosition,
+  type DrillStat,
+  type ExerciseGuide,
+  type GameRecord,
+  type OpeningLine,
+  type PatternRecord,
+} from '@/types/chess'
 
 const TOP = 8
 
@@ -50,6 +77,11 @@ const DRILL_SPLITS = {
 }
 type DrillSplit = keyof typeof DRILL_SPLITS
 
+/** The ways to split the repertoire. Each row is a drill of itself but a move number, which no filter asks for. */
+const OPENING_SPLITS = { opening: 'Opening', color: 'Colour', move: 'Move number' }
+type OpeningSplit = keyof typeof OPENING_SPLITS
+const moveOf = (card: OpeningCard) => Math.floor(card.line.length / 2) + 1
+
 interface Loaded {
   games: GameRecord[]
   guides: ExerciseGuide[]
@@ -57,6 +89,9 @@ interface Loaded {
   drills: DrillPosition[]
   vocabulary: TagGroup[]
   drillTags: TagGroup[]
+  openings: OpeningLine[]
+  repertoire: Repertoire
+  practice: OpeningPractice
 }
 
 interface Row extends Score {
@@ -130,6 +165,7 @@ export default function PracticeStats({
   const [asked, setAsked] = useState(0)
   const [split, setSplit] = useState<Split>('pieces')
   const [drillSplit, setDrillSplit] = useState<DrillSplit>('tag')
+  const [openingSplit, setOpeningSplit] = useState<OpeningSplit>('opening')
   useAddress('drill=stats', address)
 
   useEffect(() => {
@@ -137,14 +173,17 @@ export default function PracticeStats({
     // moving old drills over changes the patterns and the tags, so they are read after it
     const read = async (): Promise<Loaded> => {
       const drills = await getDrills(userId)
-      const [games, guides, patterns, vocabulary, drillTags] = await Promise.all([
+      const [games, guides, patterns, vocabulary, drillTags, openings, repertoire, practice] = await Promise.all([
         getGames(userId),
         getGuides(userId),
         getPatterns(userId),
         getTagGroups(userId),
         getVocabulary(userId, 'drills'),
+        getOpenings(userId),
+        getRepertoire(userId),
+        getOpeningPractice(userId),
       ])
-      return { drills, games, guides, patterns, vocabulary, drillTags }
+      return { drills, games, guides, patterns, vocabulary, drillTags, openings, repertoire, practice }
     }
     read()
       .then(found => {
@@ -158,15 +197,23 @@ export default function PracticeStats({
     }
   }, [userId, asked])
 
+  const positionKeys = useMemo(() => positionKeyMap(loaded?.games ?? []), [loaded])
+  const readings = useBookReadings(loaded?.repertoire ?? null, loaded?.games ?? null, positionKeys)
   const cards = useMemo(() => {
     if (!loaded) return null
     return {
+      openings: openingCards(
+        loaded.repertoire,
+        loaded.openings,
+        loaded.practice.drills,
+        slipsOf(loaded.games, readings),
+      ),
       games: buildDrillCards(loaded.games),
       play: loaded.drills.map(drill => ({ ...drill, stat: drillStat(drill) })),
       internalise: drillCards(loaded.patterns),
       exercises: buildExerciseCards(loaded.guides, { sheet: 'any', solved: 'any', tags: [] }),
     }
-  }, [loaded])
+  }, [loaded, readings])
 
   if (!loaded || !cards) {
     return (
@@ -177,7 +224,7 @@ export default function PracticeStats({
     )
   }
 
-  const total = scoreOf([...cards.games, ...cards.play, ...cards.internalise, ...cards.exercises])
+  const total = scoreOf([...cards.games, ...cards.openings, ...cards.play, ...cards.internalise, ...cards.exercises])
   if (total.attempts === 0) {
     return (
       <>
@@ -194,6 +241,7 @@ export default function PracticeStats({
   /* ---- each kind of training: the ones wrong last time, or all of it when none is */
   const kinds = [
     { key: 'games', name: 'My mistakes', of: scoreOf(cards.games) },
+    { key: 'openings', name: 'Openings', of: scoreOf(cards.openings) },
     { key: 'play', name: 'Drills', of: scoreOf(cards.play) },
     { key: 'internalise', name: 'Internalise patterns', of: scoreOf(cards.internalise) },
     { key: 'exercises', name: 'Exercises', of: scoreOf(cards.exercises) },
@@ -254,6 +302,30 @@ export default function PracticeStats({
     query: new URLSearchParams({ drill: 'play', [param]: score.key, start: '1' }).toString(),
   }))
 
+  /* ---- the repertoire, and apart from it what your games missed */
+  const openingTree = buildOpeningTree(loaded.openings)
+  const byOpening = scoresBy(cards.openings, card =>
+    openingSplit === 'opening' ? filedUnder(card) : [openingSplit === 'color' ? card.color : String(moveOf(card))],
+  ).map((score): Row => ({
+    ...score,
+    name:
+      openingSplit === 'opening' ? (
+        <OpeningName openings={findPath(openingTree, score.key).map(node => node.opening)} />
+      ) : openingSplit === 'color' ? (
+        COLOR_LABEL[score.key as Color]
+      ) : (
+        `Move ${score.key}`
+      ),
+    query:
+      openingSplit === 'move'
+        ? undefined
+        : new URLSearchParams({ drill: 'openings', [openingSplit]: score.key, start: '1' }).toString(),
+  }))
+  const through = (card: OpeningCard) => card.openings.flatMap(id => loaded.openings.find(one => one.id === id) ?? [])
+  const slipped = cards.openings
+    .filter(card => card.slips.length > 0)
+    .sort((a, b) => b.slips.length - a.slips.length || b.slips[0].playedAt - a.slips[0].playedAt)
+
   /* ---- the moves out of your games, split the way the moves filter is */
   const { of, name } = SPLITS[split]
   const byMove = scoresBy(cards.games, card => [card.facts && of(card.facts)]).map((score): Row => ({
@@ -270,6 +342,13 @@ export default function PracticeStats({
       name: `${card.moveNumber}${card.color === 'white' ? '.' : '...'}${card.played}${card.playedTag ?? ''}`,
       sub: `Against ${card.opponent}`,
       href: `/games/${card.gameId}`,
+    })),
+    ...cards.openings.map(card => ({
+      key: `openings:${card.key}`,
+      stat: card.stat,
+      name: `Move ${moveOf(card)} as ${COLOR_LABEL[card.color]}`,
+      sub: through(card).map(one => one.name).join(', ') || 'Not in a saved opening',
+      href: repertoireHref(card.color, card.line),
     })),
     ...cards.exercises.map(card => ({
       key: card.key,
@@ -308,6 +387,73 @@ export default function PracticeStats({
       <Panel flush title="By kind of training">
         <Scores what="Training" rows={kinds} onPractise={onPractise} />
       </Panel>
+
+      <Panel flush title="Openings you miss most">
+        <div className="px-4 nav:px-5 py-3.5 border-b border-line">
+          <Segmented<OpeningSplit>
+            label="Split the openings by"
+            options={(Object.keys(OPENING_SPLITS) as OpeningSplit[]).map(value => ({ value, label: OPENING_SPLITS[value] }))}
+            value={openingSplit}
+            onChange={setOpeningSplit}
+          />
+        </div>
+        {byOpening.length > 0 ? (
+          <Scores key={openingSplit} what={OPENING_SPLITS[openingSplit]} rows={byOpening} onPractise={onPractise} />
+        ) : (
+          <p className="px-4 nav:px-5 py-4 text-sm text-ink-3">Practise the moves of your repertoire to see this.</p>
+        )}
+      </Panel>
+
+      {slipped.length > 0 && (
+        <Panel
+          flush
+          title="Opening moves missed in games"
+          meta={`${slipped.filter(toReinforce).length} of ${slipped.length} to reinforce`}
+          actions={
+            <Button
+              kind="default"
+              size="sm"
+              disabled={!slipped.some(toReinforce)}
+              onClick={() => onPractise('drill=openings&slips=open&start=1')}
+            >
+              Practise them
+            </Button>
+          }
+        >
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Opening</th>
+                <th className="r w-[15%]">Games</th>
+                <th className="r hide-m w-[20%]">Last time</th>
+                <th className="r w-[22%]">In practice</th>
+              </tr>
+            </thead>
+            <tbody>
+              {slipped.slice(0, 10).map(card => (
+                <tr key={card.key}>
+                  <th scope="row">
+                    <Link
+                      href={withFrom(repertoireHref(card.color, card.line), '/learn?drill=stats')}
+                      className="font-semibold hover:underline"
+                    >
+                      Move {moveOf(card)} as {COLOR_LABEL[card.color]}
+                    </Link>
+                    <span className="block text-xs font-normal text-ink-3">
+                      <OpeningName openings={through(card)} dot={false} />
+                    </span>
+                  </th>
+                  <td className="r">{card.slips.length}</td>
+                  <td className="r hide-m">{formatDate(card.slips[0].playedAt)}</td>
+                  <td className={`r ${toReinforce(card) ? 'text-mistake' : 'text-win'}`}>
+                    {toReinforce(card) ? 'To reinforce' : 'Found since'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+      )}
 
       <Panel flush title="Drills you miss most">
         <div className="px-4 nav:px-5 py-3.5 border-b border-line">

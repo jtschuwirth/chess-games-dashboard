@@ -1,5 +1,5 @@
 /** Everything Practice can train, by the value the address keeps under `drill`. */
-export const TRAININGS = ['games', 'play', 'internalise', 'exercises', 'stats'] as const
+export const TRAININGS = ['games', 'openings', 'play', 'internalise', 'exercises', 'stats'] as const
 export type Training = (typeof TRAININGS)[number]
 
 export function trainingOf(params: URLSearchParams): Training {

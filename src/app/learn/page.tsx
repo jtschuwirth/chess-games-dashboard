@@ -12,6 +12,7 @@ import FilterBar from '@/components/FilterBar'
 import FilterRow from '@/components/FilterRow'
 import Modal from '@/components/Modal'
 import MoveFilterRows, { moveFilterPills } from '@/components/MoveFilterRows'
+import OpeningTraining from '@/components/OpeningTraining'
 import PageShell, { LoadError, Spinner, errorText } from '@/components/PageShell'
 import PatternInternalise from '@/components/PatternInternalise'
 import PlayFromHere from '@/components/PlayFromHere'
@@ -713,6 +714,7 @@ function LearnBody({ userId }: { userId: string }) {
   )
   const body = { userId, address: at.address, crumb, head }
 
+  if (at.part === 'openings') return <OpeningTraining key={at.visit} {...body} />
   if (at.part === 'play') return <Drills key={at.visit} {...body} />
   if (at.part === 'internalise') return <PatternInternalise key={at.visit} {...body} />
   if (at.part === 'stats') return <PracticeStats key={at.visit} {...body} onPractise={open} />

@@ -265,11 +265,15 @@ export function draw(key: string, seed: number): number {
  * rule the old sort already kept by being deterministic. A new seed is a new session,
  * which is what going round again asks for.
  */
-export function shuffleByWeight<T extends { key: string; stat: DrillStat | null }>(cards: T[], seed: number): T[] {
+export function shuffleByWeight<T extends { key: string; stat: DrillStat | null }>(
+  cards: T[],
+  seed: number,
+  weigh: (card: T) => number = card => drillWeight(card.stat),
+): T[] {
   return [...cards]
     .map(card => ({
       card,
-      key: Math.pow(draw(card.key, seed), 1 / drillWeight(card.stat)),
+      key: Math.pow(draw(card.key, seed), 1 / weigh(card)),
     }))
     .sort((a, b) => b.key - a.key)
     .map(entry => entry.card)

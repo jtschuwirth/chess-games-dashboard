@@ -6,6 +6,7 @@ import {
   getDocFromCache,
   getDocs,
   getDocsFromCache,
+  increment,
   setDoc,
   addDoc,
   deleteDoc,
@@ -60,6 +61,7 @@ import {
   type RatingHistory,
 } from './rating-history'
 import type { DocumentData, Query, QuerySnapshot } from 'firebase/firestore'
+import type { OpeningPractice } from './opening-drill'
 import { packBook, unpackBook, type Book, type Repertoire } from './repertoire'
 import { normalizeSavedFilters, type SavedFilter } from './saved-filters'
 import type {
@@ -866,6 +868,49 @@ export async function editRepertoire(userId: string, color: Color, edit: (book: 
   // a transaction leaves this device's copy as it was, and the other pages read that one first
   await getDoc(ref).catch(() => {})
   return book
+}
+
+/**
+ * Your answers about the repertoire, a document a colour: `drills` by position, and `days`
+ * with how many were given each chess day. Apart from the book, which is rewritten whole by
+ * every edit.
+ */
+const REPERTOIRE_PRACTICE = 'repertoirePractice'
+
+export async function getOpeningPractice(userId: string): Promise<OpeningPractice> {
+  const found = await readDocs(query(collection(db, 'users', userId, REPERTOIRE_PRACTICE)), { fresh: true })
+  const out: OpeningPractice = { drills: { white: {}, black: {} }, days: {} }
+  for (const entry of found.docs) {
+    const { drills, days } = entry.data() as { drills?: Record<string, DrillStat>; days?: Record<string, number> }
+    if (entry.id === 'white' || entry.id === 'black') out.drills[entry.id] = drills ?? {}
+    for (const [day, count] of Object.entries(days ?? {})) out.days[day] = (out.days[day] ?? 0) + count
+  }
+  return out
+}
+
+/** One answer. `merge` keeps the other positions, and the count is the server's, so two devices add up. */
+export async function saveOpeningAnswer(
+  userId: string,
+  color: Color,
+  position: string,
+  stat: DrillStat,
+  day: string,
+): Promise<void> {
+  await setDoc(
+    doc(db, 'users', userId, REPERTOIRE_PRACTICE, color),
+    { drills: { [position]: stat }, days: { [day]: increment(1) } },
+    { merge: true },
+  )
+}
+
+/** How many opening moves a day you mean to answer, or null where you have not said. */
+export async function getOpeningGoal(userId: string): Promise<number | null> {
+  const goal = (await getProfileDoc(userId, { fresh: true }))?.openingGoal
+  return typeof goal === 'number' && goal > 0 ? goal : null
+}
+
+export async function saveOpeningGoal(userId: string, goal: number | null): Promise<void> {
+  await setDoc(doc(db, 'users', userId), { openingGoal: goal }, { merge: true })
 }
 
 /* --------------------------------------------------------- thematic patterns */

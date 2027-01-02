@@ -60,6 +60,7 @@ import {
   type BookNote,
   type Repertoire,
 } from '@/lib/repertoire'
+import { openingDrillHref } from '@/lib/opening-drill'
 import { computeStats } from '@/lib/stats'
 import { studyOpeningIds } from '@/lib/studies'
 import { useBookReadings } from '@/lib/use-repertoire'
@@ -325,7 +326,17 @@ function RepertoireBody({ userId }: { userId: string }) {
             ),
           }))}
         />
-        <Button kind="default" icon="import" onClick={() => setPasting(true)} className="ml-auto">
+        {!empty && (
+          <Button
+            kind="default"
+            icon="target"
+            href={withFrom(openingDrillHref(color, full.slice(0, within)), repertoireHref(color, full.slice(0, ply)))}
+            className="ml-auto"
+          >
+            {inside ? 'Practise from here' : 'Practise'}
+          </Button>
+        )}
+        <Button kind="default" icon="import" onClick={() => setPasting(true)} className={empty ? 'ml-auto' : ''}>
           Import a PGN
         </Button>
       </div>

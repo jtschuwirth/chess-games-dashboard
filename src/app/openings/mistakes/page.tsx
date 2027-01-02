@@ -11,6 +11,7 @@ import PageShell, { LoadError, errorText } from '@/components/PageShell'
 import Panel from '@/components/Section'
 import PageHeader from '@/components/ui/PageHeader'
 import { EmptyState, Skeleton } from '@/components/ui/States'
+import { withFrom } from '@/lib/nav'
 import { countMoves, openExits } from '@/lib/repertoire'
 import { useBookReadings, useRepertoire } from '@/lib/use-repertoire'
 import { useSlice } from '@/lib/use-slice'
@@ -39,6 +40,12 @@ function OpeningMistakes({ userId }: { userId: string }) {
     [repertoire, scoped, readings],
   )
   const list = show === 'all' ? exits : exits.filter(one => one.exit === show)
+
+  const here = `/openings/mistakes${query ? `?${query}` : ''}`
+  const asks = new URLSearchParams(search)
+  asks.set('drill', 'openings')
+  asks.set('slips', 'open')
+  const practise = `/learn?${asks}`
 
   if (error || failed) {
     return (
@@ -78,6 +85,9 @@ function OpeningMistakes({ userId }: { userId: string }) {
             </Chip>
           ))}
           <span className="ml-auto text-sm text-ink-3 max-nav:hidden">Newest first</span>
+          <Button kind="default" size="sm" icon="target" href={withFrom(practise, here)}>
+            Practise my wrong moves
+          </Button>
         </div>
         {list.length === 0 ? (
           <EmptyState title="Nothing left to review">
@@ -89,7 +99,7 @@ function OpeningMistakes({ userId }: { userId: string }) {
           <OpeningExits
             exits={list.slice(0, limit)}
             routeOf={routeOf}
-            from={`/openings/mistakes${query ? `?${query}` : ''}`}
+            from={here}
             search={search}
           />
         )}

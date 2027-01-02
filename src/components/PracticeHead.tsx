@@ -9,6 +9,7 @@ import type { Training } from '@/lib/training'
 
 const PARTS: { value: Exclude<Training, 'stats'>; label: string; what: string }[] = [
   { value: 'games', label: 'My mistakes', what: 'Moves from your games you wrote up, starred, or the engine marked' },
+  { value: 'openings', label: 'Openings', what: 'The moves of your repertoire, asked one at a time' },
   { value: 'play', label: 'Drills', what: 'Positions you picked, played out against the engine' },
   { value: 'internalise', label: 'Internalise patterns', what: 'Does the pattern work in the position shown, and why?' },
   { value: 'exercises', label: 'Exercises', what: 'Positions you solved on your sheets' },
@@ -60,7 +61,7 @@ export default function PracticeHead({ userId, part, crumb, onPick, filters, onA
         }
       />
       {!stats && (
-        <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 grid-cols-2 nav:grid-cols-3 xl:grid-cols-5">
           {PARTS.map(({ value, label, what }) => {
             const on = part === value
             return (

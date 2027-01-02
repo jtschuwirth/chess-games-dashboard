@@ -262,7 +262,7 @@ src/
 │   ├── daily/page.tsx          # Daily games: the list, and the move loop written out
 │   ├── daily/[id]/page.tsx     # One game: the board, and the loop asked move by move
 │   ├── daily/steps/page.tsx    # The loop: the steps it is made of, as documents
-│   ├── learn/page.tsx          # Practice: mistakes, drills, internalise, exercises, stats
+│   ├── learn/page.tsx          # Practice: mistakes, openings, drills, internalise, exercises, stats
 │   └── api/
 │       └── export/route.ts     # read-only JSON export, for ADMIN_IDS only
 ├── components/                 # One file per component, named for what it draws
@@ -306,6 +306,7 @@ src/
 │   ├── fast-replay.ts          # a stored game's positions without chess.js, for matching
 │   ├── opening.ts              # position keys, opening parsing, matching
 │   ├── repertoire.ts           # the repertoire as positions: merging, removing, reading a game
+│   ├── opening-drill.ts        # the repertoire asked move by move, and what games missed
 │   ├── use-repertoire.ts       # both repertoires, and every game read against them
 │   ├── study.ts                # a write-up's body: the ideas, the links, the sections
 │   ├── studies.ts              # the study document: tags, the links, the panels
@@ -438,8 +439,8 @@ app does; the old notes are kept until each one is upheld or removed.
     second pass gets a slice-wide run*.
 23. **A drill names its opponent**, `bot`: absent is Stockfish, `maia` is Maia at `MAIA_MAX`,
     fetched only by the first card that needs her (`lazyMaia`).
-24. **Practice is where everything is trained.** `/learn` holds five parts under `drill`
-    (`lib/training.ts`): my mistakes, Drills (`play`), Internalise, exercises and stats.
+24. **Practice is where everything is trained.** `/learn` holds six parts under `drill`
+    (`lib/training.ts`): my mistakes, Openings, Drills (`play`), Internalise, exercises and stats.
     `/patterns` only sets patterns up, and its two old drill addresses redirect. A pattern's
     tag is `ptag` in the address, since `tag` is the games' own filter. The page changes part
     without a navigation, so each part is handed the address it opens on.
@@ -518,6 +519,25 @@ app does; the old notes are kept until each one is upheld or removed.
     named there, so the position can be tried first. A row is drawn like a game to
     review: the last game's result and opponent, the whole opening route and a tag for the
     move, never the moves that got there.
+
+33. **Openings, in Practice, asks the repertoire move by move** (`lib/opening-drill.ts`,
+    `OpeningTraining.tsx`, `OpeningDrillCard.tsx`). One question for every position where the move
+    is yours, met once however many orders reach it. **The moves that get there are played out
+    first**, every one of them in under two seconds together, so it is never a position out of
+    nowhere. Any move saved there is right, and so is one that reaches a saved position by
+    another order, which is `readGame`'s own rule for not having left. A right answer with no
+    comment, drawing or game behind it moves on by itself; a miss asks before it tells.
+    **A game is not an answer.** Where your games left the repertoire by your own move
+    (`slipsOf`) is read off the games and kept apart from the record: *to reinforce* until you
+    find the move here after the latest of those games, weighted twice a move never shown
+    (`openingWeight`), a filter of its own and a table of its own in the stats.
+    The opening and the colour in the filter bar pick what is asked; the rest of it only says
+    which games are looked at for mistakes. `side` and `line` ask one line from its last
+    position on, which is *Practise from here* on the repertoire.
+    Answers are in `repertoirePractice`, a document a colour, by position, so a book edited
+    keeps them and `editRepertoire` never touches them; its `days` counts answers a chess day
+    with an `increment`, so two devices add up. The goal is `openingGoal` on the user document,
+    and a second go at a move counts for neither.
 
 **What a new screen has to follow.** The board is the most colourful thing on it. One cream
 button a view. One job per hue: blue is selected or yours, violet the engine, green and red
@@ -5435,8 +5455,8 @@ yarn test   # vitest: src/**/*.test.ts, the rules that have broken before
   says a re-sync repairs an old game, nothing in the app does that any more.
 
 ## Not built yet
-- Spaced repetition of the repertoire. The book has everything a card needs: the position,
-  and the moves you saved there.
+- Dates for the repertoire's questions. What comes up is drawn by weight, as for mistakes, and
+  nothing is scheduled. The daily goal is only on Practice, not on Home.
 - Taking the repertoire out as a PGN. `/api/export` does not include it either.
 - Drawing circles and arrows by touch, on any board: it takes the right button. They show on a
   phone.
